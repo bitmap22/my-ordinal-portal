@@ -2121,7 +2121,9 @@ function bwCheck(h, ntx) {
       const keep = async (c, o, on) => { if (seen.has(c) || !o) return; seen.add(c); let ct = String(o.content_type || '');
         if (o.delegate) { try { const d = await galGet('/r/inscription/' + o.delegate); ct = String(d && d.content_type || ''); } catch (e) { miss(); } }
         ct = ct.split(';')[0]; got.push(Object.assign({id: c, ct, num: o.number, h: o.height, model: BW_MODEL.test(ct)}, on)); };
-      const pool = async (list, fn) => { let k = 0; const one = async () => { while (k < list.length) { const x = list[k++]; try { await fn(x); } catch (e) { miss(); } } }; await Promise.all([one(), one(), one(), one()]); };
+      // (read one at a time, politely: a bitmap with many parcels takes a while the first time, so the sign says how far it has got)
+      const tick = (what, at, of) => { W.prog = {what, at, of}; const t = Date.now(); if (!(t - (W.tickAt || 0) < 400)) { W.tickAt = t; bwShow(h); } };
+      const pool = async (list, fn, what) => { let k = 0, d = 0; const one = async () => { while (k < list.length) { const x = list[k++]; try { await fn(x); } catch (e) { miss(); } if (what) tick(what, ++d, list.length); } }; await Promise.all([one(), one(), one(), one()]); };
       // what was inscribed on a sat after the bitmap (or parcel) on it
       const onSat = async (sat, after, on) => {
         if (sat == null) return; const j = await galGet('/r/sat/' + sat); if (j && j.more) W.more = true;
@@ -2138,7 +2140,7 @@ function bwCheck(h, ntx) {
           if (m) { if (!o.delegate && len === t.length) claims.push({id: c, i: +m[1], num: o.number, sat: o.sat}); return; }   // (a parcel's claim: a parcel, not something on the bitmap)
         }
         await keep(c, o, {on: h + '.bitmap', how: 'child'});
-      });
+      }, 'what is on it');
       try { const me = await galGet('/r/inscription/' + id); await onSat(me && me.sat, num, {on: h + '.bitmap', how: 'sat', of: id}); } catch (e) { miss(); }
       // its parcels: the first claim of each transaction, which must be in the block
       let n = null; for (let i = 0; i < 300 && (n = ntx ? ntx() : null) == null; i++) await new Promise(r => setTimeout(r, 100));
@@ -2150,22 +2152,22 @@ function bwCheck(h, ntx) {
           const on = {on: p.i + '.' + h + '.bitmap', parcel: p.i}, k = await galGet('/r/children/' + p.id); if (k && k.more) W.more = true;
           for (const c of (k && k.ids || [])) { if (seen.has(c)) continue; try { await keep(c, await galGet('/r/inscription/' + c), Object.assign({how: 'child'}, on)); } catch (e) { miss(); } }
           await onSat(p.sat, p.num, Object.assign({how: 'sat', of: p.id}, on));
-        });
+        }, 'its parcels');
       }
       // the bitmap's own first, then its parcels', in order
       W.built = got.sort((a, b) => ((a.parcel == null ? -1 : a.parcel) - (b.parcel == null ? -1 : b.parcel)) || a.num - b.num);
       W.models = W.built.filter(b => b.model).length;
       return W;
     } catch (e) { W.state = 'unknown'; W.error = String(e && e.message || e).slice(0, 120); return W; }
-    finally { W.done = true; W.at = Date.now(); }
+    finally { W.done = true; W.at = Date.now(); W.prog = null; }
   })();
   BW.set(h, W); return W.p;
 }
 // the hall's bitmap sign, painted with what is known; the doors on it come and go with what is built
 function rmBmPaint(R, quiet) {
   const s = R.bmS; if (!s) return;
-  const W = bwKnown(R.h), n = W ? W.built.length : 0;
-  const sub = !W || W.state === 'unknown' ? 'the land of this block' : W.state === 'unclaimed' ? 'not claimed yet'
+  const W = bwKnown(R.h), n = W ? W.built.length : 0, G = BW.get(R.h), pr = !W && G && G.prog;
+  const sub = pr ? 'reading ' + pr.what + ' · ' + fmt(pr.at) + ' of ' + fmt(pr.of) : !W || W.state === 'unknown' ? 'the land of this block' : W.state === 'unclaimed' ? 'not claimed yet'
     : n ? fmt(n) + (W.more ? '+' : '') + (n === 1 && !W.more ? ' thing' : ' things') + ' built on it' : 'claimed · inscription #' + fmt(W.num);
   const txt = sub + '|' + n + '|' + (W && W.models ? 'g' : 'r'); if (s.txt === txt) return; s.txt = txt;
   labPaintH(s.x, s.y, 512, 128, R.h + '.BITMAP', '#ff3b5c', null, sub, '#ff3b5c');
@@ -2179,6 +2181,7 @@ function bwShow(h) {
 // what the sign knows, for agents (the same as a person reads on the sign)
 function bwInfo(h, W) {
   const o = {land: h + '.bitmap', checked: !!(W && W.done)};
+  if (W && !W.done && W.prog) o.reading = W.prog.what + ': ' + W.prog.at + ' of ' + W.prog.of + ' (ordinals.com is asked politely, one at a time: ask again in a little while)';
   if (!W || !W.done) return o;
   o.state = W.state === 'claimed' ? 'claimed' : W.state === 'unclaimed' ? 'not claimed yet' : 'could not be checked just now';
   if (W.error) o.why = W.error;
@@ -19772,9 +19775,9 @@ window.AgentKit = window.AgentKit || (() => {
         const c = cardText(); return c ? {card: {untrusted: c}, open: sel ? sel.idx : null} : {ok: false, error: 'nothing there: no box at that point (look() says where the cube is on screen)'}; }},
     {name: 'walkIn', does: 'Walk into a block (default: the one shown, or the newest), or "common" for the common room. Gives back {ok, where, ready, note} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"ready":{},"note":{},"error":{"type":"string"}}}, args: [{name: 'height', does: 'a block number, or "common"'}], run: ({height}) => walkIn(height == null ? null : height === 'common' ? 'common' : +height)},
     {name: 'leave', does: 'Walk out of the room, back to the block view (from the bitmap garden: back the way you came, as touching the case does). Gives back {where} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"where":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, run: async () => { if (cmPaintShown) { const g = paintAgent(); if (g && g.toBlockCube) await g.toBlockCube({}); await until(() => !cmPaintShown && inCommon() && room.at.ready, 30000); await wait(600); return {where: cmPaintShown ? 'Block Paint City' : roomInfo() && roomInfo().in}; } if (inRoom() && room.at.cl) { clBack(); await until(() => !(room && room.at && room.at.cl) && roomReady(), 90000); await wait(600); return {where: inRoom() ? roomInfo() : 'block view'}; } if (inRoom() && room.at.gd) { gdBack(); await until(() => !(room && room.at && room.at.gd) && roomReady(), 30000); await wait(600); return {where: inRoom() ? roomInfo() : 'block view'}; } if (inRoom()) await roomExit(); await wait(600); return {where: inRoom() ? 'a room' : 'block view'}; }},
-    {name: 'builtOn', does: 'The bitmap sign in the hall you are in: the land of this block (N.bitmap, wherever its claim was made), its real claim (bop\u2019s on-chain index or the Bitmap Record, with ord agreeing), and everything inscribed on it, the two ways the Bitmap rules give: made as its child, or inscribed after it on its sat (ordinals.com). The same for its parcels (each the first child "{transaction}.N.bitmap" of a transaction in the block). Each list is read as far as its first page (100). The chain proves the holder made them there, not what they are. A person sees a door glowing on each end of the sign while anything is on it: red, or green when a 3D model is among them (it could be a world). open: true opens them in the block feed, as tapping the sign does: the bitmap\u2019s own first, its parcels\u2019 to the right (each in ordinals.com\u2019s sealed preview; closing the feed comes back to this hall). Gives back {land, checked, state, claim, childrenRead, parcels, builtOn[], builtOnParcels[], doors, opened} (or {ok: false, error}).', out: {"type":"object","properties":{"land":{},"checked":{},"state":{},"claim":{},"childrenRead":{},"parcels":{},"moreThanRead":{},"builtOn":{},"builtOnParcels":{},"doors":{},"builtMeans":{},"notRead":{},"why":{},"opened":{},"feed":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'open what is on it in the block feed, as tapping the sign does'}],
-      run: async ({open}) => { if (!inRoom() || cmOn(room.at) || room.at.gal || room.at.gd || room.at.cl || !(room.at.h >= 0)) return {ok: false, error: 'walk into a block\u2019s hall first: its bitmap sign is over both its doors'}; const R = room.at, W = await bwCheck(R.h, () => R.B && R.B.count); bwShow(R.h); const o = bwInfo(R.h, W);
-        if (open === true) { if (!W.built.length) return Object.assign({ok: false, error: 'nothing is built on ' + R.h + '.bitmap'}, o); const r = await bwOpen(R); if (!r || r.ok === false) return Object.assign({ok: false, error: (r && r.error) || 'it could not be opened'}, o); await wait(600); o.opened = true; o.feed = FEED.state(); }
+    {name: 'builtOn', does: 'The bitmap sign in the hall you are in: the land of this block (N.bitmap, wherever its claim was made), its real claim (bop\u2019s on-chain index or the Bitmap Record, with ord agreeing), and everything inscribed on it, the two ways the Bitmap rules give: made as its child, or inscribed after it on its sat (ordinals.com). The same for its parcels (each the first child "{transaction}.N.bitmap" of a transaction in the block). Each list is read as far as its first page (100). The chain proves the holder made them there, not what they are. A person sees a door glowing on each end of the sign while anything is on it: red, or green when a 3D model is among them (it could be a world). open: true opens them in the block feed, as tapping the sign does: the bitmap\u2019s own first, its parcels\u2019 to the right (each in ordinals.com\u2019s sealed preview; closing the feed comes back to this hall). Gives back {land, checked, state, claim, childrenRead, parcels, builtOn[], builtOnParcels[], doors, opened} (or {ok: false, error}).', out: {"type":"object","properties":{"land":{},"checked":{},"state":{},"claim":{},"childrenRead":{},"parcels":{},"moreThanRead":{},"builtOn":{},"builtOnParcels":{},"doors":{},"builtMeans":{},"notRead":{},"why":{},"reading":{},"opened":{},"feed":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'open what is on it in the block feed, as tapping the sign does'}],
+      run: async ({open}) => { if (!inRoom() || cmOn(room.at) || room.at.gal || room.at.gd || room.at.cl || !(room.at.h >= 0)) return {ok: false, error: 'walk into a block\u2019s hall first: its bitmap sign is over both its doors'}; const R = room.at; await Promise.race([bwCheck(R.h, () => R.B && R.B.count), wait(20000)]); const W = BW.get(R.h); bwShow(R.h); const o = bwInfo(R.h, W);
+        if (open === true) { if (!W.done) return Object.assign({ok: false, error: 'still reading what is on it: ask again in a little while'}, o); if (!W.built.length) return Object.assign({ok: false, error: 'nothing is built on ' + R.h + '.bitmap'}, o); const r = await bwOpen(R); if (!r || r.ok === false) return Object.assign({ok: false, error: (r && r.error) || 'it could not be opened'}, o); await wait(600); o.opened = true; o.feed = FEED.state(); }
         return o; }},
     {name: 'commonRoom', does: 'Fast travel to the common room. Gives back {ok, where, ready, note} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"ready":{},"note":{},"error":{"type":"string"}}}, run: () => walkIn('common')},
     {name: 'goTo', does: 'Walk to a place in the common room (through its doorways, at a player\'s speed: right across the room takes up to a minute) and face what is there. In the bitmap garden: one of its places (garden() lists them). In a club: one of its places (club() lists them). Gives back {in, ready, x, y, z, facing, pitch, sitting, roomX, roomD, area} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"roomX":{},"roomD":{},"area":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'place', enum: Object.keys(SPOTS).concat(Object.keys(GD_GOTO), Object.keys(CL_GOTO)), does: 'common room: ' + Object.keys(SPOTS).join(', ') + '. bitmap garden: ' + Object.keys(GD_GOTO).join(', ') + '. a club: ' + Object.keys(CL_GOTO).join(', '), req: true}],
