@@ -2117,12 +2117,15 @@ function bwCheck(h, ntx) {
       }
       Object.assign(W, {id, num, made, state: 'claimed'});
       const got = [], seen = new Set(), miss = () => { W.missed = (W.missed || 0) + 1; };
-      const keep = (c, o, on) => { if (seen.has(c) || !o) return; seen.add(c); const ct = String(o.content_type || '').split(';')[0]; got.push(Object.assign({id: c, ct, num: o.number, h: o.height, model: BW_MODEL.test(ct)}, on)); };
+      // (one that borrows its content from another, a delegate, shows that one's: ordinals.com shows it so, and so does its card)
+      const keep = async (c, o, on) => { if (seen.has(c) || !o) return; seen.add(c); let ct = String(o.content_type || '');
+        if (o.delegate) { try { const d = await galGet('/r/inscription/' + o.delegate); ct = String(d && d.content_type || ''); } catch (e) { miss(); } }
+        ct = ct.split(';')[0]; got.push(Object.assign({id: c, ct, num: o.number, h: o.height, model: BW_MODEL.test(ct)}, on)); };
       const pool = async (list, fn) => { let k = 0; const one = async () => { while (k < list.length) { const x = list[k++]; try { await fn(x); } catch (e) { miss(); } } }; await Promise.all([one(), one(), one(), one()]); };
       // what was inscribed on a sat after the bitmap (or parcel) on it
       const onSat = async (sat, after, on) => {
         if (sat == null) return; const j = await galGet('/r/sat/' + sat); if (j && j.more) W.more = true;
-        for (const c of (j && j.ids || [])) { if (c === on.of || seen.has(c)) continue; try { const o = await galGet('/r/inscription/' + c); if (o && o.number > after) keep(c, o, on); } catch (e) { miss(); } }
+        for (const c of (j && j.ids || [])) { if (c === on.of || seen.has(c)) continue; try { const o = await galGet('/r/inscription/' + c); if (o && o.number > after) await keep(c, o, on); } catch (e) { miss(); } }
       };
       // the bitmap's children: what is on it, and its parcels' claims
       const j = await galGet('/r/children/' + id), ids = (j && j.ids || []).slice(0, BW_KIDS);
@@ -2134,7 +2137,7 @@ function bwCheck(h, ntx) {
           const t = new TextDecoder().decode(await galGet('/content/' + c, 'bytes')), m = PRE.exec(t);
           if (m) { if (!o.delegate && len === t.length) claims.push({id: c, i: +m[1], num: o.number, sat: o.sat}); return; }   // (a parcel's claim: a parcel, not something on the bitmap)
         }
-        keep(c, o, {on: h + '.bitmap', how: 'child'});
+        await keep(c, o, {on: h + '.bitmap', how: 'child'});
       });
       try { const me = await galGet('/r/inscription/' + id); await onSat(me && me.sat, num, {on: h + '.bitmap', how: 'sat', of: id}); } catch (e) { miss(); }
       // its parcels: the first claim of each transaction, which must be in the block
@@ -2145,7 +2148,7 @@ function bwCheck(h, ntx) {
         const real = [...P.values()].sort((a, b) => a.i - b.i); W.parcels = real.length;
         await pool(real, async p => {
           const on = {on: p.i + '.' + h + '.bitmap', parcel: p.i}, k = await galGet('/r/children/' + p.id); if (k && k.more) W.more = true;
-          for (const c of (k && k.ids || [])) { if (seen.has(c)) continue; try { keep(c, await galGet('/r/inscription/' + c), Object.assign({how: 'child'}, on)); } catch (e) { miss(); } }
+          for (const c of (k && k.ids || [])) { if (seen.has(c)) continue; try { await keep(c, await galGet('/r/inscription/' + c), Object.assign({how: 'child'}, on)); } catch (e) { miss(); } }
           await onSat(p.sat, p.num, Object.assign({how: 'sat', of: p.id}, on));
         });
       }
