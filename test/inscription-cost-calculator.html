@@ -62,7 +62,7 @@ h1{
 }
 .dot{width:11px;height:11px;border-radius:50%;background:#b9c4bd;flex:none}
 .live-chip[data-state="live"] .dot{background:#2fbf5b;box-shadow:0 0 0 0 #2fbf5b88;animation:pulse 2s infinite}
-.live-chip[data-state="chain"] .dot{background:var(--orange)}
+.live-chip[data-state="chain"] .dot,.live-chip[data-state="saved"] .dot{background:var(--orange)}
 .live-chip[data-state="off"] .dot{background:#b9c4bd}
 @keyframes pulse{0%{box-shadow:0 0 0 0 #2fbf5b88}70%{box-shadow:0 0 0 9px #2fbf5b00}100%{box-shadow:0 0 0 0 #2fbf5b00}}
 .live-chip small{font-weight:700;color:var(--ink-soft);font-size:12.5px}
@@ -454,6 +454,10 @@ var LABELS={
   chain:{fastestFee:['High','top 10%'],halfHourFee:['Upper','top 25%'],hourFee:['Middle','half way'],economyFee:['Lower','bottom 25%'],minimumFee:['Low','bottom 10%']}
 };
 function labelOf(k){return LABELS[S.feeSrc==='chain'?'chain':'mempool'][k]}
+/* (29 Nov 2026) how long fees count as current: live ones 5 minutes; GitHub's saved copy (its hourly check) up to 3 hours, always
+   said to be delayed, with its time */
+function feesFresh(){return !!S.fees&&Date.now()-S.feesAt<(S.feeSrc==='saved'?3*3600e3:5*60e3)}
+function hhmm(t){var d=new Date(t);return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+' UTC'}
 var loading=true;
 var S={
   unit:'KB', bytes:102400,
@@ -521,6 +525,7 @@ function notes(){
   var chain=S.feeSrc==='chain';
   if(S.follow&&S.fees)fn.textContent=chain
     ?'Using the \u201c'+labelOf(S.follow)[0]+'\u201d rate paid in block '+n0(S.height)+'. It changes with each new block.'
+    :S.feeSrc==='saved'?'Using the \u201c'+labelOf(S.follow)[0]+'\u201d rate from GitHub\u2019s check at '+hhmm(S.feesAt)+' (delayed): the live fee sites can\u2019t be reached just now.'
     :'Using the live \u201c'+labelOf(S.follow)[0]+'\u201d rate. It changes by itself as fees move.';
   else if(S.fees)fn.textContent=chain?'Your own rate. Tap a button to use what the last block paid.':'Your own rate. Tap a speed to follow live fees.';
   else fn.textContent=loading?'Checking for live fees\u2026':'No live fees here. Type a rate, or tap a number below.';
@@ -656,6 +661,23 @@ function mpFees(){
   }
   return next();
 }
+/* (29 Nov 2026) the last back-up: GitHub's hourly check saves the fee levels (Source Health, from mempool.space, checked against
+   ordpool.space). Used only when the live fee sites and the chain can't be reached, and shown as delayed, with its time */
+var SAVED_FEES=['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/source-health/latest.json','https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@source-health/latest.json'];
+function savedFees(){
+  var i=0;
+  function next(){
+    if(i>=SAVED_FEES.length)return Promise.reject(new Error('no saved fees'));
+    var u=SAVED_FEES[i++];
+    return getJSON(u+(i===1?'?t='+Math.floor(Date.now()/6e5):'')).then(function(o){
+      var f=o&&o.fees,u2=f&&f.use,at=f&&Date.parse(f.at);
+      if(!u2||!(at>0)||Date.now()-at>3*3600e3)throw new Error('no recent saved fees');
+      S.fees=cleanFees({minimumFee:u2.minimum,economyFee:u2.economy,hourFee:u2.hour,halfHourFee:u2.halfHour,fastestFee:u2.fastest});
+      S.feeSrc='saved';S.feeSite=u2.site;S.feesAt=at;S.savedAgree=f.agree;
+    }).catch(next);
+  }
+  return next();
+}
 function loadFees(){
   return mpFees()
     .then(function(x){
@@ -663,7 +685,8 @@ function loadFees(){
       return getJSON(x.site+'/api/blocks/tip/height').then(function(h){if(+h>0)S.height=+h}).catch(function(){});
     })
     .catch(function(){return chainFees()})
-    .catch(function(){if(Date.now()-S.feesAt>5*60e3)S.fees=null});
+    .catch(function(){return savedFees()})
+    .catch(function(){if(!feesFresh())S.fees=null});
 }
 function pickPrices(get){
   var out={};
@@ -717,8 +740,12 @@ function drawSpeeds(){
 }
 function status(){
   var chip=$('liveChip'),txt=$('liveText'),sub=$('liveSub');
-  var fresh=S.fees&&Date.now()-S.feesAt<5*60e3;
-  if(fresh&&S.feeSrc==='mempool'){
+  var fresh=feesFresh();
+  if(fresh&&S.feeSrc==='saved'){
+    chip.dataset.state='saved';
+    txt.textContent='Fees from GitHub at '+hhmm(S.feesAt);
+    sub.textContent='delayed: the live fee sites can\u2019t be reached'+(S.prices?' · price '+ago(S.priceTime||S.priceAt):'');
+  }else if(fresh&&S.feeSrc==='mempool'){
     chip.dataset.state='live';
     txt.textContent='Live'+(S.height?' · block '+n0(S.height):'');
     sub.textContent='fees '+ago(S.feesAt)+(S.prices?' · price '+ago(S.priceTime||S.priceAt):'');
@@ -731,17 +758,19 @@ function status(){
   }else{
     chip.dataset.state='off';txt.textContent='No live data here';sub.textContent='using your numbers';
   }
-  var feesLive=fresh&&S.feeSrc==='mempool',feesChain=fresh&&S.feeSrc==='chain',priceLive=!!S.prices,tg;
+  var feesLive=fresh&&S.feeSrc==='mempool',feesChain=fresh&&S.feeSrc==='chain',feesSaved=fresh&&S.feeSrc==='saved',priceLive=!!S.prices,tg;
   if(loading)tg='Checking for live fees and price\u2026';
   else if(feesLive&&priceLive)tg='Live fees and live price. It does the maths for you.';
   else if(feesLive)tg='Live fees. No live price here, so type your own.';
   else if(feesChain&&priceLive)tg='Fees from the last block and a live price.';
   else if(feesChain)tg='Fees from the last Bitcoin block. No live price here, so type your own.';
+  else if(feesSaved&&priceLive)tg='Delayed fees from GitHub\u2019s check and a live price.';
+  else if(feesSaved)tg='Delayed fees from GitHub\u2019s check. No live price here, so type your own.';
   else if(priceLive)tg='Live price. No live fees here, so type your own rate.';
   else tg='No live data here. Type your numbers and it does the maths.';
   $('tagline').textContent=tg;
   var src='';
-  if(fresh)src+='Fees from '+(S.feeSrc==='chain'?'the last Bitcoin block':(S.feeSite||'mempool.space'))+'. ';
+  if(fresh)src+='Fees from '+(S.feeSrc==='chain'?'the last Bitcoin block':S.feeSrc==='saved'?'GitHub\u2019s hourly check at '+hhmm(S.feesAt)+' ('+(S.feeSite||'mempool.space')+(S.savedAgree===true?', with ordpool.space agreeing':'')+'; delayed, not live)':(S.feeSite||'mempool.space'))+'. ';
   if(priceLive)src+='Price from '+S.priceSrc+'.';
   if(!src)src='No live data reached this page.';
   $('sources').textContent=src;
@@ -1124,7 +1153,7 @@ window.__pageCmds = (() => {
     {name: 'costs', ro: true, does: 'The live numbers the calculator uses now: the fee rates (sat/vB) from mempool.space, or what the last block paid when mempool.space can\'t be reached, the newest block, the rate in use and the Bitcoin price. Gives back {feeSource, block, rates{fastest, halfHour, hour, economy, lowest}, rateNow, follows, price{currency, value, from, setAt}, unit} (or {ok: false, error} if it could not).',
       out: {type: 'object', properties: {feeSource: {}, block: {}, rates: {type: 'object'}, rateNow: {}, follows: {}, price: {type: 'object'}, unit: {}, ok: {type: 'boolean'}, error: {type: 'string'}}}, args: [],
       run: () => { const S = window.__state;
-        return {feeSource: !S.fees ? 'none reached this page: give your own rate' : S.feeSrc === 'chain' ? 'what block ' + S.height + ' paid (read from the chain)' : (S.feeSite || 'mempool.space') + ', live',
+        return {feeSource: !S.fees ? 'none reached this page: give your own rate' : S.feeSrc === 'chain' ? 'what block ' + S.height + ' paid (read from the chain)' : S.feeSrc === 'saved' ? 'GitHub\u2019s hourly check at ' + new Date(S.feesAt).toISOString() + ' (' + (S.feeSite || 'mempool.space') + '\u2019s fees; delayed, not live: the live fee sites could not be reached)' : (S.feeSite || 'mempool.space') + ', live',
           block: S.height, rates: S.fees ? {fastest: S.fees.fastestFee, halfHour: S.fees.halfHourFee, hour: S.fees.hourFee, economy: S.fees.economyFee, lowest: S.fees.minimumFee} : null,
           rateNow: S.rate, follows: S.follow ? W[S.follow] : 'a rate typed in', price: S.price ? {currency: S.cur, value: S.price, from: S.priceFollow ? S.priceSrc || 'live' : 'typed in', setAt: S.priceTime ? new Date(S.priceTime).toISOString() : null} : null,
           unit: 'sat/vB: satoshis per virtual byte'}; }},
