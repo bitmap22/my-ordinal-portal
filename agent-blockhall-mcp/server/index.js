@@ -53,7 +53,7 @@
    © 2026 bitmap22. All rights reserved. Free to use under this tool's licence (LICENCE, in its folder). */
 'use strict';
 
-const VERSION = '1.31.0';
+const VERSION = '1.32.0';
 const NAME = 'agent-blockhall';
 const PORTAL = 'https://ordportal.com/';
 const GAME = PORTAL + 'block-cube.html';
@@ -1035,6 +1035,51 @@ async function hallVisits({day, month, hall} = {}) {
   const d = String(day).trim(); if (!days.includes(d)) throw new Error('no day ' + d + ' is saved (' + days.length + ' days, from ' + days[0] + ' to ' + days[days.length - 1] + ')');
   return Object.assign({day: d}, pick(await visitsGet('days/' + d + '.json')), {seeIt: PORTAL + 'hall-visits.html'});
 }
+// Reports: every dated report the portal's GitHub jobs make, kept for good (29 Nov 2026). The newest of each, every day of one,
+// or one day: its main fact and numbers from ordportal.com/reports/, and with full: true, that day's whole file from GitHub.
+// Not live: each says the time its data is from.
+const REPORTS = 'https://ordportal.com/reports/';
+const REPORT_FILES = {'daily-data': 'daily-data/days/', 'blockspace-share': 'daily-data/space/days/', 'safety-scan': 'reports/safety-scan/btc/', 'source-health': 'reports/source-health/', 'truth-league': 'reports/truth-league/', 'hall-visits': 'hall-visits/days/', highlights: 'reports/highlights/'};
+const REPORT_NAMES = {dailydata: 'daily-data', daily: 'daily-data', blockspace: 'blockspace-share', blockspaceshare: 'blockspace-share', safety: 'safety-scan', safetyscan: 'safety-scan', sourcehealth: 'source-health', health: 'source-health', truthleague: 'truth-league', league: 'truth-league', hallvisits: 'hall-visits', visits: 'hall-visits', highlights: 'highlights', facts: 'highlights', factsoftheday: 'highlights', factoftheday: 'highlights'};
+async function reports({tool, day, full} = {}) {
+  const t = tool == null || String(tool).trim() === '' ? null : REPORT_NAMES[String(tool).toLowerCase().replace(/[^a-z]/g, '')];
+  if (tool != null && String(tool).trim() !== '' && !t) throw new Error('tool: one of ' + Object.keys(REPORT_FILES).join(', '));
+  const d = day == null || String(day).trim() === '' ? null : String(day).trim();
+  if (d && !/^\d{4}-\d\d-\d\d$/.test(d)) throw new Error('day: like 2026-11-28');
+  if (d && !t) throw new Error('day: give a tool too, like {tool: "daily-data", day: "' + d + '"}');
+  // the portal's own pages first; if ordportal.com can't be read, the same days straight from its GitHub branches
+  const raw = f => ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/' + f, 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@' + f.split('/')[0] + '/' + f.split('/').slice(1).join('/')];
+  const get = async (urls, ms) => { let err = null; for (const u of urls) { try { return await jget(u + (u.includes('raw.') ? '?t=' + Math.floor(Date.now() / 600000) : ''), ms || 15000); } catch (e) { err = e; } } throw err || new Error('no answer'); };
+  const gone = e => new Error('The reports could not be read just now (' + String(e && e.message || e).slice(0, 80) + '): try again soon, or open ' + REPORTS);
+  const kept = async slug => {   // (the days kept for one tool, from its GitHub branch: days only)
+    if (['daily-data', 'blockspace-share', 'hall-visits'].includes(slug)) { const j = await get(raw(slug === 'daily-data' ? 'daily-data/index.json' : slug === 'blockspace-share' ? 'daily-data/space/index.json' : 'hall-visits/index.json')); return (j.days || []).map(x => typeof x === 'string' ? x : x.day).filter(Boolean); }
+    const j = await get(raw('reports/index.json')), k = j.tools && j.tools[slug]; return k ? k.days || [] : [];
+  };
+  if (!t) {
+    try { const L = await jget(REPORTS + 'latest.json', 15000); return {made: L.made, tools: L.tools, note: 'The newest report of each GitHub job. Not live: each tool\'s at is the time its data is from. Give tool for every day of one, and tool and day for one day (full: true for its whole file).', seeIt: REPORTS}; }
+    catch (e) {
+      const tools = {}; for (const slug of Object.keys(REPORT_FILES)) { try { const L = await kept(slug); tools[slug] = {days: L.length, newestDay: L[L.length - 1] || null}; } catch (e2) { tools[slug] = {days: null}; } }
+      if (!Object.values(tools).some(x => x.days)) throw gone(e);
+      return {tools, note: 'ordportal.com could not be read just now, so this is only the days kept on GitHub (no facts or numbers). Give tool and day, with full: true, for any day\'s whole file.', seeIt: REPORTS};
+    }
+  }
+  let ix = null, miss = null; try { ix = await jget(REPORTS + t + '/index.json', 15000); } catch (e) { miss = e; }
+  if (!d) {
+    if (ix) return {tool: ix.tool || t, page: ix.page, newestFirst: (ix.days || []).slice().reverse().map(x => ({day: x.day, fact: x.fact, numbers: x.numbers, page: x.page})), days: (ix.days || []).length,
+      note: 'Every day kept, newest first, each kept for good. Give day for one (full: true for its whole file). Not live: each day is as GitHub saved it.', seeIt: REPORTS + t + '/'};
+    let L; try { L = await kept(t); } catch (e) { throw gone(miss || e); }
+    return {tool: t, newestFirst: L.slice().reverse(), days: L.length, note: 'ordportal.com could not be read just now, so this is only the days kept on GitHub. Give day, with full: true, for its whole file.', seeIt: REPORTS + t + '/'};
+  }
+  const x = ix && (ix.days || []).find(y => y.day === d);
+  if (ix && !x) throw new Error('no ' + t + ' report for ' + d + ' is kept (' + ix.days.length + ' days' + (ix.days.length ? ', from ' + ix.days[0].day + ' to ' + ix.days[ix.days.length - 1].day : '') + ')');
+  const out = x ? {tool: ix.tool || t, day: d, fact: x.fact, numbers: x.numbers, page: x.page} : {tool: t, day: d, page: REPORTS + t + '/' + d + '.html', note: 'ordportal.com could not be read just now: the whole day file is below, from GitHub.'};
+  if (full === true || full === 'true' || !x) {
+    // (the whole file, always from the portal's own GitHub branch: never from an address written in a list)
+    try { out.data = await get(raw(REPORT_FILES[t] + d + '.json'), 20000); }
+    catch (e) { if (!x) throw new Error('no ' + t + ' report for ' + d + ' could be read (' + String(e.message || e).slice(0, 80) + ')'); out.dataNote = 'The whole file could not be read just now; the fact and numbers above are from the report.'; }
+  }
+  return out;
+}
 // bitmap claims: who won a number, from the Bitmap Record (GitHub reads every block from 942,000 by bop's rules); the live waiting claims are on the Claim Race page
 async function bitmapClaims({number, recent} = {}) {
   const rec = await bitmapRecord(), upTo = rec.upTo, from = rec.from;
@@ -1096,6 +1141,7 @@ const TOOLS = [
   {name: 'price', title: 'Price: one bitcoin, from two sources', description: 'The price of one bitcoin now, in USD, EUR, GBP, CAD, CHF, AUD and JPY: from mempool.space and CoinGecko (Powered by CoinGecko: show that beside a price that uses it), the middle of the two and whether they agree within 1%. Or on a past day (date): from mempool.space, not checked against a second source.', inputSchema: {type: 'object', properties: {date: {type: 'string', description: 'a past day, like 2026-11-01 (leave out for now)'}, currency: {type: 'string', description: 'for a past day: USD (default), EUR, GBP, CAD, CHF, AUD or JPY'}}}, run: price},
   {name: 'inscriptionCost', title: 'Inscription cost: what inscribing a file of this size costs', description: 'The Inscription Cost Calculator\'s sum: a file of this many bytes goes in the witness (a quarter of the cost) in 520-byte pieces with 3-byte markers, plus extra vbytes for the rest of the transaction (200 unless given), times the fee rate (a number, or a live speed from mempool.space: fastest, half hour (default), hour, economy, lowest), plus postage (330 sats unless given) and any service fee. In sats, BTC and a currency if asked. A guide to the fee only, never advice.', inputSchema: {type: 'object', properties: {bytes: {type: 'integer', description: 'the file\'s size in bytes'}, feeRate: {type: 'string', description: 'sat/vB (like 2.5), or fastest, half hour, hour, economy, lowest'}, currency: {type: 'string', description: 'USD, EUR, GBP, CAD, CHF, AUD or JPY (optional)'}, extraVbytes: {type: 'integer', description: 'extra vbytes (default 200; 0 for none)'}, postage: {type: 'integer', description: 'postage in sats (default 330; 0 for none)'}, service: {type: 'integer', description: 'a service\'s fee in sats (default 0)'}}, required: ['bytes']}, run: inscriptionCost},
   {name: 'hallVisits', title: 'Hall Visits: what people and agents do in the halls', description: 'Anonymous daily totals of what people and AI agents do in Agent Blockhall (hall btc): blocks walked into, time stayed, kinds picked up, time held, each split into person and agent. Nothing personal is kept. With nothing given: the saved days and months. With day (or month): that one in full.', inputSchema: {type: 'object', properties: {day: {type: 'string', description: 'a day, like 2026-11-23'}, month: {type: 'string', description: 'a finished month, like 2026-12'}, hall: {type: 'string', description: 'btc (Agent Blockhall)'}}}, run: hallVisits},
+  {name: 'reports', title: 'Reports: every dated report, kept for good', description: 'Every dated report the Ord Portal\'s GitHub jobs make (Daily Data, Blockspace Share, Safety Scan, Source Health, Truth League, Hall Visits, and each tool\'s fact of the day), kept for good. With nothing given: the newest of each, its main fact and numbers, and the time its data is from (not live). With tool: every day kept, newest first. With tool and day: that day (full: true for its whole file).', inputSchema: {type: 'object', properties: {tool: {type: 'string', description: 'daily-data, blockspace-share, safety-scan, source-health, truth-league, hall-visits or highlights'}, day: {type: 'string', description: 'a day, like 2026-11-28'}, full: {type: 'boolean', description: 'with day: the whole day file too'}}}, run: reports},
   {name: 'bitmapClaims', title: 'Bitmap claims: who won a bitmap number', description: 'Whether a bitmap number (block N) is taken, and if so which inscription won it (the first claim mined, by bop\'s rules) and the later copies; or, with nothing given, the numbers claimed in the newest blocks read. From the Bitmap Record, which GitHub builds by reading every block from 942,000 on (below that, bop\'s on-chain index: use earnedTraits). Claims still waiting to be mined are on the Claim Race page, not here: reading them all takes minutes.', inputSchema: {type: 'object', properties: {number: {type: 'string', description: 'a block number, like 977246 or 977246.bitmap'}, recent: {type: 'integer', description: 'with no number: how many numbers to give (default 50, most 200)'}}}, run: bitmapClaims}
 ].map(t => Object.assign(t, {annotations: RO}));
 const byName = new Map(TOOLS.map(t => [t.name, t]));
