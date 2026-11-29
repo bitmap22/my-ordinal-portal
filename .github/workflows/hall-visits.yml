@@ -2,6 +2,8 @@
 # hall-visits branch (.github/hall-visits/build-visits.js): every day in full for 90 days, then the cream of it, and a best of
 # each month, kept for good. Then it clears Cloudflare's collecting box of days older than 30 days, but only days the catalog
 # has already saved. Free: GitHub runs it. Reading the counts needs no key; the clearing uses the CLOUDFLARE_API_TOKEN secret.
+# (29 Nov 2026, security) The clearing asks Cloudflare's own address for it directly (one request), so nothing is installed
+# while the key is about; the add-ons are pinned to exact versions, and the job's GitHub key is not left on disk.
 # To run it by hand: Actions > Hall Visits > Run workflow.
 # © 2026 bitmap22. All rights reserved.
 name: Hall Visits
@@ -25,8 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: The days already saved
@@ -57,10 +61,10 @@ jobs:
           old=$(git ls-tree --name-only FETCH_HEAD days/ | sed -n 's#^days/\([0-9-]*\)\.json$#\1#p' | awk -v c="$cut" '$1 < c' | sed "s/.*/'&'/" | paste -sd, -)
           if [ -z "$old" ]; then echo "Nothing over 30 days old to clear."; exit 0; fi
           export CLOUDFLARE_ACCOUNT_ID=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id')
-          cd hall-counter
           db=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=hall-visits" | jq -r '.result[]? | select(.name == "hall-visits") | .uuid' | head -1)
           if [ -z "$db" ]; then echo "::warning::The hall-visits database was not found: nothing cleared."; exit 0; fi
-          printf 'name = "hall-counter"\nmain = "worker.js"\ncompatibility_date = "2026-11-01"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "hall-visits"\ndatabase_id = "%s"\n' "$db" > wrangler.toml
-          npm i --no-save --silent wrangler@4.166.0
-          npx wrangler d1 execute hall-visits --remote -y --command "DELETE FROM counts WHERE day IN ($old)"
+          # (the days are file names of digits and dashes only, as matched above)
+          body=$(jq -n --arg sql "DELETE FROM counts WHERE day IN ($old)" '{sql: $sql}')
+          ok=$(curl -s -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$body" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query" | jq -r '.success')
+          if [ "$ok" != "true" ]; then echo "::warning::Cloudflare did not clear them: they stay for the next run."; exit 0; fi
           echo "Cleared: $old"
