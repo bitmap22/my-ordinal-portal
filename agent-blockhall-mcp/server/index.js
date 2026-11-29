@@ -995,7 +995,11 @@ async function inscriptionCost({bytes, feeRate, currency, extraVbytes, postage, 
   let rate = null, follows = null, feesFrom = null;
   if (feeRate != null && String(feeRate).trim() !== '' && !isNaN(+feeRate)) { rate = +feeRate; if (!(rate > 0)) throw new Error('feeRate: above 0 sat/vB'); }
   else { const k = SP[String(feeRate || 'half hour').trim().toLowerCase()]; if (!k) throw new Error('feeRate: a number (sat/vB) or a live speed: fastest, half hour, hour, economy or lowest');
-    const f = await mpJson('/api/v1/fees/recommended', 15000); rate = +f.j[k]; follows = k; feesFrom = f.site.replace('https://', ''); }
+    try { const f = await mpJson('/api/v1/fees/recommended', 15000); rate = +f.j[k]; follows = k; feesFrom = f.site.replace('https://', ''); }
+    catch (e) {   // (29 Nov 2026) the live fee sites can't be reached: GitHub's hourly check's saved fee levels, said to be delayed, with their time
+      const sv = await savedFees(); if (!sv) throw new Error('the live fees could not be read just now, and no saved fees from the last 3 hours either: give feeRate as a number (sat/vB)');
+      rate = +sv.use[k.replace(/Fee$/, '')]; follows = k; feesFrom = 'GitHub\'s hourly check at ' + sv.at + ' (' + sv.use.site + '\'s fees' + (sv.agree === true ? ', ordpool.space agreeing' : '') + '; delayed, not live: the live fee sites could not be reached)'; }
+  }
   const ov = extraVbytes == null || extraVbytes === '' ? 200 : Math.max(0, Math.round(+extraVbytes) || 0), pg = postage == null || postage === '' ? 330 : Math.max(0, Math.round(+postage) || 0), sv = Math.max(0, Math.round(+service) || 0);
   const dataVb = Math.ceil(b / 4), markVb = Math.ceil(Math.ceil(b / 520) * 3 / 4), vb = dataVb + markVb + ov, fee = Math.ceil(vb * rate - 1e-9), total = fee + pg + sv;
   let money = null; const c = String(currency || '').toUpperCase();
@@ -1003,6 +1007,13 @@ async function inscriptionCost({bytes, feeRate, currency, extraVbytes, postage, 
   return {bytes: b, vbytes: {file: dataVb, markers: markVb, extra: ov, total: vb}, feeRate: rate, followsLive: follows, feesFrom, feeSats: fee, postageSats: pg, serviceSats: sv, totalSats: total, btc: +(total / 1e8).toFixed(8), money,
     breakdown: b.toLocaleString('en-US') + ' bytes ÷ 4 = ' + dataVb + ' vB for the file + ' + markVb + ' vB data markers' + (ov ? ' + ' + ov + ' vB extra' : '') + ' = ' + vb + ' vB. ' + vb + ' vB × ' + rate + ' sat/vB = ' + fee + ' sats fee' + (pg ? ' + ' + pg + ' postage' : '') + (sv ? ' + ' + sv + ' service' : '') + ' = ' + total + ' sats.',
     note: 'The same sum as the Inscription Cost Calculator. A guide to the fee only, never advice: the tool or service you inscribe with may add its own.', seeIt: PORTAL + 'inscription-cost-calculator.html'};
+}
+// (29 Nov 2026) the fee levels GitHub's hourly check saved (Source Health's latest.json): {at, use, agree}, or null if none from the last 3 hours
+async function savedFees() {
+  for (const u of ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/source-health/latest.json?t=' + Math.floor(Date.now() / 600000), 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@source-health/latest.json']) {
+    try { const j = await jget(u, 15000), f = j && j.fees; if (f && f.use && Date.now() - Date.parse(f.at) < 3 * 3600e3 && ['fastest', 'halfHour', 'hour', 'economy', 'minimum'].every(x => +f.use[x] > 0)) return f; } catch (e) {}
+  }
+  return null;
 }
 // Hall Visits: anonymous daily totals of what people and agents do in the two halls (GitHub's job keeps them)
 const VISITS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/hall-visits/', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@hall-visits/'];
