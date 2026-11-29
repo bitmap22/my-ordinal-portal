@@ -14,12 +14,15 @@
       every script file a page loads from this repository (and every .js file under vendor/) must be there and must read too.
       Scripts are only read here (parsed), never run. A module (a script with import or export) is read as one. Blocks of
       other types (a page's own data) are left alone.
+   Every page is checked, the test copies in test/ too (29 Nov 2026).
    It reads only the files in this repository; it changes nothing. © 2026 bitmap22. All rights reserved. */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os'), cp = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const base = JSON.parse(fs.readFileSync(path.join(__dirname, 'baseline.json'), 'utf8'));
-const pages = fs.readdirSync(ROOT).filter(f => f.endsWith('.html')).concat(['agent-blockhall-mcp/server/view.html']).filter(f => fs.existsSync(path.join(ROOT, f)));
+// (29 Nov 2026) the test copies too (test/): they are what gets played before a change goes live, so they keep the same rules
+const pages = fs.readdirSync(ROOT).filter(f => f.endsWith('.html')).concat(fs.existsSync(path.join(ROOT, 'test')) ? fs.readdirSync(path.join(ROOT, 'test')).filter(f => f.endsWith('.html')).map(f => 'test/' + f) : [])
+  .concat(['agent-blockhall-mcp/server/view.html']).filter(f => fs.existsSync(path.join(ROOT, f)));
 const JS_T = /^(text|application)\/(x-)?(java|ecma)script$/, own = new Set(), count = {inline: 0, data: 0, files: 0};
 // reads a script without running it: null when it reads, or where and why it does not
 const readErr = (code, name, lineOffset) => { try { new vm.Script(code, {filename: name, lineOffset: lineOffset || 0}); return null; } catch (e) { const at = String(e && e.stack || '').split('\n')[0]; return (/:\d+$/.test(at) ? at : name) + ': ' + (e && e.message || e); } };

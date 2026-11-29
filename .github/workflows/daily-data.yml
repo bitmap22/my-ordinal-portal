@@ -35,16 +35,17 @@ jobs:
         id: due
         env:
           GH_TOKEN: ${{ github.token }}
+          ONLY_IF_MISSING: ${{ github.event.inputs.onlyIfMissing }}
         run: |
           DAY="$(date -u -d yesterday +%F)"
-          if { [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.onlyIfMissing }}" = "yes" ]; } && gh api "repos/${GITHUB_REPOSITORY}/contents/days/$DAY.json?ref=daily-data" --silent 2>/dev/null; then
+          if { [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$ONLY_IF_MISSING" = "yes" ]; } && gh api "repos/${GITHUB_REPOSITORY}/contents/days/$DAY.json?ref=daily-data" --silent 2>/dev/null; then
             echo "go=false" >> "$GITHUB_OUTPUT"; echo "$DAY is already saved: nothing to do."
           else
             echo "go=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.due.outputs.go == 'true'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.due.outputs.go == 'true'
         with:
           node-version: 20
@@ -57,8 +58,11 @@ jobs:
             git worktree add --detach data && cd data && git checkout --orphan daily-data && git rm -rfq . && cd ..; fi
       - name: Read the day
         if: steps.due.outputs.go == 'true'
+        env:
+          ASKED_DAY: ${{ github.event.inputs.day }}
         run: |
-          DAY="${{ github.event.inputs.day }}"; [ -n "$DAY" ] || DAY="$(date -u -d yesterday +%F)"
+          DAY="$ASKED_DAY"; [ -n "$DAY" ] || DAY="$(date -u -d yesterday +%F)"
+          if ! [[ "$DAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then echo "::error::day must be like 2026-11-28"; exit 1; fi
           echo "DAY=$DAY" >> "$GITHUB_ENV"
           node .github/daily-data/build-day.js "$DAY" data
       - name: Save it
