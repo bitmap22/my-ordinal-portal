@@ -93,7 +93,7 @@ label{display:block;font:600 13px/1 var(--cond);letter-spacing:.14em;text-transf
 /* the crew (the waiting room) */
 .lhead{display:flex;align-items:center;gap:12px;padding-bottom:12px;margin-bottom:10px;border-bottom:1px solid var(--m-line)}
 .lhead h2{margin:0;font:600 28px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;color:#fff}
-.lhead h2 .cc{color:var(--m-hi);letter-spacing:.12em}
+.lhead h2 .cc{color:var(--m-hi);letter-spacing:.05em;font-size:.9em;white-space:nowrap}   /* (29 Nov 2026: an 8-letter code, kept on one line) */
 .lhead .count{margin-left:auto;font:600 22px/1 var(--cond);letter-spacing:.06em;color:var(--m-dim);white-space:nowrap}
 button.sm{padding:6px 9px 5px;font-size:13px}
 .plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;max-height:40vh;overflow:auto}
@@ -284,7 +284,7 @@ body.inpaint.peek #hud,body.inpaint.peek #ptop:not([hidden])~#hud{left:auto;righ
     <nav class="menu" aria-label="Play">
       <button class="mi" id="crew">Start a crew</button>
       <button class="mi" id="sea" hidden>Open hall</button><!-- (24 Nov 2026: the open hall is closed: crews are joined only by code or invite) -->
-      <div class="mi join"><button id="join">Join</button><input id="code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Crew code"></div>
+      <div class="mi join"><button id="join">Join</button><input id="code" maxlength="9" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Crew code"></div>
       <button class="mi" id="crewsb" hidden>Crew list</button><!-- (24 Nov 2026: no crew list: a crew is joined only with its code or an invite) -->
       <button class="mi" id="friendsb">Friends<span class="badge" id="fon"></span></button>
       <button class="mi" id="solo">Explore alone</button>
@@ -759,7 +759,7 @@ if (!fsk) { fsk = schnorr.utils.randomPrivateKey(); fpk = bytesToHex(schnorr.get
 // a friend code is the start of the friend key, in 8 easy letters and numbers (no I, O, 0 or 1 to mix up)
 const B32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const codeOf = hex => { let v = BigInt('0x' + String(hex).slice(0, 10)), s = ''; for (let i = 0; i < 8; i++) { s = B32[Number(v & 31n)] + s; v >>= 5n; } return s; };
-const showCode = c => c.slice(0, 4) + '-' + c.slice(4);
+const showCode = c => c.slice(0, 4) + '-' + c.slice(4), crewShow = c => c && c.length === 8 ? showCode(c) : c || '';   // (a crew's code shown the same way: K7MQ-R2XB, typed with or without the dash)
 const FCODE = codeOf(fpk);
 const enc = new TextEncoder();
 function signAs(key, pub, kind, tags, content) {
@@ -769,7 +769,8 @@ function signAs(key, pub, kind, tags, content) {
 }
 const sign = (kind, tags, content) => signAs(sk, pk, kind, tags, content), fsign = (kind, tags, content) => signAs(fsk, fpk, kind, tags, content);
 const good = new Set();   // events already checked
-function verify(ev) { if (good.has(ev.id)) return true; try { const id = bytesToHex(sha256(enc.encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])))); const ok = id === ev.id && schnorr.verify(hexToBytes(ev.sig), hexToBytes(id), hexToBytes(ev.pubkey)); if (ok) { good.add(ev.id); if (good.size > 3000) good.clear(); } return ok; } catch (e) { return false; } }
+function verify(ev) { try { const id = bytesToHex(sha256(enc.encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])))); if (id !== ev.id) return false; if (good.has(id)) return true;   // (29 Nov 2026: the id is always worked out again from the note itself, so a relay can't pass off a made-up note under the id of one checked before)
+  const ok = schnorr.verify(hexToBytes(ev.sig), hexToBytes(id), hexToBytes(ev.pubkey)); if (ok) { good.add(ev.id); if (good.size > 3000) good.clear(); } return ok; } catch (e) { return false; } }
 const relays = []; const subs = new Map(); let subN = 0;
 function relayConnect() {
   for (const url of RELAYS) { const r = { url, ws: null, open: false, q: [] }; relays.push(r);
@@ -820,14 +821,15 @@ function check(m) {
   if (m.t === 'event') return m.ev && typeof m.ev === 'object' && typeof m.ev.list === 'string' && m.ev.list.length <= 24 && small(m.ev, 0) ? { t: 'event', ev: m.ev } : null;
   if (m.t === 'chat') return typeof m.text === 'string' && m.text.trim() ? { t: 'chat', text: m.text.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 200), ai: m.ai ? 1 : 0, ...signedBits(m) } : null;
   if (m.t === 'sdp') return m.d && (m.d.type === 'offer' || m.d.type === 'answer') && typeof m.d.sdp === 'string' && m.d.sdp.length < 20000 ? { t: 'sdp', d: { type: m.d.type, sdp: m.d.sdp } } : null;
-  if (m.t === 'hello') return { t: 'hello', name: clean(m.name) || 'Runner', look: lookOk(m.look) || [0, 0, 1], pk: HEXK.test(m.pk || '') ? m.pk : '', fpk: HEXK.test(m.fpk || '') ? m.fpk : '', fps: /^[0-9a-f]{128}$/.test(m.fps || '') ? m.fps : '', back: !!m.back, sail: !!m.sail, ai: !!m.ai, ns: SIG.test(m.ns || '') ? m.ns : '' };
+  if (m.t === 'hello') return { t: 'hello', name: clean(m.name) || 'Runner', look: lookOk(m.look) || [0, 0, 1], pk: HEXK.test(m.pk || '') ? m.pk : '', fpk: HEXK.test(m.fpk || '') ? m.fpk : '', fps: /^[0-9a-f]{128}$/.test(m.fps || '') ? m.fps : '', back: !!m.back, sail: !!m.sail, ai: !!m.ai, ns: SIG.test(m.ns || '') ? m.ns : '', ...aiBits(m) };
   if (m.t === 'look') { const l = lookOk(m.look); return l ? { t: 'look', look: l } : null; }
-  if (m.t === 'me') return { t: 'me', sail: !!m.sail, ai: !!m.ai };
+  if (m.t === 'me') return { t: 'me', sail: !!m.sail, ai: !!m.ai, ...aiBits(m) };
   if (m.t === 'bye') return { t: 'bye' };
   if (m.t === 'wal') return !m.sh ? { t: 'wal', sh: 0 } : typeof m.a === 'string' && /^(1|3|bc1)[0-9A-Za-z]{20,90}$/.test(m.a) && typeof m.s === 'string' && m.s.length <= 200 && HEXK.test(m.f || '') && /^[0-9a-f]{128}$/.test(m.ps || '') ? { t: 'wal', sh: 1, a: m.a, s: m.s, f: m.f, ps: m.ps } : null;   // (a wallet card: see "your wallet")
   if (m.t === 'own') return Number.isInteger(m.h) && m.h >= -4 && m.h < 1e8 && Array.isArray(m.ids) && m.ids.length <= 400 && m.ids.every(x => typeof x === 'string' && HEX.test(x) && x.length <= 75) ? { t: 'own', h: m.h, ids: m.ids } : null;
   return null;
 }
+const aiBits = m => Number.isSafeInteger(m.an) && /^[0-9a-f]{128}$/.test(m.as || '') ? { an: m.an, as: m.as } : {};   // (a player's signed word on being an AI agent)
 const RUNNERS = ['Leo', 'Kofi', 'Ren', 'Marco', 'Sam', 'Mia', 'Zara', 'Yuki', 'Elena', 'Nia'];
 const myName = () => { const n = clean($('name').value); return n && !reservedName(n) ? n : RUNNERS[picked[0]] || 'Runner'; };
 // am I an AI agent? (using the agent kit, here or in a game, marks you as one for the whole crew, from the waiting room on)
@@ -836,7 +838,7 @@ const flash = i => { i.classList.remove('bad'); void i.offsetWidth; i.classList.
 const send = (ch, m) => { if (ch && ch.readyState === 'open') try { ch.send(JSON.stringify(m)); } catch (e) {} };
 const toAll = (m, except) => { for (const [id, p] of net.peers) if (id !== except) send(p.ch, m); };
 const liveCount = () => { let n = 0; for (const p of net.players.values()) if (!p.lost) n++; return Math.max(1, n); };
-const pub = (id, p) => ({ id, name: p.name || 'Runner', ...(p.ns ? { ns: p.ns } : {}), look: lookOk(p.look) || [0, 0, 1], fpk: p.fpk || '', fps: p.fps || '', sail: p.sail ? 1 : 0, ai: p.ai ? 1 : 0 });
+const pub = (id, p) => ({ id, name: p.name || 'Runner', ...(p.ns ? { ns: p.ns } : {}), look: lookOk(p.look) || [0, 0, 1], fpk: p.fpk || '', fps: p.fps || '', sail: p.sail ? 1 : 0, ai: p.ai ? 1 : 0, ...(id === ME ? aiStamp() : p.aiS || {}) });
 const keepEvent = out => { net.history.push(out); if (net.history.length > 300) net.history.shift(); };
 // a message for the whole crew: the host passes it on; guests send it to the host
 function share(m) { if (net.host) { handle(ME, m); } else send(net.hostLink && net.hostLink.ch, m); }
@@ -848,7 +850,7 @@ function handle(from, m) {
     const out = { t: 'event', ...meta, ev: m.ev }; keepEvent(out); toAll(out, from); if (from !== ME) toGame({ type: 'event', id: from, ev: m.ev }); }
   else if (m.t === 'pev') { const out = { t: 'pev', id: from, ev: m.ev }; toAll(out, from); if (from !== ME) toPaint({ type: 'event', id: from, ev: m.ev }); }
   else if (m.t === 'chat') { const out = { t: 'chat', ...meta, text: String(m.text || '').slice(0, 200), ai: m.ai ? 1 : 0, ...signedBits(m) }; toAll(out, from); if (from !== ME) chatIn(out, true); }   // (the host knows who sent it: it came down their own link)
-  else if (m.t === 'me') { const q = net.players.get(from); if (q) { q.sail = m.sail ? 1 : 0; q.ai = m.ai ? 1 : 0; } toAll({ t: 'me', id: from, sail: m.sail ? 1 : 0, ai: m.ai ? 1 : 0 }, from); drawCrew(); }
+  else if (m.t === 'me') { const q = net.players.get(from); if (q) { q.sail = m.sail ? 1 : 0; q.ai = m.ai ? 1 : 0; } aiIn(from, m); toAll({ t: 'me', id: from, sail: m.sail ? 1 : 0, ai: m.ai ? 1 : 0, ...aiBits(m) }, from); drawCrew(); }
   else if (m.t === 'look') { const q = net.players.get(from); if (q) { q.look = m.look; toAll({ t: 'joined', ...pub(from, q), back: 1 }, from); if (from !== ME) toGame({ type: 'look', id: from, look: m.look }); } }
   else if (m.t === 'wal') { const out = Object.assign({}, m, { id: from }); toAll(out, from); if (from !== ME) walIn(from, out); }
   else if (m.t === 'own') { const out = { t: 'own', id: from, h: m.h, ids: m.ids }; toAll(out, from); if (from !== ME) toCube({ type: 'mown', id: from, h: m.h, ids: m.ids }); }
@@ -857,7 +859,7 @@ function handle(from, m) {
 function gameState(m) {
   if (!net.players.has(m.id) && net.players.size >= MAX + 2) return;   // (a crew holds 6: no more players than that are taken)
   if (m.s) voice.st[m.id] = m.s;
-  toGame({ type: 'state', id: m.id, name: (net.players.get(m.id) || {}).name || clean(m.name) || 'Runner', s: m.s });   // (the name from the crew list, not from each message)
+  toGame({ type: 'state', id: m.id, name: (net.players.get(m.id) || {}).name || clean(m.name) || 'Runner', s: m.s && Object.assign({}, m.s, { ai: aiOf(m.id) }) });   // (whether they are an AI agent: from their own signed word, not what the host passes on)   // (the name from the crew list, not from each message)
   const pl = net.players.get(m.id), look = lookOk(m.look) || lookOk(m.s && m.s.look);
   if (!pl) { net.players.set(m.id, { name: clean(m.name) || 'Runner', look: look || [0, 0, 1], sail: 1 }); if (look) toGame({ type: 'look', id: m.id, look }); drawCrew(); }
   else { if (look && String(look) !== String(pl.look)) { pl.look = look; toGame({ type: 'look', id: m.id, look }); } if (!pl.sail) { pl.sail = 1; drawCrew(); } else crewWhere(); }
@@ -869,7 +871,7 @@ function upsert(id, pl) {
   const raw = typeof pl.name === 'string' ? pl.name.slice(0, 40) : '', ns = SIG.test(pl.ns || '') ? pl.ns : '', proven = !!ns && nameOk(id, raw, ns);
   if (proven) p.pname = clean(raw) || p.pname; else if (ns || !p.pname) { p.nraw = raw; p.ns = ns; }   // (a name signed by its player is kept; the host can't change it to one they didn't sign)
   Object.assign(p, { name: p.pname || clean(pl.name) || p.name || 'Runner', look, fpk: HEXK.test(pl.fpk || '') ? pl.fpk : (p.fpk || ''), fps: /^[0-9a-f]{128}$/.test(pl.fps || '') ? pl.fps : (p.fps || ''), sail: pl.sail ? 1 : 0, ai: pl.ai ? 1 : 0 });
-  delete p.lost; clearTimeout(p.goneT); net.players.set(id, p);
+  delete p.lost; clearTimeout(p.goneT); net.players.set(id, p); aiIn(id, pl);
   if (lookNew) toGame({ type: 'look', id, look });
 }
 // a crewmate gone for good (now), or soon unless they turn up again
@@ -880,9 +882,10 @@ function goneNow(id) {
 }
 function laterGone(id, ms) { const pl = net.players.get(id); if (!pl || id === ME) return; clearTimeout(pl.goneT); pl.lost = Date.now(); pl.goneT = setTimeout(() => { if (net.players.get(id) === pl && pl.lost) goneNow(id); }, ms); }
 function setLine(line, pks) {
+  net.pks[ME] = pk;   // (29 Nov 2026: your own key, whatever the host says)
   if (Array.isArray(line)) net.line = line.filter(x => typeof x === 'string' && /^[0-9a-f]{12}$/.test(x)).slice(0, MAX + 2);
   if (pks && typeof pks === 'object') for (const [id, k] of Object.entries(pks)) if (/^[0-9a-f]{12}$/.test(id) && HEXK.test(k || '') && k.startsWith(id) && !(net.pks[id] && net.pks[id] !== k && !net.host)) net.pks[id] = k;   // (a guest keeps the first key it was told for each player)
-  for (const [id, p] of net.players) if (!p.pname && p.ns && nameOk(id, p.nraw || '', p.ns)) { p.pname = clean(p.nraw) || p.name; p.name = p.pname; }   // (a name whose key has just arrived)
+  for (const [id, p] of net.players) { if (!p.pname && p.ns && nameOk(id, p.nraw || '', p.ns)) { p.pname = clean(p.nraw) || p.name; p.name = p.pname; } if (p.aiPend) aiIn(id, p.aiPend); }   // (a name, and their word on being an AI agent, whose key has just arrived)
   drawCrew();
 }
 const sendLine = () => { if (!net.host) return; const pks = {}; for (const id of net.line) if (net.pks[id]) pks[id] = net.pks[id]; toAll({ t: 'line', line: net.line, pks }); };
@@ -902,14 +905,14 @@ function guestIn(m) {
   if (!hostMsgOk(m)) { net.drop = (net.drop || 0) + 1; return; }
   if (m.t === 'init') {
     if (L) L.init = 1;
-    if (m.mode) { net.mode = m.mode === 'sea' ? 'sea' : 'crew'; net.code = String(m.code || '').slice(0, 6); }
+    if (m.mode) { net.mode = m.mode === 'sea' ? 'sea' : 'crew'; net.code = String(m.code || '').slice(0, 8); }
     net.hostId = typeof m.host === 'string' ? m.host.slice(0, 12) : ''; if (typeof m.rid === 'string' && m.rid) net.rid = m.rid.slice(0, 16); net.gen = m.gen | 0; net.open = !!m.open; net.agents = m.agents === 0 ? 0 : 1; window.__crewAgents = net.agents;
     setLine(m.line, m.pks);
     const back = net.back || !!net.regroup, had = new Set(net.players.keys()); had.delete(ME);
     for (const pl of Array.isArray(m.players) ? m.players.slice(0, MAX + 2) : []) { if (!pl || typeof pl.id !== 'string' || !/^[0-9a-f]{12}$/.test(pl.id)) continue; had.delete(pl.id); if (pl.id !== ME) upsert(pl.id, pl); }
     for (const id of had) laterGone(id, 20000);   // crewmates who haven't come along (yet)
     for (const h of Array.isArray(m.history) ? m.history : []) { if (!h || !h.ev) continue; if (!back) { keepEvent(h); toGame({ type: 'event', id: h.id, ev: h.ev }); } }
-    if (!back && Array.isArray(m.chat)) for (const c of m.chat.slice(-20)) if (c && typeof c.text === 'string') { if (c.id && typeof c.raw === 'string' && (net.players.has(c.id) || c.id === ME)) { const ok = c.id === ME || sayOk({ id: c.id, text: c.raw, ai: c.ai, ts: c.ts, n: c.n, sg: c.sg }); chatLine(c.id, whoSays(c.id, c.ai, ok), tidyChat(c.text.slice(0, 200))); } else chatLine(c.id, c.id ? clean(c.name) + ' · unproven' : '', tidyChat(c.text.slice(0, 200))); }   // (earlier lines: each checked like a new one)
+    if (!back && Array.isArray(m.chat)) for (const c of m.chat.slice(-20)) if (c && typeof c.text === 'string') { if (c.id && typeof c.raw === 'string' && (net.players.has(c.id) || c.id === ME)) { const sig = Number.isInteger(c.ts) && Number.isInteger(c.n) && proofOk('blockhall-chat|' + c.ts + '|' + c.n + '|' + (c.ai ? 1 : 0) + '|' + c.raw, c.sg, c.id), ok = sig && (c.id === ME || Math.abs(now() - c.ts) <= 600); if (sig) { const seen = saidN.get(c.id) || new Set(); seen.add(c.n); saidN.set(c.id, seen); } chatLine(c.id, whoSays(c.id, c.ai, ok), tidyChat((sig ? c.raw : c.text).slice(0, 200))); } else chatLine(c.id, c.id ? clean(c.name) + ' · unproven' : '', tidyChat(c.text.slice(0, 200))); }   // (earlier lines: each checked like a new one)   // (29 Nov 2026: a line with its player's signature shows the words they signed, never the host's copy; it is "unproven" if older than 10 minutes, as a live line would be; your own lines are checked against your own key)
     if (net.regroup) endRegroup();
     net.back = false; updateHud(); drawCrew(); drawWait(); presenceSoon();
   }
@@ -922,25 +925,27 @@ function guestIn(m) {
   else if (m.t === 'joined') { if (typeof m.id !== 'string' || m.id === ME) return; const known = net.players.has(m.id); if (!known && (net.players.size >= MAX + 2 || !newOk())) return; upsert(m.id, m); if (!known) { setTimeout(walShare, 1500); ownSoon(); } if (!known && !m.back) logLine('', ((net.players.get(m.id) || {}).name || clean(m.name)) + ' joined'); updateHud(); drawCrew(); presenceSoon(); }
   else if (m.t === 'left') goneNow(m.id);
   else if (m.t === 'line') setLine(m.line, m.pks);
-  else if (m.t === 'me') { const p = net.players.get(m.id); if (p) { p.sail = m.sail ? 1 : 0; p.ai = m.ai ? 1 : 0; drawCrew(); } }
+  else if (m.t === 'me') { const p = net.players.get(m.id); if (p) { p.sail = m.sail ? 1 : 0; p.ai = m.ai ? 1 : 0; aiIn(m.id, m); drawCrew(); } }
   else if (m.t === 'room') { net.open = !!m.open; net.agents = m.agents === 0 ? 0 : 1; window.__crewAgents = net.agents; drawCrew(); }
   else if (m.t === 'bye') lostHost('bye', typeof m.next === 'string' ? m.next : '');
   else if (m.t === 'move') { if (Object.values(net.pks).includes(m.to)) moveTo(m.to); }   // (only to another room of this crew's own players)
   else if (m.t === 'kick') { kickedOut(); }
-  else if (m.t === 'recode') { if (typeof m.code === 'string' && /^[A-Z0-9]{4,6}$/.test(m.code) && typeof m.rid === 'string' && /^[0-9a-f]{16}$/.test(m.rid)) { net.code = m.code; net.rid = m.rid; drawCrew(); presenceSoon(); } }
+  else if (m.t === 'recode') { if (typeof m.code === 'string' && /^[A-Z0-9]{8}$/.test(m.code) && typeof m.rid === 'string' && /^[0-9a-f]{16}$/.test(m.rid)) { net.code = m.code; net.rid = m.rid; drawCrew(); presenceSoon(); } }
   else if (m.t === 'wal') walIn(m.id, m);
   else if (m.t === 'own') { if (typeof m.id === 'string' && m.id !== ME) toCube({ type: 'mown', id: m.id, h: m.h, ids: m.ids }); }
 }
 
 // ---------------- rooms on the relays ----------------
 // a room says it's there every half minute (more often just after the host has changed): its mode, code, the crew's own name, how many are in it
-const beat = status => { if (!relaysUp || !net.rid) return; publish(sign(30311, [['d', 'room'], ['t', TAG], ['title', myName()], ['status', status], ['mode', net.mode], ['r', net.rid], ...(net.code && net.open ? [['code', net.code]] : []), ...(net.open ? [['open', '1']] : []), ...(net.prev ? [['prev', net.prev]] : [])], { name: myName(), game: 'blockcube', mode: net.mode, code: net.open ? net.code : '', rid: net.rid, gen: net.gen, open: net.open ? 1 : 0, n: liveCount(), max: MAX, mem: net.line.slice(0, MAX + 2), ts: Date.now(), v: 2 })); };
+const beat = status => { if (!relaysUp || !net.rid) return;
+  if (net.mode === 'crew' && net.code && net.hpFor !== net.code) { const code = net.code; hostProof(code, pk).then(h => { if (net.code !== code) return; net.hp = h; net.hpFor = code; beat(status); }, () => {}); return; }   // (its proof that it has the code: worked out once for each code)
+  publish(sign(30311, [['d', 'room'], ['t', TAG], ['title', myName()], ['status', status], ['mode', net.mode], ['r', net.rid], ...(net.code && net.open ? [['code', net.code]] : []), ...(net.open ? [['open', '1']] : []), ...(net.prev ? [['prev', net.prev]] : [])], { name: myName(), game: 'blockcube', mode: net.mode, code: net.open ? net.code : '', rid: net.rid, gen: net.gen, open: net.open ? 1 : 0, n: liveCount(), max: MAX, mem: net.line.slice(0, MAX + 2), ...(net.mode === 'crew' && net.hpFor === net.code ? { hp: net.hp } : {}), ts: Date.now(), v: 3 })); };
 const beatSoon = () => { if (net.on && net.host) net.nextBeat = Math.min(net.nextBeat || Infinity, Date.now() + 800); };
 setInterval(() => { if (!net.on || !net.host || Date.now() < net.nextBeat) return; beat('live'); net.nextBeat = Date.now() + (Date.now() < net.fast ? 4000 : 30000); }, 500);
 function roomOf(ev) {
   let c; try { c = JSON.parse(ev.content); } catch (e) { return null; } if (!c || typeof c !== 'object') return null;
   const tag = k => (ev.tags.find(t => Array.isArray(t) && t[0] === k) || [])[1];
-  return { pk: ev.pubkey, at: ev.created_at, status: tag('status') || 'live', mode: c.mode === 'sea' ? 'sea' : 'crew', code: typeof c.code === 'string' ? c.code.slice(0, 6) : '', rid: typeof c.rid === 'string' && c.rid ? c.rid.slice(0, 16) : String(tag('r') || (c.mode === 'crew' ? c.code || '' : '')).slice(0, 16), open: !!c.open, gen: c.gen | 0, n: Math.min(MAX, Math.max(1, c.n | 0)), max: Math.min(MAX, (c.max | 0) || MAX), name: clean(c.name) || 'Runner', prev: String(tag('prev') || ''), mem: Array.isArray(c.mem) ? c.mem.filter(x => typeof x === 'string' && /^[0-9a-f]{12}$/.test(x)).slice(0, MAX + 2) : null };
+  return { pk: ev.pubkey, at: ev.created_at, status: tag('status') || 'live', mode: c.mode === 'sea' ? 'sea' : 'crew', code: typeof c.code === 'string' ? c.code.slice(0, 8) : '', hp: typeof c.hp === 'string' ? c.hp.slice(0, 32) : '', rid: typeof c.rid === 'string' && c.rid ? c.rid.slice(0, 16) : String(tag('r') || (c.mode === 'crew' ? c.code || '' : '')).slice(0, 16), open: !!c.open, gen: c.gen | 0, n: Math.min(MAX, Math.max(1, c.n | 0)), max: Math.min(MAX, (c.max | 0) || MAX), name: clean(c.name) || 'Runner', prev: String(tag('prev') || ''), mem: Array.isArray(c.mem) ? c.mem.filter(x => typeof x === 'string' && /^[0-9a-f]{12}$/.test(x)).slice(0, MAX + 2) : null };
 }
 // a timer that counts only the time the page was awake (a phone freezes a page while you're in another app, and a busy computer can stall one):
 // after a freeze it carries on from where it was, instead of going off at once
@@ -992,7 +997,7 @@ function welcome(peer, m) {
   const gid = peer.gid, was = net.players.get(gid), back = !!(was || m.back);
   const gpk = peer.pk || (m.pk && m.pk.startsWith(gid) ? m.pk : ''); if (gpk) net.pks[gid] = gpk;
   const fOk = !!(m.fpk && m.fps && gpk && friendOk(gpk, m.fpk, m.fps));   // (a friend key counts only with its proof)
-  const pl = Object.assign(was || {}, { name: m.name, ns: m.ns || '', look: m.look, fpk: fOk ? m.fpk : '', fps: fOk ? m.fps : '', sail: m.sail ? 1 : 0, ai: m.ai ? 1 : 0 }); delete pl.lost; clearTimeout(pl.goneT); net.players.set(gid, pl);
+  const pl = Object.assign(was || {}, { name: m.name, ns: m.ns || '', look: m.look, fpk: fOk ? m.fpk : '', fps: fOk ? m.fps : '', sail: m.sail ? 1 : 0, ai: m.ai ? 1 : 0 }); delete pl.lost; clearTimeout(pl.goneT); net.players.set(gid, pl); aiIn(gid, m);
   if (!net.line.includes(gid)) net.line.push(gid);
   const init = { t: 'init', you: gid, host: ME, mode: net.mode, code: net.code, rid: net.rid, gen: net.gen, open: net.open ? 1 : 0, agents: net.agents === 0 ? 0 : 1, players: [...net.players].filter(([, v]) => !v.lost).map(([id, v]) => pub(id, v)), history: net.history.slice(-200), line: net.line, pks: net.pks, chat: net.chat.slice(-20) };
   while (JSON.stringify(init).length > 60000 && init.history.length) init.history.splice(0, 20);
@@ -1034,10 +1039,11 @@ function host(mode, code, opt = {}) {
   if (takeover) for (const id of [...net.players.keys()]) if (id !== ME) laterGone(id, 25000);
   net.unsub.push(subscribe([{ kinds: [1312], '#p': [pk], since: now() - 5 }], async ev => {
     let q = {}; try { q = JSON.parse(ev.content) || {}; } catch (e) {}
+    if (net.mode === 'crew') { q = typeof q.box === 'string' ? await crewOpen(net.code, q.box, '1312|' + ev.pubkey + '|' + pk) : null; if (!q) return; }   // (29 Nov 2026: every crew: only someone who has its code can make an ask that opens)
     const gid = ev.pubkey.slice(0, 12), old = net.peers.get(gid), n = typeof q.n === 'string' ? q.n.slice(0, 16) : '';
     // (they lost their link and are back: the old one goes. Each ask has its own tag; one from an older page, without, counts as new after 3 seconds)
     if (old) { if ((!n || n === old.n) && performance.now() - (old.t0 || 0) < 3000) return; net.peers.delete(gid); try { old.pc.close(); } catch (e) {} voice.gone(gid); }
-    if (net.kicked.has(ev.pubkey) || (net.mode === 'crew' && q.c !== codeProof(net.code, ev.pubkey))) return;   // (every crew: only someone who has its code gets in; and nobody the host has taken out)
+    if (net.kicked.has(ev.pubkey)) return;   // (nobody the host has taken out)
     if (placesTaken() >= MAX - 1) return;
     { const t = Date.now(); askB.v = Math.min(3, askB.v + (t - askB.at) / 1000); askB.at = t; if (askB.v < 1) return; askB.v--; }
     { const wait = [...net.peers.values()].filter(p => !p.hi).sort((a, b) => (a.answered === 2 ? 1 : 0) - (b.answered === 2 ? 1 : 0) || a.t0 - b.t0); while (wait.length >= ASK_WAIT) { const o = wait.shift(); if (net.peers.get(o.gid) === o) net.peers.delete(o.gid); try { o.pc.close(); } catch (e) {} } }   // (the oldest waiting ask gives way)
@@ -1045,10 +1051,12 @@ function host(mode, code, opt = {}) {
     const peer = { pc, ch, pk: ev.pubkey, peerId, gid, t0: performance.now(), n }; net.peers.set(gid, peer); guestLink(peer);
     awakeTimer(ASK_MS, () => { if (net.peers.get(gid) === peer && !peer.hi) { net.peers.delete(gid); try { pc.close(); } catch (e) {} } });   // (an ask that doesn't become a player within 45 seconds is let go)
     await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
-    publish(sign(1314, [['p', ev.pubkey]], { peerId, sdp: pc.localDescription.sdp, ...(n ? { n } : {}) }));   // (the offer carries the ask's tag back, so the guest knows it answers this ask)
+    const offer = { peerId, sdp: pc.localDescription.sdp, ...(n ? { n } : {}) };
+    publish(sign(1314, [['p', ev.pubkey]], net.code ? { box: await crewSeal(net.code, offer, '1314|' + pk + '|' + ev.pubkey) } : offer));   // (the offer carries the ask's tag back, so the guest knows it answers this ask)
   }));
   net.unsub.push(subscribe([{ kinds: [1315], '#p': [pk], since: now() - 5 }], async ev => {
-    let a; try { a = JSON.parse(ev.content); } catch (e) { return; } const peer = net.peers.get(ev.pubkey.slice(0, 12)); if (!peer || peer.peerId !== a.peerId || peer.answered || typeof a.sdp !== 'string') return; peer.answered = 1;
+    let a; try { a = JSON.parse(ev.content); } catch (e) { return; } if (net.code) a = a && typeof a.box === 'string' ? await crewOpen(net.code, a.box, '1315|' + ev.pubkey + '|' + pk) : null; if (!a) return;
+    const peer = net.peers.get(ev.pubkey.slice(0, 12)); if (!peer || peer.peerId !== a.peerId || peer.answered || typeof a.sdp !== 'string') return; peer.answered = 1;
     try { await peer.pc.setRemoteDescription({ type: 'answer', sdp: a.sdp }); peer.answered = 2; } catch (e) {}   // (21 Nov 2026: an answer counts only if it works)
   }));
   watchSplits();
@@ -1073,7 +1081,7 @@ function hostSide(pc) {
   pc.ondatachannel = e => { const ch = e.channel; L.ch = ch;
     let opened = false; const onOpen = () => { if (opened) return; opened = true; voice.linked(L, null);
       // hello (again every few seconds until the host answers, in case it went astray)
-      const hi = () => send(ch, { t: 'hello', name: myName(), ns: nameProof(myName()), look: picked, pk, fpk, fps: friendProof(), back: net.back || net.regroup ? 1 : 0, sail: net.sail ? 1 : 0, ai: iAmAgent() ? 1 : 0 }); hi();
+      const hi = () => send(ch, { t: 'hello', name: myName(), ns: nameProof(myName()), look: picked, pk, fpk, fps: friendProof(), back: net.back || net.regroup ? 1 : 0, sail: net.sail ? 1 : 0, ...aiStamp() }); hi();
       const iv = setInterval(() => { if (!net.on || net.hostLink !== L || L.init || ch.readyState !== 'open') clearInterval(iv); else hi(); }, 3000);
       net.players.set(ME, Object.assign(net.players.get(ME) || {}, { name: myName(), ns: nameProof(myName()), look: picked, fpk, fps: friendProof(), sail: net.sail ? 1 : 0 }));
       if (net.mode === 'sea' || net.sail) startGame(); else showWait();
@@ -1093,12 +1101,14 @@ function joinRoom(room, opt = {}) {
   let stopT = null;
   // (an offer left over from an earlier ask to this host carries another tag, or none from an older page: only this ask's offer is answered)
   net.unsub.push(subscribe([{ kinds: [1314], '#p': [pk], authors: [room.pk], since: now() - 5 }], async ev => {
-    let o; try { o = JSON.parse(ev.content); } catch (e) { return; } if (ev.pubkey !== room.pk || net.hostLink !== L || L.offered || !o || typeof o.sdp !== 'string' || (typeof o.n === 'string' && o.n !== L.n)) return; L.offered = true;
+    let o; try { o = JSON.parse(ev.content); } catch (e) { return; } if (net.code) o = o && typeof o.box === 'string' ? await crewOpen(net.code, o.box, '1314|' + room.pk + '|' + pk) : null;
+    if (ev.pubkey !== room.pk || net.hostLink !== L || L.offered || !o || typeof o.sdp !== 'string' || (typeof o.n === 'string' && o.n !== L.n)) return; L.offered = true;
     if (stopT) { stopT(); stopT = awakeTimer(30000, fail); }   // (the host has answered: give the link time to finish, however long the wait for it was)
     try { await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp }); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc); } catch (e) { return; }
-    publish(sign(1315, [['p', room.pk]], { peerId: o.peerId, sdp: pc.localDescription.sdp }));
+    const ans = { peerId: o.peerId, sdp: pc.localDescription.sdp };
+    publish(sign(1315, [['p', room.pk]], net.code ? { box: await crewSeal(net.code, ans, '1315|' + pk + '|' + room.pk) } : ans));
   }));
-  setTimeout(() => { if (net.hostLink === L) publish(sign(1312, [['p', room.pk]], { name: myName(), n: L.n, ...(net.code ? { c: codeProof(net.code, pk) } : {}) })); }, 600);   // (not if this try has been dropped already)
+  setTimeout(async () => { if (net.hostLink !== L) return; const ask = { name: myName(), n: L.n }, body = net.code ? { box: await crewSeal(net.code, ask, '1312|' + pk + '|' + room.pk).catch(() => '') } : ask; if (net.hostLink === L && (!net.code || body.box)) publish(sign(1312, [['p', room.pk]], body)); }, 600);   // (not if this try has been dropped already)
   const fail = () => {
     if (net.hostLink !== L || L.init) return;
     // no answer
@@ -1107,8 +1117,8 @@ function joinRoom(room, opt = {}) {
     if (back && net.line.length > 1) { net.hostLink = { pc: null, pk: room.pk }; lostHost('timeout'); return; }
     if (opt.alts && opt.alts.length) { const [next, ...rest] = opt.alts; leave(); joinRoom(next, { alts: rest }); return; }
     if (!back && !opt.again && net.mode === 'crew' && net.rid) {   // (the crew may be with another host by now: look for it once more)
-      const rid = net.rid, code = net.code; leave(); showStart('Finding crew ' + (code || '') + '…');
-      findRooms(r => r.mode === 'crew' && r.rid === rid, 3500, { early: true, most: 8000, rids: [rid] }).then(rooms => { if (net.on) return; const r = pickBest(rooms); if (r && r.n < r.max) { note('Joining…'); joinRoom(Object.assign({}, r, { code }), { again: true }); } else showStart('Couldn’t reach that crew.'); });
+      const rid = net.rid, code = net.code; leave(); showStart('Finding crew ' + crewShow(code) + '…');
+      findRooms(r => r.mode === 'crew' && r.rid === rid, 3500, { early: true, most: 8000, rids: [rid] }).then(rooms => trusted(rooms, code)).then(rooms => { if (net.on) return; const r = pickBest(rooms); if (r && r.n < r.max) { note('Joining…'); joinRoom(Object.assign({}, r, { code }), { again: true }); } else showStart('Couldn’t reach that crew.'); });
       return;
     }
     if (net.mode === 'sea') { leave(); note(''); net.sail = true; host('sea', ''); }
@@ -1262,7 +1272,7 @@ let soloOn = false;
 // walking in: into the cube's rooms (straight away in the open hall; from the waiting room in a crew)
 function startGame() {
   hideLobby();
-  if (net.on) { net.sail = true; const me = net.players.get(ME); if (me && !me.sail) { me.sail = 1; const ai = iAmAgent() ? 1 : 0; me.ai = ai; if (net.host) handle(ME, { t: 'me', sail: 1, ai }); else send(net.hostLink && net.hostLink.ch, { t: 'me', sail: 1, ai }); } }
+  if (net.on) { net.sail = true; const me = net.players.get(ME); if (me && !me.sail) { me.sail = 1; const st = aiStamp(); me.ai = st.ai; net.aiSent = Date.now(); if (net.host) handle(ME, { t: 'me', sail: 1, ...st }); else send(net.hostLink && net.hostLink.ch, { t: 'me', sail: 1, ...st }); } }
   if (!gameReady) return;
   toGame({ type: 'ready', me: { id: ME, name: myName() }, mode: net.mode }); toGame({ type: 'look', id: 'me', look: picked }); walShare(); ownSoon(); pnSend();
   try { const f = inPaint ? pframe : frame; f.focus(); f.contentWindow.focus(); } catch (e) {}
@@ -1280,7 +1290,7 @@ function updateHud() {
   for (const id of ['room', 'chat', 'mic']) $(id).hidden = !net.on;
   if (!net.on) return;
   const n = net.host ? liveCount() : Math.max(net.players.size, 1);
-  $('room').textContent = ''; if (net.mode === 'crew') { $('room').append('Crew '); $('room').append(el('b', { text: net.code || '…' })); } else $('room').append('Open hall');
+  $('room').textContent = ''; if (net.mode === 'crew') { $('room').append('Crew '); $('room').append(el('b', { text: crewShow(net.code) || '…' })); } else $('room').append('Open hall');
   if (net.regroup) $('room').append(' · finding the crew…'); else $('room').append(el('span', { class: 'long', text: ' · ' + n + (n === 1 ? ' player' : ' players') }), el('span', { class: 'short', text: ' · ' + n }));
 }
 
@@ -1300,6 +1310,18 @@ function sayProof(t, ai) { const ts = now(), n = ++sayN; return { ts, n, sg: pro
 function sayOk(m) { if (!Number.isInteger(m.ts) || !Number.isInteger(m.n) || Math.abs(now() - m.ts) > 600 || typeof m.text !== 'string') return false;
   const seen = saidN.get(m.id) || new Set(); if (seen.has(m.n) || !proofOk('blockhall-chat|' + m.ts + '|' + m.n + '|' + (m.ai ? 1 : 0) + '|' + m.text, m.sg, m.id)) return false;
   seen.add(m.n); if (seen.size > 300) seen.delete(seen.values().next().value); saidN.set(m.id, seen); if (saidN.size > 60) saidN.delete(saidN.keys().next().value); return true; }   // (and each line only once)
+/* (29 Nov 2026) Whether a player is an AI agent, in their own words: each player signs "I am (or am not) an AI agent" with their own key,
+   anew every 25 seconds and at once when it changes; the host passes it on but can't change it or make one up. A player whose own word
+   hasn't come through in the last 90 seconds shows as "AI?" (not proven either way), so a host can't pass an agent off as a person by
+   leaving it out, or by passing on an old one */
+let aiMine = null;
+function aiStamp() { const ai = iAmAgent() ? 1 : 0; if (!aiMine || aiMine.ai !== ai || Date.now() - aiMine.an > 25000) { const an = Date.now(); aiMine = { ai, an, as: proofOf('blockhall-ai|' + ai + '|' + an, sk) }; } return aiMine; }
+function aiIn(id, m) { const p = net.players.get(id); if (!p || id === ME || !m || !Number.isSafeInteger(m.an) || !SIG.test(m.as || '') || m.an <= (p.aiN || 0)) return; const ai = m.ai ? 1 : 0;
+  if (!net.pks[id]) { p.aiPend = { ai, an: m.an, as: m.as }; return; }   // (their key isn't known yet: checked once it is)
+  if (!proofOk('blockhall-ai|' + ai + '|' + m.an, m.as, id)) return; p.aiN = m.an; p.aiV = ai; p.aiS = { ai, an: m.an, as: m.as }; p.aiT = performance.now(); delete p.aiPend; }
+// 1: an AI agent, 0: a person, 2: not proven either way
+function aiOf(id) { if (id === ME) return iAmAgent() ? 1 : 0; const p = net.players.get(id); return p && p.aiT && performance.now() - p.aiT < 90000 ? p.aiV : 2; }
+const aiIs = id => ({ 0: 'a player', 1: 'an AI agent', 2: 'not proven whether an AI agent or a person (their own word on it has not come through)' })[aiOf(id)];
 const signedBits = m => Number.isInteger(m.ts) && Number.isInteger(m.n) && SIG.test(m.sg || '') ? { ts: m.ts, n: m.n, sg: m.sg } : {};
 const whoSays = (id, ai, ok) => ((net.players.get(id) || {}).name || (id === ME ? myName() : 'Runner')) + tagOf(id) + (ai ? ' · AI' : '') + (ok ? '' : ' · unproven');
 function fromHost(id, t) { const B = net.hb || (net.hb = new Map()); let o = B.get(id); if (!o) { o = {}; B.set(id, o); if (B.size > 60) B.delete(B.keys().next().value); } if (t === 'chat') { o.bk = o.bk || {}; const q = o.bk.chat || (o.bk.chat = { v: 6, at: performance.now() / 1000 }), s = performance.now() / 1000; q.v = Math.min(6, q.v + (s - q.at)); q.at = s; if (q.v < 1) return false; q.v--; return true; } return allow(o, t); }   // (chat: 1 a second with a burst of 6, room for a slow link)
@@ -1450,7 +1472,7 @@ function watchFriends() {
     const f = friends.find(x => x.pk === ev.pubkey); if (!f) return;
     const at = Number.isFinite(c.at) ? c.at : 0, prev = FR.get(ev.pubkey); if (prev && (prev.created > ev.created_at || (prev.created === ev.created_at && prev.at >= at))) return;
     const w = c.where && typeof c.where === 'object' ? c.where : {};
-    const info = { created: ev.created_at, at, where: { s: ['lobby', 'solo', 'crew', 'sea', 'on', 'off'].includes(w.s) ? w.s : 'off', code: typeof w.code === 'string' ? w.code.slice(0, 6) : '', rid: typeof w.rid === 'string' ? w.rid.slice(0, 16) : '', n: Math.max(1, w.n | 0), max: Math.min(MAX, (w.max | 0) || MAX), open: !!w.open } };
+    const info = { created: ev.created_at, at, where: { s: ['lobby', 'solo', 'crew', 'sea', 'on', 'off'].includes(w.s) ? w.s : 'off', code: typeof w.code === 'string' ? w.code.slice(0, 8) : '', rid: typeof w.rid === 'string' ? w.rid.slice(0, 16) : '', n: Math.max(1, w.n | 0), max: Math.min(MAX, (w.max | 0) || MAX), open: !!w.open } };
     const was = online(prev); FR.set(ev.pubkey, info);
     const nm = clean(c.name); if (nm && nm !== f.name) { f.name = nm; saveFriends(); }
     if (prev && !was && online(info) && Date.now() > frQuiet) { toast(f.name + ' is online', [], 6000); chime('online'); }
@@ -1489,7 +1511,7 @@ async function joinFriend(w) {
   if (net.on) { if (w.rid && w.rid === net.rid) { closePanel(); return; } await leaveCrew(); }
   closePanel(); showStart('Finding them…');
   const crid = w.mode === 'crew' && w.code ? await ridOf(w.code) : '', rids = [w.rid, crid, w.mode === 'crew' ? w.code : ''].filter(Boolean);
-  const rooms = (await findRooms(r => (w.rid && r.rid === w.rid) || (crid && r.rid === crid) || (w.mode === 'crew' && w.code && r.mode === 'crew' && r.code === w.code), 3500, { early: true, most: 12000, ...(rids.length ? { rids } : {}) })).map(r => Object.assign({}, r, { code: r.code || (w.mode === 'crew' ? w.code : '') }));
+  const rooms = await trusted((await findRooms(r => (w.rid && r.rid === w.rid) || (crid && r.rid === crid) || (w.mode === 'crew' && w.code && r.mode === 'crew' && r.code === w.code), 3500, { early: true, most: 12000, ...(rids.length ? { rids } : {}) })).map(r => Object.assign({}, r, { code: r.code || (w.mode === 'crew' ? w.code : '') })), w.mode === 'crew' ? w.code : '');
   const r = pickBest(rooms);
   if (!r) { note('Couldn’t find them out there right now.'); return; }
   if (r.n >= r.max) { note('Their crew is full.'); return; }
@@ -1500,7 +1522,7 @@ const addedSeen = new Set();
 function inbox() {
   subscribe([{ kinds: [1316, 1317], '#p': [fpk], since: now() - 120 }], async ev => {
     let c; try { c = JSON.parse(ev.content); } catch (e) { return; } if (!c || typeof c !== 'object') return;
-    if (ev.kind === 1316 && typeof c.box === 'string') { if (!isFriend(ev.pubkey)) return; c = await unseal(ev.pubkey, c.box); if (!c || typeof c !== 'object') return; }
+    if (ev.kind === 1316) { if (typeof c.box !== 'string' || !isFriend(ev.pubkey)) return; c = await unseal(ev.pubkey, c.box); if (!c || typeof c !== 'object') return; }   // (29 Nov 2026: an invite counts only sealed by the friend's own key)
     const name = clean(c.name) || 'Someone';
     if (ev.kind === 1317) {
       if (isFriend(ev.pubkey) || addedSeen.has(ev.pubkey) || ev.pubkey === fpk) return; addedSeen.add(ev.pubkey);
@@ -1508,10 +1530,10 @@ function inbox() {
       toast(name + ' added you as a friend', [['Add back', () => addFriend({ pk: ev.pubkey, name }, true), 1]], 20000, 'add:' + ev.pubkey); return;
     }
     const f = friends.find(x => x.pk === ev.pubkey); if (!f || now() - ev.created_at > 120) return;
-    const w = { mode: c.mode === 'sea' ? 'sea' : 'crew', code: typeof c.code === 'string' ? c.code.slice(0, 6) : '', rid: typeof c.rid === 'string' ? c.rid.slice(0, 16) : '' };
+    const w = { mode: c.mode === 'sea' ? 'sea' : 'crew', code: typeof c.code === 'string' ? c.code.slice(0, 8) : '', rid: typeof c.rid === 'string' ? c.rid.slice(0, 16) : '' };
     if (net.on && w.rid && w.rid === net.rid) return;
     if (w.mode === 'sea') return;   // (the open hall is closed)
-    toast(f.name + ' invites you to ' + (w.mode === 'sea' ? 'the open hall' : 'crew ' + w.code), [['Join', () => joinFriend(w), 1], ['Not now', () => {}]], 30000); chime('invite');
+    toast(f.name + ' invites you to ' + (w.mode === 'sea' ? 'the open hall' : 'crew ' + crewShow(w.code)), [['Join', () => joinFriend(w), 1], ['Not now', () => {}]], 30000); chime('invite');
   });
 }
 // a soft chime: two notes when a friend comes online, three for an invite
@@ -1531,7 +1553,7 @@ const rnote = t => { $('rnote').textContent = t; };
 function drawWait() {
   if ($('wait').hidden) return;
   const n = net.host ? liveCount() : Math.max(net.players.size, 1), linked = net.host || (net.hostLink && net.hostLink.init);
-  $('rtitle').textContent = 'Crew '; $('rtitle').append(el('span', { class: 'cc', text: net.code || '…' })); $('rcopy').hidden = !net.code;
+  $('rtitle').textContent = 'Crew '; $('rtitle').append(el('span', { class: 'cc', text: crewShow(net.code) || '…' })); $('rcopy').hidden = !net.code;
   $('rsub').textContent = net.regroup ? 'Finding the crew again…' : !linked ? 'Joining…' : n + '/' + MAX;
   $('ropenw').hidden = true; $('ropen').checked = false; $('ragentsw').hidden = !(net.host && net.mode === 'crew'); $('ragents').checked = net.agents !== 0;
   $('rbycode').hidden = !net.host;
@@ -1543,7 +1565,7 @@ function playerRows(ul) {
   for (const id of [...net.players.keys()].sort((a, b) => rank(a) - rank(b))) {
     const p = net.players.get(id), mine = id === ME, host = id === net.hostId, mu = isMuted(id), nm = p.name || 'Runner', st = voice.st[id];
     const li = el('li', { class: [mine && 'me', host && 'host', p.sail && 'on', mu && 'muted'].filter(Boolean).join(' ') || null, data: { id } });
-    li.append(icon(host ? 'star' : 'rank', 'rk'), el('span', { class: 'who' }, el('span', { class: 'nm', text: nm }), el('span', { class: 'tag ktag', text: tagOf(id).trim(), title: 'a short tag made from this player\'s own key: it helps tell apart two players with the same name' }), host ? el('span', { class: 'tag', text: 'Host' }) : null, (mine ? iAmAgent() : p.ai || (st && st.ai)) ? el('span', { class: 'tag', text: 'AI', title: 'an AI agent' }) : null),
+    li.append(icon(host ? 'star' : 'rank', 'rk'), el('span', { class: 'who' }, el('span', { class: 'nm', text: nm }), el('span', { class: 'tag ktag', text: tagOf(id).trim(), title: 'a short tag made from this player\'s own key: it helps tell apart two players with the same name' }), host ? el('span', { class: 'tag', text: 'Host' }) : null, aiOf(id) === 1 ? el('span', { class: 'tag', text: 'AI', title: 'an AI agent' }) : aiOf(id) === 2 ? el('span', { class: 'tag', text: 'AI?', title: 'not proven whether an AI agent or a person' }) : null),
       el('span', { class: 'st where', text: p.lost ? 'Reconnecting…' : !p.sail ? 'Waiting' : inPaintSt(st) ? 'Paint' : st && st.in ? (st.h === -2 ? 'Lobby' : st.h === -4 ? 'Bitmap garden' : st.h === -5 ? 'Club' : st.h === -3 ? 'Gallery' : 'Block ' + st.h.toLocaleString('en-US')) : st && st.h >= 0 ? 'At the cube' : 'In' }));
     // (a crewmate in another block's room: go to them)
     const mst = voice.st[ME]; if (!mine && $('lobby').hidden && p.sail && st && (inPaintSt(st) ? !inPaintSt(mst) : st.in && !(mst && mst.in && !inPaintSt(mst) && mst.h === st.h))) li.append(el('button', { class: 'fr', text: 'Go', onclick: () => { toGame({ type: 'go', id }); closePanel(); } }));
@@ -1555,7 +1577,7 @@ function playerRows(ul) {
   }
   lights();
 }
-setInterval(() => { if (!net.on) return; const me = net.players.get(ME), ai = iAmAgent() ? 1 : 0; if (!me || (me.ai ? 1 : 0) === ai) return; me.ai = ai; const m = { t: 'me', sail: me.sail ? 1 : 0, ai }; if (net.host) handle(ME, m); else send(net.hostLink && net.hostLink.ch, m); drawCrew(); }, 1000);
+setInterval(() => { if (!net.on) return; const me = net.players.get(ME), ai = iAmAgent() ? 1 : 0; if (!me) return; const changed = (me.ai ? 1 : 0) !== ai; if (!changed && Date.now() - (net.aiSent || 0) < 25000) return; me.ai = ai; net.aiSent = Date.now(); const m = { t: 'me', sail: me.sail ? 1 : 0, ...aiStamp() }; if (net.host) handle(ME, m); else send(net.hostLink && net.hostLink.ch, m); drawCrew(); }, 1000);
 function drawCrew() { if (!$('wait').hidden) { playerRows($('rplist')); drawWait(); } if (P.kind === 'crew') crewPanel(false); updateHud(); }
 // which block each crewmate is in (redrawn now and then, not on every step)
 let whereAt = 0; function crewWhere() { if (Date.now() - whereAt < 1000) return; whereAt = Date.now(); if (P.kind === 'crew' || !$('wait').hidden) drawCrew(); else drawTop(); }
@@ -1580,7 +1602,7 @@ function drawTop() {
     const where = p.lost ? 'reconnecting…' : !p.sail ? 'waiting' : inPaintSt(st) ? 'paint' : st && st.in ? (st.h === -2 ? 'lobby' : st.h === -4 ? 'bitmap garden' : st.h === -5 ? 'a club' : st.h === -3 ? 'a gallery' : 'block ' + st.h.toLocaleString('en-US')) : st && st.h >= 0 ? 'at the cube' : 'walking in…';
     const here = !mine && st && mst && (inPaintSt(st) ? inPaintSt(mst) : st.in && mst.in && !inPaintSt(mst) && st.h === mst.h), go = !mine && st && (st.in || inPaintSt(st)) && !here;
     const b = el('div', { class: 'pl' + (mine ? ' me' : '') + (here ? ' here' : '') + (go ? ' go' : ''), data: { id }, style: '--g:' + (GLOWS[lk[0]] || GLOWS[lk[0] % GLOWS.length])[lk[1] % 3], title: go ? 'Tap to go to ' + (p.name || 'them') : '' },
-      el('span', { class: 'n' }, el('b', { text: 'P' + (k + 1) }), (mine ? iAmAgent() : p.ai || (st && st.ai)) ? el('i', { class: 'ai', text: 'AI', title: 'an AI agent' }) : null, (p.name || 'Runner') + (mine ? ' (you)' : '')), el('span', { class: 'w', text: here ? where + ' · here' : where }));
+      el('span', { class: 'n' }, el('b', { text: 'P' + (k + 1) }), aiOf(id) === 1 ? el('i', { class: 'ai', text: 'AI', title: 'an AI agent' }) : aiOf(id) === 2 ? el('i', { class: 'ai', text: 'AI?', title: 'not proven whether an AI agent or a person' }) : null, (p.name || 'Runner') + (mine ? ' (you)' : '')), el('span', { class: 'w', text: here ? where + ' · here' : where }));
     if (one) { b.classList.remove('go'); b.title = ''; b.append(el('span', { class: 'nx', text: (k + 1) + '/' + ids.length + ' \u203a' })); b.onclick = () => { topAt++; drawTop(); }; }
     else if (go) { b.append(el('span', { class: 'gx', text: 'GO \u203a', 'aria-hidden': 'true' })); const goNow = () => { toast('Going to ' + (p.name || 'them') + '…', [], 3000); toGame({ type: 'go', id }); }; b.setAttribute('role', 'button'); b.tabIndex = 0; b.setAttribute('aria-label', 'Go to ' + (p.name || 'them') + ', in ' + where); b.onclick = goNow; b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goNow(); } }; }
     box.append(b);
@@ -1612,7 +1634,7 @@ function friendsPanel() {
 }
 const ago = t => { const s = Math.max(0, now() - t); if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; return Math.round(s / 86400) + (s < 172800 ? ' day ago' : ' days ago'); };
 function fstatus(i) { if (!i) return 'Not seen yet'; if (!online(i)) return 'Last seen ' + ago(i.created);
-  const w = i.where; if (net.on && w.rid && w.rid === net.rid) return 'In your crew'; if (w.s === 'crew') return (w.code ? 'In crew ' + w.code : 'In a private crew') + ' · ' + w.n + ' of ' + w.max; if (w.s === 'sea') return 'In the open hall · ' + w.n + ' of ' + w.max; if (w.s === 'solo') return 'Exploring alone'; if (w.s === 'on') return 'Online'; return 'On the start screen'; }
+  const w = i.where; if (net.on && w.rid && w.rid === net.rid) return 'In your crew'; if (w.s === 'crew') return (w.code ? 'In crew ' + crewShow(w.code) : 'In a private crew') + ' · ' + w.n + ' of ' + w.max; if (w.s === 'sea') return 'In the open hall · ' + w.n + ' of ' + w.max; if (w.s === 'solo') return 'Exploring alone'; if (w.s === 'on') return 'Online'; return 'On the start screen'; }
 function drawFriends() {
   const on = friends.filter(f => online(FR.get(f.pk))).length;
   $('fon').textContent = on ? String(on) : ''; $('fon2').textContent = on ? String(on) : '';
@@ -1652,7 +1674,7 @@ async function crewsPanel() {
 function crewPanel(first) {
   if (!net.on) { closePanel(); return; }
   const body = $('pbody');
-  $('ptitle').textContent = net.mode === 'crew' ? 'Crew ' + (net.code || '…') : 'Open hall';
+  $('ptitle').textContent = net.mode === 'crew' ? 'Crew ' + (crewShow(net.code) || '…') : 'Open hall';
   const n = net.host ? liveCount() : Math.max(net.players.size, 1), sub = net.regroup ? 'Finding the crew again…' : n + '/' + MAX;
   if (!first && $('pplist')) { $('csub').textContent = sub; playerRows($('pplist')); const ow = $('copenw'); if (ow) { ow.hidden = true; $('copen').checked = false; } const bc = $('cbycode'); if (bc) bc.hidden = !net.host; return; }
   body.textContent = '';
@@ -1823,12 +1845,29 @@ let nameT = 0; $('name').addEventListener('input', () => { store.set('name', $('
 function friendProof() { return bytesToHex(schnorr.sign(sha256(enc.encode('blockhall-friend|' + pk)), fsk)); }
 function friendOk(spk, f, sig) { const FOK = friendOk.m || (friendOk.m = new Map()), k = spk + f + sig; if (FOK.has(k)) return FOK.get(k); let ok = false; try { ok = schnorr.verify(hexToBytes(sig), sha256(enc.encode('blockhall-friend|' + spk)), hexToBytes(f)); } catch (e) { ok = false; } if (FOK.size > 500) FOK.clear(); FOK.set(k, ok); return ok; }
 function fpkProven(id, p) { return !!(p && p.fpk && p.fps && net.pks[id] && friendOk(net.pks[id], p.fpk, p.fps)); }
-// a private crew's id on the relays: its code scrambled slowly (150,000 rounds of PBKDF2), so the code can't be read from the id
-// or cheaply guessed from it. Only someone who already has the code can work out the id and find the crew.
-const RIDS = new Map();
-async function ridOf(code) { code = String(code || '').toUpperCase(); if (RIDS.has(code)) return RIDS.get(code); const k = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']); const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(TAG + '|crew'), iterations: 150000, hash: 'SHA-256' }, k, 64); const r = bytesToHex(new Uint8Array(b)); RIDS.set(code, r); return r; }
-// proof that an ask to join comes from someone who has the code (tied to their own key, so it can't be copied off the relays)
-const codeProof = (code, k) => bytesToHex(sha256(enc.encode(TAG + '|join|' + code + '|' + k))).slice(0, 32);
+// (29 Nov 2026) a private crew's keys, all from its code scrambled slowly (150,000 rounds of PBKDF2): the crew's id on the relays
+// (its first 8 bytes, as before), and a key only someone with the code can work out. Nothing on the relays can be checked against a
+// guessed code without that slow scrambling, and with 8-letter codes trying them all would take a strong graphics card months.
+// With the key: a room shows it is the crew's own (a stranger can copy the crew's id, not this), an ask to join shows it comes from
+// someone with the code, and the asks and the link details (which carry the addresses each browser can be reached at) are sealed,
+// so only the crew can read them
+const CREWK = new Map();
+function crewKeys(code) { code = String(code || '').toUpperCase(); if (!CREWK.has(code)) { CREWK.set(code, crewKeys1(code).catch(e => { CREWK.delete(code); throw e; })); if (CREWK.size > 20) CREWK.delete(CREWK.keys().next().value); } return CREWK.get(code); }
+async function crewKeys1(code) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const b = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(TAG + '|crew'), iterations: 150000, hash: 'SHA-256' }, k, 256));
+  const mac = await crypto.subtle.importKey('raw', b.slice(8), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const bx = new Uint8Array(await crypto.subtle.sign('HMAC', mac, enc.encode(TAG + '|box')));
+  return { rid: bytesToHex(b.slice(0, 8)), mac, box: await crypto.subtle.importKey('raw', bx.slice(0, 16), 'AES-GCM', false, ['encrypt', 'decrypt']) };
+}
+async function ridOf(code) { return (await crewKeys(code)).rid; }
+// proof that a room on the relays is put up by someone who has the crew's code (tied to their own key)
+async function hostProof(code, k) { return bytesToHex(new Uint8Array(await crypto.subtle.sign('HMAC', (await crewKeys(code)).mac, enc.encode(TAG + '|host|' + k)))).slice(0, 32); }
+// a note only the crew can read, tied to who sends it to whom (ad), so it can't be passed off as anyone else's
+async function crewSeal(code, obj, ad) { const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(ad) }, (await crewKeys(code)).box, enc.encode(JSON.stringify(obj)))); let b = ''; for (const x of ct) b += String.fromCharCode(x); return bytesToHex(iv) + ':' + btoa(b); }
+async function crewOpen(code, box, ad) { try { const [iv, b] = String(box).split(':'); if (!code || !/^[0-9a-f]{24}$/.test(iv) || !b || b.length > 40000) return null; const ct = Uint8Array.from(atob(b), ch => ch.charCodeAt(0)); const o = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: hexToBytes(iv), additionalData: enc.encode(ad) }, (await crewKeys(code)).box, ct))); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (e) { return null; } }
+// only the rooms whose host has shown it has the code
+async function trusted(rooms, code) { if (!code) return []; const ok = await Promise.all(rooms.map(r => r.hp ? hostProof(code, r.pk).then(h => h === r.hp, () => false) : false)); return rooms.filter((r, i) => ok[i]); }
 // a note only one friend can read: a key only the two of you can work out (from your friend keys), then AES-GCM
 const BOXK = new Map(); function boxKey(theirPk) { if (!BOXK.has(theirPk)) { BOXK.set(theirPk, boxKey1(theirPk)); if (BOXK.size > 300) BOXK.delete(BOXK.keys().next().value); } return BOXK.get(theirPk); }   // (each friend's key worked out once)
 async function boxKey1(theirPk) { const s = NB.dh(fsk, theirPk), t = enc.encode('|' + FTAG + '|box'), u = new Uint8Array(s.length + t.length); u.set(s); u.set(t, s.length); return crypto.subtle.importKey('raw', sha256(u), 'AES-GCM', false, ['encrypt', 'decrypt']); }
@@ -1846,12 +1885,13 @@ async function kick(id) {
 }
 // taken out by the host
 function kickedOut() { net.kickedOut = 1; for (const id of net.players.keys()) if (id !== ME) toGame({ type: 'left', id }); leave(); toGame({ type: 'off' }); setTimeout(() => showStart('The host took you out of the crew.'), 300); }
-const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => letters[b % letters.length]).join('');
+// (29 Nov 2026) a crew's code: 8 letters and numbers (31^8, about 850 billion codes; it was 5), each as likely as any other
+const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE_N = 8, newCode = () => { let c = ''; while (c.length < CODE_N) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && c.length < CODE_N) c += letters[b % 31]; return c; };
 let starting = false;
 $('crew').onclick = async () => { if (starting) return; starting = true; note('Starting a crew…');
   try { const c = newCode(), rid = await ridOf(c); note(''); if (net.on) leave(); net.sail = false; host('crew', c, { rid }); } finally { starting = false; } };
-$('join').onclick = async () => { const code = $('code').value.trim().toUpperCase(); if (code.length < 4) { note(''); flash($('code')); return; } note('Finding crew ' + code + '…');
-  const rid = await ridOf(code), rooms = (await findRooms(r => r.mode === 'crew' && (r.rid === rid || r.code === code || r.rid === code), 3500, { early: true, most: 12000, rids: [rid, code] })).map(r => Object.assign({}, r, { code })), r = pickBest(rooms); if (!r) { note('No crew with that code is in the cube right now.'); return; } if (r.n >= r.max) { note('That crew is full.'); return; } note('Joining…'); joinBest(rooms); };
+$('join').onclick = async () => { const code = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length !== CODE_N) { note(''); flash($('code')); return; } note('Finding crew ' + crewShow(code) + '…');
+  const rid = await ridOf(code), rooms = await trusted((await findRooms(r => r.mode === 'crew' && (r.rid === rid || r.code === code), 3500, { early: true, most: 12000, rids: [rid] })).map(r => Object.assign({}, r, { code })), code), r = pickBest(rooms); if (!r) { note('No crew with that code is in the cube right now.'); return; } if (r.n >= r.max) { note('That crew is full.'); return; } note('Joining…'); joinBest(rooms); };
 $('sea').onclick = () => note('The open hall is closed: start a crew, join one with its code, or explore alone.');
 $('solo').onclick = () => { soloOn = true; hideLobby(); toGame({ type: 'look', id: 'me', look: picked }); try { frame.contentWindow.focus(); } catch (e) {} presenceSoon(); };
 $('crewsb').onclick = () => note('Crews are joined only with their code, or an invite from someone in the crew.'); $('friendsb').onclick = () => openPanel('friends'); $('frpill').onclick = () => openPanel('friends'); $('room').onclick = () => openPanel('crew');
@@ -1867,11 +1907,11 @@ relaysOn(); presence(); watchFriends(); inbox(); drawFriends();
 (async () => {
   let s = null; try { s = JSON.parse(sessionStorage.getItem(CREWTAB) || 'null'); sessionStorage.removeItem(CREWTAB); } catch (e) {}
   if (!s || typeof s !== 'object' || !(Date.now() - (+s.t || 0) < 600000) || typeof s.rid !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(s.rid)) return;
-  const mode = s.mode === 'sea' ? 'sea' : 'crew', code = typeof s.code === 'string' && /^[A-Z0-9]{1,6}$/.test(s.code) ? s.code : '', rid = s.rid;
+  const mode = s.mode === 'sea' ? 'sea' : 'crew', code = typeof s.code === 'string' && /^[A-Z0-9]{1,8}$/.test(s.code) ? s.code : '', rid = s.rid;
   if (mode === 'crew' && !code) return;
   if (mode === 'sea') return;   // (the open hall is closed)
-  showStart(mode === 'sea' ? 'Taking you back into the open hall…' : 'Taking you back into crew ' + code + '…');
-  const rooms = (await findRooms(r => r.rid === rid && r.mode === mode && r.n < r.max, 3500, { early: true, most: 12000, rids: [rid] })).map(r => Object.assign({}, r, { code: r.code || code }));
+  showStart(mode === 'sea' ? 'Taking you back into the open hall…' : 'Taking you back into crew ' + crewShow(code) + '…');
+  const rooms = await trusted((await findRooms(r => r.rid === rid && r.mode === mode && r.n < r.max, 3500, { early: true, most: 12000, rids: [rid] })).map(r => Object.assign({}, r, { code: r.code || code })), code);
   if (net.on) return;   // (they chose something else meanwhile)
   const r = pickBest(rooms); net.sail = mode === 'sea' || !!s.sail;
   if (r) { note('Joining…'); joinRoom(r); } else { note(''); host(mode, code, { rid }); }
@@ -2129,7 +2169,7 @@ window.AgentKit = window.AgentKit || (() => {
   const markGames = () => { for (const id of ['game', 'paint']) { try { $(id).contentWindow.__agentOn = true; } catch (e) {} } };
   const PEOPLE_NOTE = 'Everyone in a crew is a player (a person) or an AI agent like you, as marked.';
   function crewState() {
-    const P = [...net.players.entries()].map(([id, p]) => ({name: p.name, is: (id === ME ? agentHere() : (voice.st[id] && voice.st[id].ai) || p.ai) ? 'an AI agent' : 'a player', you: id === ME || undefined, host: id === net.hostId || undefined, game: {cube: 'Agent Blockhall', paint: 'Block Paint'}[mateG.get(id)] || undefined}));   // (which game each is in, by its name)
+    const P = [...net.players.entries()].map(([id, p]) => ({name: p.name, is: id === ME ? (agentHere() ? 'an AI agent' : 'a player') : aiIs(id), you: id === ME || undefined, host: id === net.hostId || undefined, game: {cube: 'Agent Blockhall', paint: 'Block Paint'}[mateG.get(id)] || undefined}));   // (which game each is in, by its name)
     if (window.__agentOn) markGames();
     return {note: PEOPLE_NOTE, on: net.on, kind: net.on ? (net.mode === 'sea' ? 'open hall' : 'crew') : 'not in a crew', code: net.on && net.mode === 'crew' ? net.code : undefined, youAreHost: net.on ? !!net.host : undefined, ifThisPageReloads: net.on ? 'it takes you back into this crew by itself (within 10 minutes), as the same player' : undefined,
       aiAgents: net.on ? (net.agents === 0 ? 'turned off by the host: you may only look, talk() to the person at your screen, or leaveCrew()' : 'allowed to play') : undefined,
@@ -2190,7 +2230,7 @@ window.AgentKit = window.AgentKit || (() => {
   const api = new Proxy(own, {get(o, k) { if (k in o) return o[k]; const g = gameAgent(); if (g && typeof k === 'string' && g.commands().includes(k)) return g[k].bind(g); return undefined; }});
   window.agent = window.playTogetherAgent = api;
   window.__crewNames = () => { const o = {}; for (const [id, p] of net.players) o[id] = p.name; return o; };
-  window.__crewAi = () => { const o = {}; for (const [id, p] of net.players) o[id] = p.ai ? 1 : 0; return o; };   // (which crewmates are AI agents, known from the waiting room on)   // (the game asks for names of crewmates it has not seen yet)
+  window.__crewAi = () => { const o = {}; for (const id of net.players.keys()) o[id] = aiOf(id); return o; };   // (1 an AI agent, 0 a person, 2 not proven either way)   // (which crewmates are AI agents, known from the waiting room on)   // (the game asks for names of crewmates it has not seen yet)
   // WebMCP from this top page: the crew's own tools, plus each game's tools once that game is open (they run in whichever game it is)
   if (window.top === window) {
     K.webmcp('crew_', own, own._cmds);
