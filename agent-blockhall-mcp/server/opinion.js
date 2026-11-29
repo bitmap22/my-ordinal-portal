@@ -24,6 +24,9 @@
   'use strict';
   const VERSION = RP ? '1.1.0' : '1.0.0';   // (1.1.0: rune claims, when Rune Proof's reader is loaded too)
   if (!PV || !BM || !CC) throw new Error('the Second Opinion needs provenance.js, manifest.js and collection.js loaded first');
+  // (29 Nov 2026) an inscription's file type is written by whoever inscribed it, and can carry words meant for an AI agent: one that
+  // doesn't look like a file type is told as "not a standard type", and its words go only under untrusted
+  const TYPE_OK = /^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,60}(\s*;\s*[a-z0-9-]+=[a-z0-9_.-]{1,40})*$/i, cleanType = t => t == null || t === '' ? null : TYPE_OK.test(String(t)) ? String(t) : 'not a standard type';
   const fmt = n => Number(n).toLocaleString('en-GB');
   const ID = '(#?-?\\d+|[0-9a-f]{64}i\\d+)', ADDR = '(bc1[02-9ac-hj-np-z]{11,87}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})';
   const num = t => +String(t).replace(/[,_\s]/g, '');
@@ -190,8 +193,8 @@
       if (k === 'ins.sat') { two('sat', j => j.sat, 'the sat it sits on, as this ord site has it'); note.push('sat numbers come from ord indexers following every sat from the block that mined it'); }
       if (k === 'ins.type') {
         const base = v => String(v || '').split(';')[0].trim().toLowerCase(), want = base(c.value);
-        two('type', j => j.content_type, 'its file type, as this ord site has it', v => base(v) === want);
-        if (env) out.push(S(chainSrc, env.contentType || 'none', base(env.contentType) === want, 'its file type, read out of its own transaction', 'chain'));
+        two('type', j => cleanType(j.content_type), 'its file type, as this ord site has it', v => base(v) === want);
+        if (env) out.push(S(chainSrc, cleanType(env.contentType) || 'none', base(cleanType(env.contentType)) === want, 'its file type, read out of its own transaction', 'chain'));
       }
       if (k === 'ins.size') {
         two('size', j => j.content_length, 'its size, as this ord site has it');

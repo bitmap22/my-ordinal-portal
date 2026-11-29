@@ -23,6 +23,9 @@
   const MAX_LOADED = 40, MAX_LOOKED = 150, DEPTH = 3;   // (files of code read; inscriptions looked at; levels followed)
   const ANALYTICS = ['google-analytics.com', 'googletagmanager.com', 'doubleclick.net', 'connect.facebook.net', 'facebook.com/tr', 'hotjar.com', 'mixpanel.com', 'segment.io', 'segment.com', 'amplitude.com', 'clarity.ms',
     'plausible.io', 'umami.is', 'goatcounter.com', 'matomo', 'statcounter.com', 'cloudflareinsights.com', 'posthog.com', 'fullstory.com', 'mouseflow.com', 'heap.io', 'quantserve.com', 'scorecardresearch.com'];
+  // (29 Nov 2026) an inscription's file type is written by whoever inscribed it, and can carry words meant for an AI agent: one that
+  // doesn't look like a file type is told as "not a standard type", and its words go only under untrusted
+  const TYPE_OK = /^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,60}(\s*;\s*[a-z0-9-]+=[a-z0-9_.-]{1,40})*$/i, cleanType = t => t == null || t === '' ? null : TYPE_OK.test(String(t)) ? String(t) : 'not a standard type';
   const esc = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   // what it looks for: each kind, what it means in words, and the patterns (each with what it is)
   const KINDS = [
@@ -107,11 +110,11 @@
     const id = await RM.resolve(q, io);
     say('reading', id);
     let J; try { J = (await io.ordJson('/r/inscription/' + id)).j; } catch (e) { throw new Error(/404/.test(String(e)) ? 'there is no inscription ' + id : 'ordinals.com did not answer: try again in a moment'); }
-    const type = J.content_type || null, out = {id, number: J.number != null ? J.number : null, contentType: type, bytes: J.content_length != null ? J.content_length : null, checked: new Date().toISOString().replace(/\.\d{3}/, ''), files: [], findings: [], sources: []};
+    const raw = J.content_type || null, type = cleanType(raw), out = {id, number: J.number != null ? J.number : null, contentType: type, ...(raw && type !== raw ? {untrusted: {contentType: String(raw).slice(0, 200)}} : {}), bytes: J.content_length != null ? J.content_length : null, checked: new Date().toISOString().replace(/\.\d{3}/, ''), files: [], findings: [], sources: []};
     // (1.2.0) no file of its own: it shows its delegate's, so that is the code that runs (followed up to 3 delegates deep)
     if (J.delegate && !(J.content_length > 0) && (via || 0) < 3) { const D = await read(J.delegate, io, progress, (via || 0) + 1);
       return Object.assign(D, {id, number: out.number, delegate: J.delegate, verdict: 'It has no file of its own: it shows its delegate\'s (' + J.delegate + '). ' + D.verdict}); }
-    if (!isCode(type)) return Object.assign(out, {isCode: false, verdict: 'Not code: it is ' + (type || 'a file with no type') + ', which can\'t run anything on its own. Nothing to read.', kinds: summary([])});
+    if (!isCode(raw)) return Object.assign(out, {isCode: false, verdict: 'Not code: it is ' + (type || 'a file with no type') + ', which can\'t run anything on its own. Nothing to read.', kinds: summary([])});
     const files = [{id, role: 'itself', number: out.number, contentType: type}], texts = new Map();
     const get = async (fid) => { const x = await io.ordText('/content/' + fid); out.sources.push(x.site); return x.t; };
     texts.set(id, await get(id));
@@ -136,7 +139,7 @@
         const j = (await io.ordJson('/r/inscription/' + L.id)).j;
         if (j.delegate && !seen.has(j.delegate)) { seen.add(j.delegate); queue.push({id: j.delegate, depth: L.depth, from: L.id, how: 'delegate'}); }
         if (!isCode(j.content_type)) continue;
-        say('reading', L.id); texts.set(L.id, await get(L.id)); files.push({id: L.id, role, how: L.how, contentType: j.content_type, number: j.number});
+        say('reading', L.id); texts.set(L.id, await get(L.id)); files.push({id: L.id, role, how: L.how, contentType: cleanType(j.content_type), number: j.number});
         await follow(L.id, L.depth);
       } catch (e) { files.push({id: L.id, role, how: L.how, error: 'could not be read'}); }
     }

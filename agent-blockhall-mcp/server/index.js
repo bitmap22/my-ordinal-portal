@@ -646,7 +646,8 @@ async function safetyScan({chain, block, id, kind, contentType, text, address}) 
   const get = async p => { let err = null; for (const b of SRC) { try { const r = await fetchUA(b + p); if (r.status === 404) { const e = new Error('not scanned'); e.nf = true; throw e; } if (!r.ok) throw new Error('http ' + r.status); return await r.json(); } catch (e) { err = e; if (e.nf) break; } } throw err; };
   const ix = await get(c + '/index.json').catch(e => { throw new Error('GitHub\'s Safety Scan could not be read just now (' + String(e && e.message || e) + ')'); });
   const base = {chain: ix.chain, updated: ix.updated, tip: ix.tip, window: ix.window, scanned: ix.blocks.length, missing: ix.missing, key, seeIt: page, record: SRC[0] + c + '/index.json', note: NOTE};
-  const withLinks = (f, h) => Object.assign({}, f, {seeIt: page + '?block=' + h + '#i-' + f.id, lookAt: {'ordinals.com': 'https://ordinals.com/inscription/' + f.id, 'ordiscan.com': 'https://ordiscan.com/inscription/' + f.id}});
+  const cleanFound = f => !f.contentType || okType(f.contentType) ? {} : {contentType: 'not a standard type', untrusted: Object.assign({}, f.untrusted, {contentType: String(f.contentType).slice(0, 80)})};   // (29 Nov 2026: one saved before the scan cleaned them)
+  const withLinks = (f, h) => Object.assign({}, f, cleanFound(f), {seeIt: page + '?block=' + h + '#i-' + f.id, lookAt: {'ordinals.com': 'https://ordinals.com/inscription/' + f.id, 'ordiscan.com': 'https://ordiscan.com/inscription/' + f.id}});
   if (id) {
     id = String(id).trim().toLowerCase(); if (!/^[0-9a-f]{64}i\d+$/.test(id)) throw new Error('give an inscription id: 64 letters and numbers, then i and a number');
     const hs = block != null && block !== '' ? [+block] : ix.blocks.filter(b => b.found).map(b => b.height);
@@ -804,7 +805,7 @@ async function checkAgain({link}) {
   const onward = run ? {page: run.page || undefined, seeIt: run.seeIt || undefined, lookCloser: run.lookCloser || undefined} : {};
   if (!now) return {link, check: then.check, subject: S, ...onward, answer: 'not finished yet', words: notFinished || 'The check could not be finished this time.', then: {at: then.at, fingerprint: then.fingerprint, facts: then.facts}};
   const k = CI.compare(then, now);
-  return {link, check: then.check, of: now.of, answer: k.answer, words: k.words, changed: k.changed, notReadNow: k.notReadNow, untrustedFields: ['link', 'subject', 'then.facts', 'changed[].then'],
+  return {link, check: then.check, of: now.of, answer: k.answer, words: k.words, changed: k.changed, notReadNow: k.notReadNow, ...(k.untrusted ? {untrusted: k.untrusted} : {}), untrustedFields: ['link', 'subject', 'then.facts', 'changed[].then', 'notReadNow[].then', 'untrusted'],
     then: {at: then.at, fingerprint: then.fingerprint, sources: then.sources, facts: then.facts}, now: {at: now.at, fingerprint: now.fingerprint, sources: now.sources, facts: now.facts, link: now.link},
     fingerprintOf: now.fingerprintOf, ...onward, note: 'same: the fingerprint of the core (what comes from the chain itself) and every fact match. changed lists each fact that differs (then and now); notReadNow lists facts a site did not give this time. The link itself is the record: nothing is stored anywhere.'};
 }
