@@ -179,7 +179,17 @@
   // a token comes back from the agent, and could be made up: everything in it is checked before it is used
   const okState = (w, st) => !!st && typeof st === 'object' && !Array.isArray(st) && JSON.stringify(st).length < 20000 && (w.what === 'block' || w.what === 'kind' ? Number.isSafeInteger(st.tip) && st.tip >= 0 && st.tip < 1e8 && (st.hash == null || /^[0-9a-f]{64}$/.test(st.hash)) : true);
   const okWatch = w => !!w && typeof w === 'object' && WHAT.includes(w.what) && Object.values(w).every(v => v == null || typeof v === 'boolean' || (typeof v === 'number' && isFinite(v)) || (typeof v === 'string' && v.length <= 120 && !/[\u0000-\u001f<>]/.test(v)));
-  function unpack(t) { try { if (String(t).length > 30000) throw 0; const o = JSON.parse(b64d(String(t))); if (o && o.v === 1 && okWatch(o.w) && okState(o.w, o.s)) return o; } catch (e) {} throw new Error('that since token could not be read: start the watch again without it'); }
+  // (29 Nov 2026) and each kind of watch checked as a new one is: what it watches, and every value it will put in an address it asks
+  const ID = /^[0-9a-f]{64}i\d+$/, TXID = /^[0-9a-f]{64}$/, SATPOINT = /^[0-9a-f]{64}:\d{1,6}:\d{1,15}$/;
+  const okKind = (w, st, kinds) => {
+    if (w.what === 'block') return w.value == null;
+    if (w.what === 'kind') return typeof w.value === 'string' && (!kinds || kinds.includes(w.value));
+    if (w.what === 'fee') return typeof w.value === 'number' && w.value > 0 && w.value < 100000 && (st.fee == null || (typeof st.fee === 'number' && isFinite(st.fee))) && typeof st.under === 'boolean';
+    if (w.what === 'inscription') return ID.test(String(w.value)) && SATPOINT.test(String(st.satpoint)) && (st.spentBy == null || TXID.test(String(st.spentBy))) && (st.holder == null || (typeof st.holder === 'string' && /^[A-Za-z0-9]{1,100}$/.test(st.holder))) && (st.confirmed == null || typeof st.confirmed === 'boolean');
+    if (w.what === 'address') return ADDR.test(String(w.value)) && Number.isSafeInteger(st.count) && st.count >= 0;
+    return false;
+  };
+  function unpack(t, kinds) { try { if (String(t).length > 30000) throw 0; const o = JSON.parse(b64d(String(t))); if (o && o.v === 1 && okWatch(o.w) && okState(o.w, o.s) && okKind(o.w, o.s, kinds)) return o; } catch (e) {} throw new Error('that since token could not be read: start the watch again without it'); }
 
   return {VERSION, WHAT, normalise, describe, start, standing, poll, pack, unpack, links: {GAME, MANIFEST, PROV, WATCH}};
 });

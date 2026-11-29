@@ -103,14 +103,20 @@
     const test = e => ({blockheight: '/r/blockheight', blockhash: '/r/blockhash', blocktime: '/r/blocktime', blockinfo: '/r/blockinfo/840000', block: '/r/block/840000', inscription: '/r/inscription/' + rootId,
       children: '/r/children/' + rootId, parents: '/r/parents/' + rootId, metadata: '/r/metadata/' + rootId, 'undelegated-content': '/r/undelegated-content/' + rootId, tx: '/r/tx/' + rootId.slice(0, 64),
       sat: R.sat != null ? '/r/sat/' + R.sat : '/r/sat/0', utxo: R.satpoint ? '/r/utxo/' + R.satpoint.split(':').slice(0, 2).join(':') : '/r/utxo/' + rootId.slice(0, 64) + ':0', inscriptions: '/r/inscriptions'}[e] || '/r/' + e);   // (utxo: the output it sits in now, which is unspent)
-    const endpoints = [];
-    for (const e of Object.keys(used).sort()) {
+    // (29 Nov 2026) only ord's own endpoint names are asked, at most 20: a name made up in an inscription's code is listed, never asked,
+    // so code full of made-up /r/ paths can't make this send hundreds of asks to ordinals.com
+    const KNOWN = new Set(['blockheight', 'blockhash', 'blocktime', 'blockinfo', 'block', 'inscription', 'inscriptions', 'children', 'parents', 'metadata', 'undelegated-content', 'tx', 'sat', 'utxo']);
+    const endpoints = [], names = Object.keys(used).sort(), unknown = names.filter(e => !KNOWN.has(e));
+    let asked = 0;
+    for (const e of names.filter(e => KNOWN.has(e))) {
       const path = test(e); let st = null, site = null;
-      try { const x = await io.ordStatus(path); st = x.status; site = x.site; } catch (er) {}
+      if (asked++ < 20) try { const x = await io.ordStatus(path); st = x.status; site = x.site; } catch (er) {}
       endpoints.push({endpoint: '/r/' + e, usedTimes: used[e], testedWith: path, answers: st == null ? null : st >= 200 && st < 300, status: st, site,
         note: st === 404 && /^(metadata|parents|children|undelegated-content)$/.test(e) ? 'a 404 here means there is nothing of that for this inscription, not that ord does not answer' : st === 404 ? 'ord does not answer this path: the endpoint may not exist' : undefined});
       say('endpoint', endpoints.length);
     }
+    for (const e of unknown.slice(0, 50)) endpoints.push({endpoint: '/r/' + e, usedTimes: used[e], testedWith: null, answers: null, status: null, site: null, note: 'not one of ord\u2019s own endpoints: not asked'});
+    if (unknown.length > 50) endpoints.push({endpoint: null, usedTimes: unknown.slice(50).reduce((n, e) => n + used[e], 0), testedWith: null, answers: null, status: null, site: null, note: fmt(unknown.length - 50) + ' more names that are not ord\u2019s own endpoints: not asked, not listed'});
     return report(rootId, nodes, endpoints, sites, {depthMax, nodeMax, cut});
   }
 
@@ -144,7 +150,9 @@
     if (notOn2.length) parts.push(fmt(notOn2.length) + ' did not load on the second ord site');
     const built = all.reduce((s, n) => s + (n.endpoints.content || 0), 0);
     if (built) parts.push('its code builds /content/ paths in ' + fmt(built) + ' place' + (built === 1 ? '' : 's') + ' (what those load is picked when it runs)');
-    if (endpoints.length) parts.push(fmt(endpoints.length) + ' /r/ endpoint' + (endpoints.length === 1 ? '' : 's') + (epNo.length ? ' (' + epNo.map(e => e.endpoint).join(', ') + ' not answered)' : endpoints.some(e => e.answers === null) ? ', some not asked' : ', all answered'));
+    const epOwn = endpoints.filter(e => e.testedWith), epMade = endpoints.length - epOwn.length;   // (29 Nov 2026: names that are not ord's own are said apart)
+    if (epOwn.length) parts.push(fmt(epOwn.length) + ' /r/ endpoint' + (epOwn.length === 1 ? '' : 's') + (epNo.length ? ' (' + epNo.map(e => e.endpoint).join(', ') + ' not answered)' : epOwn.some(e => e.answers === null) ? ', some not asked' : ', all answered'));
+    if (epMade) parts.push('/r/ names that are not ord\u2019s own endpoints (not asked)');
     parts.push(outside.length ? fmt(new Set(outside.map(o => o.url)).size) + ' address' + (outside.length === 1 ? '' : 'es') + ' outside the chain written in its code' : rootUnread ? null : 'nothing outside the chain');
     const rootErr = root && root.error, notSure = unasked.length || unread.length || lim.cut;
     // (23 Nov 2026: "all on the chain" only when everything was looked up and read; anything not looked up, not read or left out makes it unknown)
