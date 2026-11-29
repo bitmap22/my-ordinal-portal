@@ -2093,10 +2093,14 @@ function bmMark(B) {
    each transaction, which must be in the block), and what is on each is read the same two ways. The chain proves the holder made
    them on their land, not what they are, so the sign says "built on it" and nothing more. Each list is read as far as its first
    page (100, as ordinals.com gives them); a longer one says so ("+"). Kept for half an hour.
+   (29 Nov 2026) "Inscribed after it on its sat" is read from the sat's own list, which ord keeps in the order they were made, not
+   from inscription numbers (a cursed one has a number below zero, however late it was made). A parcel's claim must be plain text
+   as written: one stored packed (compressed) is not a claim. And one bitmap is read with at most BW_READS asks of ordinals.com in
+   all: past that, the sign says "+" (more than was read), so a bitmap with very many parcels can't keep it busy.
    While anything is on it, a door glows in and out at each end of the sign: red, or green when a 3D model is among them (it could
    be a world). The sign opens them in the block feed: the bitmap's first, its parcels' to the right, each in ordinals.com's own
    sealed preview (a 3D model as the feed shows models). Nothing in them runs in the page. ---- */
-const BW = new Map(), BW_KEEP = 1800000, BW_KIDS = 100;
+const BW = new Map(), BW_KEEP = 1800000, BW_KIDS = 100, BW_READS = 300;
 const bwKnown = h => { const W = BW.get(h); return W && W.done ? W : null; };
 const BW_MODEL = /^model\/(gltf(-binary|\+json)|stl|obj)\b/i;
 // (29 Nov 2026) a file type is written by whoever inscribed it and can carry words meant for an AI agent: one that doesn't look like a
@@ -2120,47 +2124,52 @@ function bwCheck(h, ntx) {
         num = c.num; made = c.h; bmStore.set(h, {id, h: c.h, num: c.num});
       }
       Object.assign(W, {id, num, made, state: 'claimed'});
-      const got = [], seen = new Set(), miss = () => { W.missed = (W.missed || 0) + 1; };
+      const got = [], seen = new Set(), CAP = new Error('read enough'), miss = e => { if (e !== CAP) W.missed = (W.missed || 0) + 1; };
+      let reads = 0; const rd = (p, as) => { if (++reads > BW_READS) { W.more = W.capped = true; throw CAP; } return galGet(p, as); };
       // (one that borrows its content from another, a delegate, shows that one's: ordinals.com shows it so, and so does its card)
       const keep = async (c, o, on) => { if (seen.has(c) || !o) return; seen.add(c); let ct = String(o.content_type || '');
-        if (o.delegate) { try { const d = await galGet('/r/inscription/' + o.delegate); ct = String(d && d.content_type || ''); } catch (e) { miss(); } }
+        if (o.delegate) { try { const d = await rd('/r/inscription/' + o.delegate); ct = String(d && d.content_type || ''); } catch (e) { miss(e); } }
         const raw = ct; ct = ct.split(';')[0].trim().toLowerCase(); if (!BW_MIME.test(ct)) ct = '';
         got.push(Object.assign({id: c, ct, raw: !ct && raw ? raw.slice(0, 120) : undefined, num: o.number, h: o.height, model: !!ct && BW_MODEL.test(ct)}, on)); };
       // (read one at a time, politely: a bitmap with many parcels takes a while the first time, so the sign says how far it has got)
       const tick = (what, at, of) => { W.prog = {what, at, of}; const t = Date.now(); if (!(t - (W.tickAt || 0) < 400)) { W.tickAt = t; bwShow(h); } };
-      const pool = async (list, fn, what) => { let k = 0, d = 0; const one = async () => { while (k < list.length) { const x = list[k++]; try { await fn(x); } catch (e) { miss(); } if (what) tick(what, ++d, list.length); } }; await Promise.all([one(), one(), one(), one()]); };
-      // what was inscribed on a sat after the bitmap (or parcel) on it
-      const onSat = async (sat, after, on) => {
-        if (sat == null) return; const j = await galGet('/r/sat/' + sat); if (j && j.more) W.more = true;
-        for (const c of (j && j.ids || [])) { if (c === on.of || seen.has(c)) continue; try { const o = await galGet('/r/inscription/' + c); if (o && o.number > after) await keep(c, o, on); } catch (e) { miss(); } }
+      const pool = async (list, fn, what) => { let k = 0, d = 0; const one = async () => { while (k < list.length && !W.capped) { const x = list[k++]; try { await fn(x); } catch (e) { miss(e); } if (what) tick(what, ++d, list.length); } }; await Promise.all([one(), one(), one(), one()]); };
+      // what was inscribed on a sat after the bitmap (or parcel) on it: the ones after it in the sat's own list (ord keeps it in the
+      // order they were made). If the bitmap or parcel is not on the list's first page, what came after it can't be told: "+"
+      const onSat = async (sat, on) => {
+        if (sat == null) return; const j = await rd('/r/sat/' + sat), L = (j && j.ids) || [], at = L.indexOf(on.of); if (j && j.more) W.more = true;
+        if (at < 0) { W.more = true; return; }
+        for (const c of L.slice(at + 1)) { if (seen.has(c)) continue; try { await keep(c, await rd('/r/inscription/' + c), on); } catch (e) { miss(e); if (e === CAP) return; } }
       };
+      // a parcel's claim stored packed (compressed): ordinals.com's own page for it says "content encoding"
+      const packed = async c => { if (++reads > BW_READS) { W.more = W.capped = true; throw CAP; } const r = await ordFetch('/inscription/' + c, 20000); return /<dt>\s*content encoding\s*<\/dt>/i.test(await r.text()); };
       // the bitmap's children: what is on it, and its parcels' claims
-      const j = await galGet('/r/children/' + id), ids = (j && j.ids || []).slice(0, BW_KIDS);
+      const j = await rd('/r/children/' + id), ids = (j && j.ids || []).slice(0, BW_KIDS);
       W.kids = ids.length; if (j && j.more) W.more = true;
       const claims = [], PRE = new RegExp('^(0|[1-9]\\d*)\\.' + h + '\\.bitmap$');
       await pool(ids, async c => {
-        const o = await galGet('/r/inscription/' + c), ct = String(o && o.content_type || ''), len = o && o.content_length;
+        const o = await rd('/r/inscription/' + c), ct = String(o && o.content_type || ''), len = o && o.content_length;
         if (/^text\/plain\b/i.test(ct) && typeof len === 'number' && len <= 24) {
-          const t = new TextDecoder().decode(await galGet('/content/' + c, 'bytes')), m = PRE.exec(t);
-          if (m) { if (!o.delegate && len === t.length) claims.push({id: c, i: +m[1], num: o.number, sat: o.sat}); return; }   // (a parcel's claim: a parcel, not something on the bitmap)
+          const t = new TextDecoder().decode(await rd('/content/' + c, 'bytes')), m = PRE.exec(t);
+          if (m) { if (!o.delegate && len === t.length && !(await packed(c))) claims.push({id: c, i: +m[1], num: o.number, h: o.height, sat: o.sat}); return; }   // (a parcel's claim: a parcel, not something on the bitmap)
         }
         await keep(c, o, {on: h + '.bitmap', how: 'child'});
       }, 'what is on it');
-      try { const me = await galGet('/r/inscription/' + id); await onSat(me && me.sat, num, {on: h + '.bitmap', how: 'sat', of: id}); } catch (e) { miss(); }
+      try { const me = await rd('/r/inscription/' + id); await onSat(me && me.sat, {on: h + '.bitmap', how: 'sat', of: id}); } catch (e) { miss(e); }
       // its parcels: the first claim of each transaction, which must be in the block
       let n = null; for (let i = 0; i < 300 && (n = ntx ? ntx() : null) == null; i++) await new Promise(r => setTimeout(r, 100));
       if (n == null && claims.length) W.parcelsUnchecked = true;
       else {
-        const P = new Map(); for (const c of claims.sort((a, b) => a.num - b.num)) if (c.i <= n - 1 && !P.has(c.i)) P.set(c.i, c);
+        const P = new Map(); for (const c of claims.sort((a, b) => (a.h - b.h) || (a.num - b.num))) if (c.i <= n - 1 && !P.has(c.i)) P.set(c.i, c);   // (the first: the earliest block first, as a cursed one's number below zero says nothing of when it was made)
         const real = [...P.values()].sort((a, b) => a.i - b.i); W.parcels = real.length;
         await pool(real, async p => {
-          const on = {on: p.i + '.' + h + '.bitmap', parcel: p.i}, k = await galGet('/r/children/' + p.id); if (k && k.more) W.more = true;
-          for (const c of (k && k.ids || [])) { if (seen.has(c)) continue; try { await keep(c, await galGet('/r/inscription/' + c), Object.assign({how: 'child'}, on)); } catch (e) { miss(); } }
-          await onSat(p.sat, p.num, Object.assign({how: 'sat', of: p.id}, on));
+          const on = {on: p.i + '.' + h + '.bitmap', parcel: p.i}, k = await rd('/r/children/' + p.id); if (k && k.more) W.more = true;
+          for (const c of (k && k.ids || [])) { if (seen.has(c)) continue; try { await keep(c, await rd('/r/inscription/' + c), Object.assign({how: 'child'}, on)); } catch (e) { miss(e); if (e === CAP) return; } }
+          await onSat(p.sat, Object.assign({how: 'sat', of: p.id}, on));
         }, 'its parcels');
       }
       // the bitmap's own first, then its parcels', in order
-      W.built = got.sort((a, b) => ((a.parcel == null ? -1 : a.parcel) - (b.parcel == null ? -1 : b.parcel)) || a.num - b.num);
+      W.built = got.sort((a, b) => ((a.parcel == null ? -1 : a.parcel) - (b.parcel == null ? -1 : b.parcel)) || (a.h - b.h) || (a.num - b.num));
       W.models = W.built.filter(b => b.model).length;
       return W;
     } catch (e) { W.state = 'unknown'; W.error = String(e && e.message || e).slice(0, 120); return W; }
@@ -2196,7 +2205,8 @@ function bwInfo(h, W) {
     o.builtOn = W.built.filter(b => b.parcel == null).map(one); o.builtOnParcels = W.built.filter(b => b.parcel != null).map(one);
     o.doors = !W.built.length ? 'none' : W.models ? 'green: a 3D model is among them (it could be a world)' : 'red';
     o.builtMeans = 'everything inscribed on this land, the two ways the Bitmap rules give (made as its child, or inscribed after it on its sat), and the same on its parcels (each the first child "{transaction}.' + h + '.bitmap" of its transaction): the chain proves the holder made them there, not what they are. Each list is read as far as its first page (100)';
-    if (W.missed) o.notRead = W.missed + ' could not be read just now'; }
+    if (W.missed) o.notRead = W.missed + ' could not be read just now';
+    if (W.capped) o.readStopped = 'read with at most ' + BW_READS + ' asks of ordinals.com: there is more than was read'; }
   return o;
 }
 // the sign tapped: what is built on it, in the block feed (back comes to this hall)
