@@ -2,6 +2,9 @@
 # database (D1, named hall-visits). It runs when the counter's files change, or by hand: Actions > Hall Counter > Run workflow.
 # It needs one GitHub secret, CLOUDFLARE_API_TOKEN (a Cloudflare key that may edit Workers, Workers Routes and D1, made in
 # Cloudflare and pasted into GitHub by the owner). Free: Cloudflare's free plan allows 100,000 counts a day.
+# (29 Nov 2026, security) The key is given only to the steps that talk to Cloudflare, never to the install. Wrangler and every
+# part it uses come from hall-counter/package-lock.json (each checked against its recorded fingerprint) with install scripts
+# off, so a changed or taken-over package can't run with the key. The add-ons are pinned to exact versions, and it only runs on main.
 # © 2026 bitmap22. All rights reserved.
 name: Hall Counter
 
@@ -20,33 +23,40 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: hall-counter
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Is the Cloudflare key there?
         id: key
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::notice::No CLOUDFLARE_API_TOKEN secret yet (Settings > Secrets and variables > Actions), so nothing was put live."; echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
       - name: Which Cloudflare account
         if: steps.key.outputs.ok == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           id=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id // empty')
           if [ -z "$id" ]; then echo "::error::The Cloudflare key can't see an account: it needs Account Settings: Read."; exit 1; fi
           echo "CLOUDFLARE_ACCOUNT_ID=$id" >> "$GITHUB_ENV"
-      - name: Install Wrangler (Cloudflare's own tool)
+      - name: Install Wrangler (Cloudflare's own tool), exactly as locked, with no install scripts and no key
         if: steps.key.outputs.ok == 'true'
-        run: npm i --no-save --silent wrangler@4.166.0
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: The database (made the first time only)
         if: steps.key.outputs.ok == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           find_db() { curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=hall-visits" | jq -r '.result[]? | select(.name == "hall-visits") | .uuid' | head -1; }
           db=$(find_db)
@@ -71,6 +81,8 @@ jobs:
           npx wrangler d1 execute hall-visits --remote --file schema.sql -y
       - name: Put the counter live
         if: steps.key.outputs.ok == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx wrangler deploy
       - name: Check it answers
         if: steps.key.outputs.ok == 'true'
