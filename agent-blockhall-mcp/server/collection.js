@@ -20,6 +20,9 @@
   'use strict';
   const VERSION = '1.0.0';
   if (!PV) throw new Error('the Collection Check needs the Provenance Check\'s reader (provenance.js) loaded first');
+  // (29 Nov 2026) an inscription's file type is written by whoever inscribed it, and can carry words meant for an AI agent: one that
+  // doesn't look like a file type is told as "not a standard type", and its words go only under untrusted
+  const TYPE_OK = /^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,60}(\s*;\s*[a-z0-9-]+=[a-z0-9_.-]{1,40})*$/i, cleanType = t => t == null || t === '' ? null : TYPE_OK.test(String(t)) ? String(t) : 'not a standard type';
   const isInsId = t => /^[0-9a-f]{64}i\d+$/.test(t);
   const iso = s => s ? new Date(s * 1000).toISOString().replace('.000', '') : null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -200,7 +203,7 @@
     return {
       check: 'Agent Blockhall Collection Check ' + VERSION,
       verdict: verdict + (run.extraFound.length ? '; ' + fmt(run.extraFound.length) + ' found naming the parent on its trail but not listed' : ''),
-      parent: {id: run.pid, number: P.number, block: P.height, time: iso(P.timestamp), contentType: P.content_type || null, holder: P.address || null, satpoint: P.satpoint || null},
+      parent: {id: run.pid, number: P.number, block: P.height, time: iso(P.timestamp), contentType: cleanType(P.content_type), holder: P.address || null, satpoint: P.satpoint || null},
       counts: {listed: all.length, proven: nP, notProven: nN, notReached: nR, secondList: run.secondDone ? run.second.size : null, foundNotListed: run.extraFound.length,
         checks: Object.fromEntries(['listedTwice', 'namesParent', 'parentSpent'].map(k => [k, all.filter(c => c.checks[k] === true).length]))},
       lists: {first: {site: run.listSite, children: all.length, complete: run.listDone},

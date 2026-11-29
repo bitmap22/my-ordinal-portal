@@ -18,6 +18,9 @@
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), os = require('os'), {spawnSync} = require('child_process');
 const SRV = path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server');
 const BM = require(path.join(SRV, 'manifest.js')), SR = require(path.join(SRV, 'safety.js'));
+// (29 Nov 2026) a file type that doesn't look like one (it is written by whoever inscribed it, and can carry words meant for an AI
+// agent) is saved as "not a standard type", its words only under untrusted
+const TYPE_OK = /^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,60}$/, cleanCT = t => TYPE_OK.test(t || '') ? t : 'not a standard type';
 const VERSION = '1.0.0', UA = 'agent-blockhall-mcp/safety-scan-' + VERSION + ' (+https://ordportal.com/safety-scan.html)', PORTAL = 'https://ordportal.com/';
 const CHAIN = process.argv[2], OUT = path.join(process.argv[3] || 'data', CHAIN || 'x');
 if (!/^btc$/.test(CHAIN || '')) { console.log('usage: node scan.js btc <folder>'); process.exit(2); }
@@ -164,7 +167,7 @@ async function btcBlock(h) {
     if (b.enc) { try { buf = zlib.brotliDecompressSync(buf, {maxOutputLength: 8e6}); } catch (e) { S.notLooked++; continue; } }
     if (!b.ty || b.ty === 'delegate') continue;
     let finds = []; try { finds = await checkOne(id, b.ty, buf, S); } catch (e) { S.notLooked++; }
-    if (finds.length) found.push({id, contentType: b.ty, bytes: buf.length, kinds: [...new Set(finds.map(f => f.kind))], finds: finds.slice(0, 8).map(slim)});
+    if (finds.length) found.push({id, contentType: cleanCT(b.ty), ...(cleanCT(b.ty) !== b.ty ? {untrusted: {contentType: String(b.ty).slice(0, 80)}} : {}), bytes: buf.length, kinds: [...new Set(finds.map(f => f.kind))], finds: finds.slice(0, 8).map(slim)});
   }
   return {height: h, hash, time, readFrom: site, ...S, found};
 }

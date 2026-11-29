@@ -153,9 +153,12 @@
   const when = at => { const d = new Date(at); return isNaN(d) ? String(at) : d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'}) + ', ' + d.toISOString().slice(11, 16) + ' UTC'; };
   // then (a citation read from a link) against now (make() of the check made again): same, or what changed
   function compare(then, now) {
-    const changed = [], notReadNow = [];
+    const changed = [], notReadNow = [], linkOnly = [];
     const keys = [...new Set(Object.keys(then.facts || {}).concat(Object.keys(now.facts || {})))];
     for (const k of keys) {
+      // (29 Nov 2026) a fact's name that the check made now doesn't have came from the link alone, and anyone can write a link:
+      // its name is never put into this tool's own words (it could be words meant for an AI agent); it is listed under untrusted
+      if (!Object.prototype.hasOwnProperty.call(now.facts || {}, k)) { if (linkOnly.length < 20) linkOnly.push(String(k).slice(0, 80)); continue; }
       const a = then.facts ? then.facts[k] : undefined, b = now.facts[k];
       if (canon(a === undefined ? null : a) === canon(b === undefined ? null : b)) continue;
       if ((b == null) && a != null) notReadNow.push({what: k, then: a}); else changed.push({what: k, then: a === undefined ? null : a, now: b === undefined ? null : b});
@@ -168,8 +171,8 @@
     const words = (same ? 'The same as the link says ' + cited + ': ' + core + ' matches it, and so does every fact'
       : coreSame ? 'Checked again now ' + cited + ': ' + core + ' matches the link' + (list ? ', but ' + list : '')
       : 'Not as the link says ' + cited + ': ' + core + ' is different now' + (list ? '. ' + list : ''))
-      + (notReadNow.length ? '. Not read this time (a site did not answer): ' + notReadNow.map(c => c.what).join(', ') : '') + '. Anyone can write a link: only what was found now is the portal\u2019s own check.';
-    return {same, coreSame, answer: same ? 'same' : coreSame && !changed.length ? 'same core, some facts not read now' : 'changed', citedAt: then.at, checkedAgainAt: now.at, fingerprintThen: then.fingerprint, fingerprintNow: now.fingerprint, changed, notReadNow, words};
+      + (notReadNow.length ? '. Not read this time (a site did not answer): ' + notReadNow.map(c => c.what).join(', ') : '') + (linkOnly.length ? '. The link also names ' + linkOnly.length + (linkOnly.length === 1 ? ' fact' : ' facts') + ' this check does not have (their names are under untrusted.linkOnly)' : '') + '. Anyone can write a link: only what was found now is the portal\u2019s own check.';
+    return {same, coreSame, answer: same ? 'same' : coreSame && !changed.length ? 'same core, some facts not read now' : 'changed', citedAt: then.at, checkedAgainAt: now.at, fingerprintThen: then.fingerprint, fingerprintNow: now.fingerprint, changed, notReadNow, ...(linkOnly.length ? {untrusted: {linkOnly}} : {}), words};
   }
 
   /* ---------- in a page: a "Cite this check" panel, and the comparison when the page was opened from a citation ---------- */
