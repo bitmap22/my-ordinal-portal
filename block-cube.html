@@ -3140,8 +3140,10 @@ const artCvs = {};
 const artCanvas = n => { if (!artCvs[n]) { const c = document.createElement('canvas'); c.width = c.height = n; artCvs[n] = [c, c.getContext('2d')]; } return artCvs[n]; };
 const wRank = w => w.k === 'rune' ? w.s || 4 : w.k === 'alk' || w.k === 'cp' ? 1 : 0;
 // how big a square a parcel gets, from its size in the cube (1 unit is about 1/64 of the cube)
+// (29 Nov 2026, bitmap22: "fix all" the low-res parts) the biggest parcels, 12 units or more, get 256 px squares: they fill a
+// fifth of the cube and more, so at 128 their pictures were soft. When the sheet is full, these are made smaller first.
 const artWant = (t, pic) => {
-  const m = t.d ? Math.max(t.d[0], t.d[1], t.d[2]) : 1, s = m >= 6 ? 128 : m >= 3 ? 64 : 32; return s;   // pictures and word tiles alike
+  const m = t.d ? Math.max(t.d[0], t.d[1], t.d[2]) : 1, s = m >= 12 ? 256 : m >= 6 ? 128 : m >= 3 ? 64 : 32; return s;   // pictures and word tiles alike
 };
 // a parcel shows its picture, unless it stands on a token's shelf and has that token's own face (a new rune etched with a
 // picture shows its picture: it stands in RUNE ETCHINGS)
@@ -3154,14 +3156,18 @@ async function loadArt(B) {
   // if the sheet can't hold them all, make the last ones smaller (down to 16 px) before leaving any out
   const CS = 128, G = ATLAS / CS, cap = (G * G - 4) * (CS / 16) ** 2, units = n => (n / 16) * (n / 16);
   let total = items.reduce((a, x) => a + units(x.s), 0);
-  for (let size = CS; total > cap && size > 16; size /= 2) for (let i = items.length - 1; i >= 0 && total > cap; i--) if (items[i].s === size) { total -= units(size) - units(size / 2); items[i].s = size / 2; }
+  for (let size = 256; total > cap && size > 16; size /= 2) for (let i = items.length - 1; i >= 0 && total > cap; i--) if (items[i].s === size) { total -= units(size) - units(size / 2); items[i].s = size / 2; }
   while (total > cap && items.length) total -= units(items.pop().s);
-  // places: big squares first, each size filling whole cells, so nothing overlaps
-  const SZ = [256, 128, 64, 32, 16].filter(n => n <= CS), bySize = SZ.map(n => items.filter(x => x.s === n));
+  // places: big squares first, each size filling whole cells, so nothing overlaps. A 256 square takes a block of 2 x 2 whole cells;
+  // the smaller sizes fill the cells left free, in order (the 4 cells kept spare cover the part-filled last cell of each size)
+  const SZ = [256, 128, 64, 32, 16], bySize = SZ.map(n => items.filter(x => x.s === n)), used = new Uint8Array(G * G), H = G >> 1;
+  bySize[0].forEach((x, j) => { const bx = (j % H) * 2, by = Math.floor(j / H) * 2; x.x = bx * CS; x.y = by * CS; used[by * G + bx] = used[by * G + bx + 1] = used[(by + 1) * G + bx] = used[(by + 1) * G + bx + 1] = 1; });
+  const free = []; for (let c = 0; c < G * G; c++) if (!used[c]) free.push(c);
   let cell = 0;
   bySize.forEach((list, si) => {
+    if (!si) return;
     const n = SZ[si], per = CS / n, inCell = per * per;
-    list.forEach((x, j) => { const c = cell + Math.floor(j / inCell), k = j % inCell; x.x = (c % G) * CS + (k % per) * n; x.y = Math.floor(c / G) * CS + Math.floor(k / per) * n; });
+    list.forEach((x, j) => { const c = free[cell + Math.floor(j / inCell)], k = j % inCell; x.x = (c % G) * CS + (k % per) * n; x.y = Math.floor(c / G) * CS + Math.floor(k / per) * n; });
     cell += Math.ceil(list.length / inCell);
   });
   let fixT = 0;
@@ -5341,7 +5347,7 @@ function chime() {
 { const $tf = document.getElementById('tf'), fgIcon = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10 2.5l6 2.3v4.6c0 3.9-2.6 6.6-6 8.1-3.4-1.5-6-4.2-6-8.1V4.8z"/><path d="M7.2 10.2l2 2 3.8-4"/></svg>';
   const fgSet = () => { const on = !!(window.FamilyGuard && FamilyGuard.strict()); $tf.innerHTML = fgIcon; $tf.classList.toggle('on', on); $tf.setAttribute('aria-pressed', on ? 'true' : 'false'); };
   $tf.onclick = e => { if (e && e.isTrusted === false) return; if (!window.FamilyGuard) return;   // (only a person's own click: never one a script or an agent makes)
- const on = FamilyGuard.setStrict(!FamilyGuard.strict()); fgSet(); if (cur && cur.scan && cur.scan.ok) loadArt(cur); for (const t of [...near.slot.keys()]) nearRedo(t); note(on ? 'Family mode on: pictures from inscriptions stay hidden until you choose' : 'Family mode off: pictures show once checked. Anything that may be adult still stays behind an 18+ warning', 8); };
+ const on = FamilyGuard.setStrict(!FamilyGuard.strict()); fgSet(); if (cur && cur.scan && cur.scan.ok) loadArt(cur); for (const t of new Set([...near.slot.keys(), ...near.big.keys()])) nearRedo(t); note(on ? 'Family mode on: pictures from inscriptions stay hidden until you choose' : 'Family mode off: pictures show once checked. Anything that may be adult still stays behind an 18+ warning', 8); };
   fgSet(); }
 $tu.onclick = () => { sndOn = !sndOn; $tu.classList.toggle('on', sndOn); $tu.innerHTML = sndOn ? ICON.snd : ICON.mute; if (sndOn && audio()) tone(659.25, 0, 0.3, 0.05); };
 
@@ -6932,15 +6938,28 @@ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, NEAR, NEAR, 0, gl.RGBA, gl.UNSIGNED_BYT
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.generateMipmap(gl.TEXTURE_2D);
 gl.activeTexture(gl.TEXTURE0); gl.useProgram(parP.p); gl.uniform1i(parP.u.uArt2, 3);
-const near = {slot: new Map(), free: Array.from({length: NCN * NCN}, (_, i) => i), busy: false, at: 0, want: [], keep: new Set(), wx: 1e9, wz: 1e9, wy: 0, wt: 0, rk: '', mip: 0, dirty: false, pend: []};
-function nearClear() { for (const t of near.slot.keys()) t.nearR = null; near.slot.clear(); near.free = Array.from({length: NCN * NCN}, (_, i) => i); near.want = []; near.keep = new Set(); near.wx = 1e9; near.rk = ''; near.pend = []; }
+// (29 Nov 2026, bitmap22: "fix all" the low-res parts) the few pictures nearest you that cover more than NBPX dots of the screen (close
+// by, and on sharp screens: a phone's or a laptop's 2 or 3 dots to a pixel) are painted again at 512 px, in big squares at the bottom
+// of the same sheet (each in the room of 2 x 2 small ones): NBIG of them, 4 on a big sheet and 2 on a phone's. No new memory: the
+// sheet is the same size. Only pictures bigger than 256 px gain from it, so only they get one (word tiles are already sharp letters
+// at 256), and only once their check came back fine.
+const NBIG = NCN >= 16 ? 4 : 2, NBPX = 300, nearBigOn = new Set();
+for (let b = 0; b < NBIG; b++) for (const r of [NCN - 2, NCN - 1]) for (const c of [2 * b, 2 * b + 1]) nearBigOn.add(r * NCN + c);
+const NSM = NCN * NCN - nearBigOn.size, nearFree0 = () => Array.from({length: NCN * NCN}, (_, i) => i).filter(i => !nearBigOn.has(i)), nearPick = t => { t.nearR = t.nearB || t.nearS || null; };
+const near = {slot: new Map(), free: nearFree0(), big: new Map(), bfree: Array.from({length: NBIG}, (_, i) => i), bkeep: new Set(), bpend: [], busy: false, at: 0, want: [], keep: new Set(), wx: 1e9, wz: 1e9, wy: 0, wt: 0, rk: '', mip: 0, dirty: false, pend: []};
+function nearClear() { for (const t of near.slot.keys()) t.nearR = t.nearS = null; for (const t of near.big.keys()) t.nearR = t.nearB = null; near.slot.clear(); near.big.clear(); near.free = nearFree0(); near.bfree = Array.from({length: NBIG}, (_, i) => i); near.bkeep = new Set(); near.bpend = []; near.want = []; near.keep = new Set(); near.wx = 1e9; near.rk = ''; near.pend = []; }
 function galSees(C, it, px) {
   if (!C || !C.gal || !C.lay) return true;
   if (it.sp === undefined) { it.sp = null; const z = it.w[2] - (C.z0 || 0); for (const r of C.lay.rows) if (Math.abs(it.w[0] - r.x) < DEEP + .1 && z <= r.za + .1 && z >= r.zb - .1) { it.sp = r.x; break; } }
   return it.sp == null || (px - it.sp) * (it.w[0] - it.sp) > 0;
 }
 function viewCos() { const v = room && room.view; return v ? Math.cos(Math.min(1.25, Math.atan(Math.tan(v.fov / 2) * v.asp) + .12)) : .6; }
-function nearRedo(t) { if (!near.slot.has(t)) return; const sl = near.slot.get(t); near.slot.delete(t); near.free.push(sl); t.nearR = null; if (room) room.artDirty = true; }   // (its check came back: painted again)
+function nearRedo(t) {   // (its check came back: painted again)
+  let had = false;
+  if (near.slot.has(t)) { near.free.push(near.slot.get(t)); near.slot.delete(t); t.nearS = null; had = true; }
+  if (near.big.has(t)) { near.bfree.push(near.big.get(t)); near.big.delete(t); t.nearB = null; had = true; }
+  if (had) { t.artBig = undefined; nearPick(t); if (room) room.artDirty = true; }
+}
 async function nearTick(tn) {
   if (near.busy || tn - near.at < .2) return;
   near.at = tn; near.busy = true;
@@ -6951,12 +6970,14 @@ async function nearTick(tn) {
     const turn = Math.abs(Math.atan2(Math.sin(p.yaw - near.wy), Math.cos(p.yaw - near.wy)));
     if (Math.hypot(p.x - near.wx, p.z - near.wz) > 1.2 || rk !== near.rk || tn - near.wt > 2 || turn > .35) {
       near.wx = p.x; near.wz = p.z; near.wt = tn; near.rk = rk; near.wy = p.yaw;
-      const want = [], hx = -Math.sin(p.yaw), hz = -Math.cos(p.yaw), vc = viewCos();
-      for (const R of room.rooms) if (R && R.ready && p.z - 12 < R.z0 && p.z + 12 > R.z0 - R.L) for (const it of R.nl || (R.nl = R.plan.items.filter(i => i.t.art || i.t.word))) { const t = it.t; if ((t.art || t.word) && !it.gone && (!R.gal || galSees(R, it, p.x))) { const dz = it.w[2] - p.z; if (it.show || R.gal && t.par) want.push([0, t]); else if (dz > -12 && dz < 12) { const ax = it.w[0] - p.x, d = Math.hypot(ax, dz); if (d < 12) want.push([d + (ax * hx + dz * hz < vc * d ? 6 : 0), t]); } } }
-      want.sort((a, b) => a[0] - b[0]); if (want.length > NCN * NCN) want.length = NCN * NCN;
+      const want = [], bc = [], hx = -Math.sin(p.yaw), hz = -Math.cos(p.yaw), vc = viewCos(), bpx = cv.height / (2 * Math.tan(((room.view && room.view.fov) || 1.12) / 2));   // (dots on screen for 1 m seen 1 m away)
+      for (const R of room.rooms) if (R && R.ready && p.z - 12 < R.z0 && p.z + 12 > R.z0 - R.L) for (const it of R.nl || (R.nl = R.plan.items.filter(i => i.t.art || i.t.word))) { const t = it.t; if ((t.art || t.word) && !it.gone && (!R.gal || galSees(R, it, p.x))) { const dz = it.w[2] - p.z, ax = it.w[0] - p.x, d = Math.hypot(ax, dz), inV = ax * hx + dz * hz >= vc * d; if (inV && t.art && (it.e || .3) * bpx > NBPX * d) bc.push([d, t]); if (it.show || R.gal && t.par) want.push([0, t]); else if (dz > -12 && dz < 12) { if (d < 12) want.push([d + (inV ? 0 : 6), t]); } } }
+      want.sort((a, b) => a[0] - b[0]); if (want.length > NSM) want.length = NSM;
       near.want = want; near.keep = new Set(want.map(x => x[1]));
+      bc.sort((a, b) => a[0] - b[0]); near.bkeep = new Set(bc.filter(([, t]) => t.artBig && near.keep.has(t)).slice(0, NBIG).map(x => x[1]));
+      for (const [t, b] of near.big) if (!near.bkeep.has(t)) { near.big.delete(t); near.bfree.push(b); t.nearB = null; nearPick(t); room.artDirty = true; }
       { const G = window.FamilyGuard; if (G && G.hurry) for (const [, t] of want) if (t.art && artPic(t) && !G.known(t.art)) G.hurry(t.art, true); }   // (21 Nov 2026: the pictures nearest you are checked first)
-      for (const [t, sl] of near.slot) if (!near.keep.has(t)) { near.slot.delete(t); near.free.push(sl); t.nearR = null; }
+      for (const [t, sl] of near.slot) if (!near.keep.has(t)) { near.slot.delete(t); near.free.push(sl); t.nearS = null; nearPick(t); }
     }
     let n = 0;
     for (const [, t] of near.want) {
@@ -6972,16 +6993,32 @@ async function nearTick(tn) {
         const [c2, cx] = artCanvas(256), w = img.naturalWidth || img.width || 256, h = img.naturalHeight || img.height || 256, sc = Math.min(256 / w, 256 / h);
         cx.fillStyle = '#0b0805'; cx.fillRect(0, 0, 256, 256); cx.imageSmoothingEnabled = sc < 2.5; cx.imageSmoothingQuality = 'high';
         cx.drawImage(img, (256 - w * sc) / 2, (256 - h * sc) / 2, w * sc, h * sc); const fv = fgTile(t, img, true); if (img.close) img.close();
-        cvs = fgPaint(fv, c2, 256); sm = fv === 'ok' && Math.min(w, h) > 96;
+        cvs = fgPaint(fv, c2, 256); sm = fv === 'ok' && Math.min(w, h) > 96; t.artBig = fv === 'ok' && Math.max(w, h) > 256;
         if (!fv) fgWhen(t, () => nearRedo(t));
       } else cvs = paintWord(t.word, 256);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); gl.activeTexture(gl.TEXTURE0);
       near.pend.push([t, sl, [x / NEAR, y / NEAR, 256 / NEAR, sm ? 4 : 3]]); n++;   // (shown once the smaller copies are made too)
     }
+    // the nearest few pictures again at 512 (their 256 tile stays, and is shown again when they move off)
+    for (const t of near.bkeep) {
+      if (performance.now() - t0 > 4) break;
+      if (near.big.has(t) || !near.bfree.length) continue;
+      const b = near.bfree.pop(); near.big.set(t, b);
+      let img; try { img = await decodeArt(t.art); } catch (e) { img = null; }
+      if (!room || near.big.get(t) !== b) { if (img && img.close) img.close(); continue; }
+      if (!img || fgTile(t, img, true) !== 'ok') { if (img && img.close) img.close(); near.big.delete(t); near.bfree.push(b); t.artBig = false; continue; }
+      const [c3, cx] = artCanvas(512), w = img.naturalWidth || img.width || 512, h = img.naturalHeight || img.height || 512, sc = Math.min(512 / w, 512 / h);
+      cx.fillStyle = '#0b0805'; cx.fillRect(0, 0, 512, 512); cx.imageSmoothingEnabled = sc < 2.5; cx.imageSmoothingQuality = 'high';
+      cx.drawImage(img, (512 - w * sc) / 2, (512 - h * sc) / 2, w * sc, h * sc); if (img.close) img.close();
+      const x = b * 512, y = NEAR - 512;
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, c3); gl.activeTexture(gl.TEXTURE0);
+      near.bpend.push([t, b, [x / NEAR, y / NEAR, 512 / NEAR, Math.min(w, h) > 96 ? 4 : 3]]); n++;
+    }
     if (n) near.dirty = true;
     // the sheet's smaller copies (for parcels further off) are remade at most a couple of times a second
     if (near.dirty && room && tn - near.mip > .5) { near.mip = tn; near.dirty = false; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE0);
-      for (const [t, sl, r] of near.pend.splice(0)) if (near.slot.get(t) === sl) t.nearR = r;
+      for (const [t, sl, r] of near.pend.splice(0)) if (near.slot.get(t) === sl) { t.nearS = r; nearPick(t); }
+      for (const [t, b, r] of near.bpend.splice(0)) if (near.big.get(t) === b) { t.nearB = r; nearPick(t); }
       room.artDirty = true; }
   } finally { near.busy = false; }
 }
