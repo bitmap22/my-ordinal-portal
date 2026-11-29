@@ -12,19 +12,26 @@
    It reads mempool.space (and its back-ups) and uses the Provenance Check's transaction reader (provenance.js) to spot an
    inscription. Nothing is sent or signed: it only reads and works out. The same file is for the portal's Stuck Transaction
    Doctor page and the free Agent Blockhall MCP tool. Fetching is left to whoever uses it (io: mpJson(path), mpText(path),
-   fineBlocks(height) -> a page of blocks with their fee ranges, from a site that gives fees to the decimal). No other packages.
+   fineBlocks(height) -> a page of blocks with their fee ranges, from a site that gives fees to the decimal; and, if it has one,
+   savedFees() -> the fee levels GitHub's hourly check saved {at, use: {minimum, ...}}, or null). No other packages.
    © 2026 bitmap22. All rights reserved. Free to use under the Agent Blockhall MCP tool's licence (LICENCE, in this folder's parent). */
 (function (root, make) {
   if (typeof module === 'object' && module.exports) module.exports = make(require('./provenance.js'));
   else root.StuckDoctor = make(root.ProvenanceCheck);
 })(typeof self !== 'undefined' ? self : this, function (PV) {
   'use strict';
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';   // (1.0.2, 29 Nov 2026: what nodes drop under, from GitHub's saved fees when the live fee sites don't give it)
   const INCREMENTAL = 1;      // sat/vB a replacement adds for its own size (1: what every node still accepts; Bitcoin Core 29.1 and later ask 0.1)
   const r1 = v => v == null || !isFinite(v) ? '?' : v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2).replace(/0$/, '');   // (a fee rate a site didn't give: ?, never NaN)
   const fmt = n => n == null || !isFinite(Number(n)) ? '–' : Number(n).toLocaleString('en-GB');   // (a number a site didn't give: a dash, never NaN)
   const up = v => Math.ceil(v * 100 - 1e-9) / 100;
   const whole = fr => fr.every(v => Math.abs(v - Math.round(v)) < 1e-9);
+
+  // (1.0.2) what nodes drop under, from GitHub's hourly check (io.savedFees), as {j: {minimumFee, saved: {at, from}}}, or null
+  async function savedMin(io) {
+    if (!io.savedFees) return null;
+    try { const f = await io.savedFees(); if (!f || !f.use || !(+f.use.minimum > 0)) return null; return {j: {minimumFee: +f.use.minimum, saved: {at: f.at, from: 'GitHub\'s hourly check (' + f.use.site + '\'s fees; delayed, not live)'}}}; } catch (e) { return null; }
+  }
 
   /* ---------- the fee advice that keeps score of itself (the same way as Agent Blockhall's big screen and the MCP tool's feeAdvice) ---------- */
   async function advise(io, progress) {
@@ -98,9 +105,9 @@
     try { const x = await io.mpJson('/api/tx/' + txid); T = x.j; site = x.site; } catch (e) { if (!/404|not found/i.test(String(e && e.message || e))) throw e; }
     const out = {txid, checked: new Date().toISOString().replace(/\.\d{3}/, ''), sources: site ? [site] : []};
     if (!T) {
-      const m = await io.mpJson('/api/v1/fees/precise').catch(() => io.mpJson('/api/v1/fees/recommended')).catch(() => null);   // (1.0.1: to the decimal: the rounded list gives 1 where nodes keep 0.1)
+      const m = await io.mpJson('/api/v1/fees/precise').catch(() => io.mpJson('/api/v1/fees/recommended')).catch(() => null) || await savedMin(io);   // (1.0.1: to the decimal: the rounded list gives 1 where nodes keep 0.1)
       return Object.assign(out, {state: 'not found', verdict: 'Not found: ' + (io.askedAll ? io.askedAll() : 'mempool.space and its back-ups') + ' have no transaction with this ID, waiting or mined.',
-        why: ['It was never sent to the network, or nodes have dropped it (a transaction paying under what full nodes keep' + (m && m.j ? ', now ' + r1(m.j.minimumFee) + ' sat/vB,' : '') + ' can be dropped, and so can one that waited two weeks), or the ID has a mistake in it.',
+        why: ['It was never sent to the network, or nodes have dropped it (a transaction paying under what full nodes keep' + (m && m.j ? (m.j.saved ? ', ' + r1(m.j.minimumFee) + ' sat/vB at ' + m.j.saved.at.slice(11, 16) + ' UTC by GitHub\'s saved check (delayed),' : ', now ' + r1(m.j.minimumFee) + ' sat/vB,') : '') + ' can be dropped, and so can one that waited two weeks), or the ID has a mistake in it.',
           'If it was dropped, its coins were never spent: the wallet that made it can send it again, with a higher fee.'], fixes: null});
     }
     if (T.status && T.status.confirmed) {
@@ -121,6 +128,7 @@
       io.mpJson('/api/tx/' + txid + '/outspends').then(x => x.j).catch(() => null),
       io.mpText('/api/tx/' + txid + '/hex').then(x => x.t).catch(() => null),
       advise(io, progress)]);
+    const recU = rec || ((await savedMin(io)) || {}).j || null;   // (1.0.2: the live fee sites didn't give it: GitHub's saved copy, said to be delayed)
     const anc = cp && Array.isArray(cp.ancestors) ? cp.ancestors : [], desc = cp && Array.isArray(cp.descendants) ? cp.descendants : [];
     const vz = t => t.vsize || Math.ceil((t.weight || 0) / 4);
     const ancFee = anc.reduce((s, a) => s + (a.fee || 0), 0), ancV = anc.reduce((s, a) => s + vz(a), 0), descFee = desc.reduce((s, a) => s + (a.fee || 0), 0);
@@ -130,7 +138,7 @@
     const firstSeen = Array.isArray(times) && times[0] ? times[0] : null;
     const facts = {fee: T.fee, vsize, feeRate: +r1(rate), effectiveFeeRate: +r1(eff), waitingSince: firstSeen ? new Date(firstSeen * 1000).toISOString().replace('.000', '') : null,
       waitingFor: firstSeen ? Math.max(0, Math.round((Date.now() / 1000 - firstSeen) / 60)) : null, inWaitingBlock: where.block, waitingBlocks: where.of, nextBlockTakesNow: F0 != null ? +r1(F0) : null,
-      nodesDropBelow: rec && rec.minimumFee != null ? +r1(rec.minimumFee) : null, parentsWaiting: anc.length, childrenWaiting: desc.length, inscriptions: ins.length || 0};
+      nodesDropBelow: recU && recU.minimumFee != null ? +r1(recU.minimumFee) : null, nodesDropBelowSaved: recU && recU.saved ? recU.saved : null, parentsWaiting: anc.length, childrenWaiting: desc.length, inscriptions: ins.length || 0};
 
     // why
     const why = [];
@@ -140,7 +148,7 @@
     if (anc.length && eff < rate - 1e-9) why.push('It spends ' + (anc.length === 1 ? 'a transaction that is' : anc.length + ' transactions that are') + ' still waiting too, paying less (' + r1(ancFee / Math.max(1, ancV)) + ' sat/vB): a miner takes them together, so they pull it down to ' + r1(eff) + ' sat/vB.');
     if (anc.length && eff > rate + 1e-9) why.push('It spends a transaction still waiting; together they pay ' + r1(eff) + ' sat/vB.');
     if (desc.length) why.push(desc.length + ' transaction' + (desc.length === 1 ? ' spends' : 's spend') + ' its outputs already and wait' + (desc.length === 1 ? 's' : '') + ' with it' + (cp && cp.effectiveFeePerVsize && cp.effectiveFeePerVsize > rate ? ', paying for it (' + r1(cp.effectiveFeePerVsize) + ' sat/vB together)' : '') + '.');
-    if (facts.nodesDropBelow != null && eff < facts.nodesDropBelow) why.push('Nodes with full mempools drop transactions under ' + r1(facts.nodesDropBelow) + ' sat/vB now: it may be dropped (its coins then stay unspent and can be sent again).');
+    if (facts.nodesDropBelow != null && eff < facts.nodesDropBelow) why.push('Nodes with full mempools drop transactions under ' + r1(facts.nodesDropBelow) + ' sat/vB ' + (facts.nodesDropBelowSaved ? 'at ' + facts.nodesDropBelowSaved.at.slice(11, 16) + ' UTC (GitHub\'s saved check, delayed: the live fee sites did not give it just now)' : 'now') + ': it may be dropped (its coins then stay unspent and can be sent again).');
     if (ins.length) why.push('It is an inscription\'s reveal (' + ins.length + ' inscription' + (ins.length === 1 ? '' : 's') + ' written in it)' + (anc.length ? ', and its commit is still waiting too: the reveal can\'t be mined before the commit' : '') + '.');
     if (facts.waitingFor != null) why.push('Seen waiting since ' + facts.waitingSince.replace('T', ' ').replace('Z', ' UTC') + ' (' + (facts.waitingFor < 120 ? facts.waitingFor + ' minutes' : Math.round(facts.waitingFor / 60) + ' hours') + '). Nodes drop a transaction after two weeks of waiting.');
 

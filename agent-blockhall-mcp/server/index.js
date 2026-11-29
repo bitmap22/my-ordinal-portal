@@ -757,7 +757,7 @@ async function tradeCheck({id, holder, seller, collection, chain}) {
 
 /* ---------- the stuck transaction doctor ---------- */
 async function stuckTx({txid}) {
-  const io = {mpJson: p => mpJson(p, 20000), mpText: async p => { const x = await mpFetch(p, 20000); return {t: await x.r.text(), site: x.site}; },
+  const io = {savedFees, mpJson: p => mpJson(p, 20000), mpText: async p => { const x = await mpFetch(p, 20000); return {t: await x.r.text(), site: x.site}; },
     fineBlocks: async h => { for (const s of FINE) { if (resting(new URL(s).host)) continue; try { const r = await fetchT(s + '/api/v1/blocks/' + h, null, 15000); const list = await r.json(); if (Array.isArray(list) && list.length) return {list, site: s}; } catch (e) {} } try { const x = await mpJson('/api/v1/blocks/' + h, 15000); return {list: x.j, site: x.site}; } catch (e) { return null; } }};
   if (!txid) { const x = await mpJson('/api/mempool/recent', 15000); const t = (x.j || []).filter(t => t.vsize).sort((a, b) => a.fee / a.vsize - b.fee / b.vsize)[0]; if (!t) throw new Error('give txid'); txid = t.txid; }
   const r = await SD.diagnose(txid, io);
