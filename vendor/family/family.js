@@ -81,10 +81,10 @@
     let p = 6; const u = () => b[p++], u16 = () => { const v = b[p] | b[p + 1] << 8; p += 2; return v; };
     const W = u16(), H = u16(), f = u(); p += 2; if (!W || !H || W * H > 4e6) return null;
     const table = n => { const t = b.subarray(p, p + 3 * n); p += 3 * n; return t; }, gct = f & 0x80 ? table(2 << (f & 7)) : null, start = p;
-    // first, how many frames (picks are spread through them)
-    let n = 0; while (p < b.length) { const c = u(); if (c === 0x3B) break; if (c === 0x21) { p++; while (p < b.length) { const k = u(); if (!k) break; p += k; } continue; } if (c !== 0x2C) break; p += 8; const g = u(); if (g & 0x80) p += 3 * (2 << (g & 7)); p++; while (p < b.length) { const k = u(); if (!k) break; p += k; } n++; }
+    // first, how many frames, and how long each is shown (for choose())
+    let n = 0, dl = 0; const D = []; while (p < b.length) { const c = u(); if (c === 0x3B) break; if (c === 0x21) { const lab = u(); if (lab === 0xF9 && b[p] >= 4) dl = b[p + 2] | b[p + 3] << 8; while (p < b.length) { const k = u(); if (!k) break; p += k; } continue; } if (c !== 0x2C) break; p += 8; const g = u(); if (g & 0x80) p += 3 * (2 << (g & 7)); p++; while (p < b.length) { const k = u(); if (!k) break; p += k; } D.push(dl * 10 <= 10 ? 100 : dl * 10); dl = 0; n++; }
     if (n < 2) return {n};
-    const want = new Set(picks(n)), px = new Uint8ClampedArray(W * H * 4), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d', {willReadFrequently: true});
+    const C = picks(D), want = new Set(C.picks), px = new Uint8ClampedArray(W * H * 4), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d', {willReadFrequently: true});
     const small = [], times = [], big = []; let t = 0, i = 0, gce = {disp: 0, tr: -1, delay: 0}, still = null; p = start;
     const grey = () => { const g = new Uint8Array(1024); for (let gy = 0; gy < 32; gy++) for (let gx = 0; gx < 32; gx++) { const o = (Math.floor((gy + .5) * H / 32) * W + Math.floor((gx + .5) * W / 32)) * 4, a = px[o + 3] / 255; g[gy * 32 + gx] = Math.round((.2126 * px[o] + .7152 * px[o + 1] + .0722 * px[o + 2]) * a); } return g; };
     while (p < b.length && i < 1000) {
@@ -105,24 +105,48 @@
       if (!(i % 40)) await new Promise(r => setTimeout(r));
     }
     for (let k = 0, L = small.length, T = t; k < L && times[times.length - 1] - T < 1000; k++) { small.push(small[k]); times.push(T + times[k]); }   // (it loops: the join counts too)
-    return {n, big: big.filter(Boolean), flash: flashes(small, times, 32, 32), still};
+    return {n, big: big.filter(Boolean), flash: flashes(small, times, 32, 32), still, partial: C.partial || n > 1000};
   }
-  // twelve frames spread through a moving picture, for the checker
-  const spread = n => [...new Set(Array.from({length: Math.min(n, 12)}, (_, k) => Math.round(k * (n - 1) / Math.max(1, Math.min(n, 12) - 1))))];
-  // a moving picture's frames: twelve spread through it for the checker, and up to 1,000 small grey ones for flashing
+  /* (29 Nov 2026) which frames of a moving picture are checked (D: how long each is shown, in ms): the first, the one shown longest,
+     every frame shown half a second or more (up to 48), then frames picked at random, the longer a frame is shown the likelier,
+     up to 12 in all. Picked at random each time, so a file can't put harmless frames just where the checker looks (it was twelve
+     frames at fixed places). More frames of half a second or more than 48: "partial", and it waits for a person, as one not checked */
+  function choose(D) {
+    const n = D.length, want = new Set(); if (!n) return {picks: [], partial: false};
+    let longest = 0; for (let i = 1; i < n; i++) if (D[i] > D[longest]) longest = i; want.add(0); want.add(longest);
+    const long = []; for (let i = 0; i < n; i++) if (D[i] >= 500) long.push(i);
+    for (const i of long.slice(0, 48)) want.add(i);
+    const left = []; let tot = 0; for (let i = 0; i < n; i++) if (!want.has(i)) { left.push(i); tot += D[i]; }
+    const R = new Uint32Array(1);
+    while (want.size < Math.min(n, 12) && left.length) {
+      crypto.getRandomValues(R); let x = R[0] / 4294967296 * tot, k = 0;
+      while (k < left.length - 1 && x >= D[left[k]]) { x -= D[left[k]]; k++; }
+      want.add(left[k]); tot -= D[left[k]]; left.splice(k, 1);
+    }
+    return {picks: [...want].sort((a, b) => a - b), partial: long.length > 48};
+  }
+  // what a picture really is, from its own first bytes (its label can say anything: a moving picture labelled a still one was
+  // checked by its first frame alone)
+  function sniff(b) {
+    if (!b || b.length < 12) return null;
+    const at = (o, t) => { for (let i = 0; i < t.length; i++) if (b[o + i] !== t.charCodeAt(i)) return false; return true; };
+    return at(0, 'GIF8') ? 'image/gif' : at(0, 'RIFF') && at(8, 'WEBP') ? 'image/webp' : b[0] === 0x89 && at(1, 'PNG') ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : at(4, 'ftyp') && (at(8, 'avis') || at(8, 'avif')) ? 'image/avif' : null;
+  }
+  // a moving picture's frames: the ones choose() picks, for the checker, and up to 1,000 small grey ones for flashing
   async function animFrames(bytes, type) {
     const ty = String(type || '').toLowerCase(); if (!/^image\/(gif|webp|png|apng|avif)/.test(ty)) return null;
-    if (typeof ImageDecoder === 'undefined') { if (/gif/.test(ty)) { try { const G = await gifFrames(bytes, spread); if (G) return G; } catch (e) {} } return /gif|webp|apng/.test(ty) ? {n: 0, firstOnly: true} : null; }
+    if (typeof ImageDecoder === 'undefined') { if (/gif/.test(ty)) { try { const G = await gifFrames(bytes, choose); if (G) return G; } catch (e) {} } return /gif|webp|apng/.test(ty) ? {n: 0, firstOnly: true} : null; }
     let dec; try { dec = new ImageDecoder({data: bytes, type: ty === 'image/apng' ? 'image/png' : ty}); await dec.tracks.ready; } catch (e) { return null; }
     try {
       const tr = dec.tracks.selectedTrack, n = tr ? tr.frameCount : 1; if (!(n > 1)) return {n: 1};
-      const N = Math.min(n, 1000), pick = spread(n);
+      const N = Math.min(n, 1000), D = [];
       const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d', {willReadFrequently: true});
       const small = [], times = [], big = []; let t = 0, still = null;
-      for (let i = 0; i < N; i++) { if (i && !(i % 40)) await new Promise(r => setTimeout(r)); const {image} = await dec.decode({frameIndex: i}); small.push(grey32(x, image)); if (!i) try { const w = image.displayWidth, h = image.displayHeight, k = Math.min(1, 2048 / Math.max(w, h)), c0 = document.createElement('canvas'); c0.width = Math.max(1, Math.round(w * k)); c0.height = Math.max(1, Math.round(h * k)); const x0 = c0.getContext('2d', WIDE); x0.imageSmoothingEnabled = k < 1; x0.drawImage(image, 0, 0, c0.width, c0.height); still = c0.toDataURL('image/png'); } catch (e) {} /* (its first frame, kept to show it still) */ times.push(t); const ms = (image.duration || 0) / 1000; t += ms <= 10 ? 100 : ms; if (pick.includes(i)) big.push(sample(image)); image.close(); }
-      for (const i of pick) if (i >= N) { const {image} = await dec.decode({frameIndex: i}); big.push(sample(image)); image.close(); }
+      for (let i = 0; i < N; i++) { if (i && !(i % 40)) await new Promise(r => setTimeout(r)); const {image} = await dec.decode({frameIndex: i}); small.push(grey32(x, image)); if (!i) try { const w = image.displayWidth, h = image.displayHeight, k = Math.min(1, 2048 / Math.max(w, h)), c0 = document.createElement('canvas'); c0.width = Math.max(1, Math.round(w * k)); c0.height = Math.max(1, Math.round(h * k)); const x0 = c0.getContext('2d', WIDE); x0.imageSmoothingEnabled = k < 1; x0.drawImage(image, 0, 0, c0.width, c0.height); still = c0.toDataURL('image/png'); } catch (e) {} /* (its first frame, kept to show it still) */ times.push(t); const ms = (image.duration || 0) / 1000; t += ms <= 10 ? 100 : ms; D.push(ms <= 10 ? 100 : ms); image.close(); }
+      const C = choose(D);
+      for (const i of C.picks) { const {image} = await dec.decode({frameIndex: i}); big.push(sample(image)); image.close(); }
       for (let i = 0, L = small.length, T = t; i < L && times[times.length - 1] - T < 1000; i++) { small.push(small[i]); times.push(T + times[i]); }   // (it loops: the join counts too)
-      return {n, big: big.filter(Boolean), flash: flashes(small, times, 32, 32), still};
+      return {n, big: big.filter(Boolean), flash: flashes(small, times, 32, 32), still, partial: C.partial || n > N};
     } finally { try { dec.close(); } catch (e) {} }
   }
 
@@ -189,7 +213,7 @@
     try {
       await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('the film could not be read')); setTimeout(() => no(new Error('the film took too long')), 15000); });
       const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
-      for (const f of d ? [.06, .19, .31, .44, .56, .69, .81, .94] : [0]) {
+      for (const f of d ? Array.from({length: 8}, (_, k) => (k + crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296) / 8) : [0]) {   // (29 Nov 2026: a moment picked at random in each eighth of it, not the same eight places every time)
         if (d) await new Promise(ok => { v.onseeked = ok; v.currentTime = d * f; setTimeout(ok, 4000); });
         const s = sample(v); if (s) out.push(s);
       }
@@ -213,22 +237,29 @@
     if (key != null) { if (fuller) { if (typeof key === 'object') partialObj.delete(key); else partial.delete(String(key)); } else if (src) { if (typeof key === 'object') partialObj.add(key); else partial.add(String(key)); } }
     const p = (async () => {
       if (had) { const v0 = await had; if (v0 === 'adult') return v0; }   // (checked before from one frame: still adult if it was; else checked again, fully)
-      let samples = [], meta = null;
+      let samples = [], meta = null, partial = false;
       try {
         if (typeof src === 'string') { const r = await fetch(src); if (!r.ok) throw Error('not answered'); const ty = (r.headers.get('content-type') || '').split(';')[0]; src = {bytes: new Uint8Array(await r.arrayBuffer()), type: ty}; }
         if (src && src.bytes) {
           if (/^video\//.test(src.type || '')) { samples = src.bytes.length <= 40e6 ? await filmSamples(src.bytes, src.type) : []; meta = {anim: true, frames: 'film', flash: samples.flash || 0}; }
           else {
-            if (/svg/.test(src.type || '')) { const tx = new TextDecoder().decode(src.bytes.subarray(0, 400000)); if (/<(animate|animateTransform|animateMotion|set)\b|@keyframes|animation(-name)?\s*:|<script/i.test(tx)) meta = {anim: true, frames: 'svg', flash: 0, why: 'svg'}; }
-            const A = await animFrames(src.bytes, src.type);
+            const svg = /svg/.test(src.type || ''), ty = svg ? src.type : sniff(src.bytes) || src.type, inside = [];   // (29 Nov 2026: what it really is, from its bytes)
+            if (svg) { const tx = new TextDecoder().decode(src.bytes.subarray(0, 4e6)); if (/<(animate|animateTransform|animateMotion|set)\b|@keyframes|animation(-name)?\s*:|<script/i.test(tx)) { meta = {anim: true, frames: 'svg', flash: 0, why: 'svg'};
+              // (29 Nov 2026) a moving SVG can show a picture it holds later on (after a second, say): every picture it holds is checked too
+              const P = [...tx.matchAll(/data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+\/=]+)/gi)]; if (P.length > 12) partial = true;
+              for (const m of P.slice(0, 12)) { try { const bin = atob(m[2]); if (bin.length > 8e6) { partial = true; continue; } const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const im = await decode(u, sniff(u) || m[1]); inside.push(sample(im)); if (im && im.close) im.close(); } catch (e) { partial = true; } } } }
+            const A = svg ? null : await animFrames(src.bytes, ty);
+            if (A && A.partial) partial = true;
             if (A && A.n > 1) meta = {anim: true, frames: A.big && A.big.length ? 'all' : 'first', flash: A.flash || 0, still: A.still || null};
             if (A && A.n > 1 && A.big && A.big.length) samples = A.big;
-            else { const im = await decode(src.bytes, src.type); samples = [sample(im)]; if (im && im.close) im.close(); if (A && A.firstOnly) meta = {anim: null, frames: 'first', flash: null}; }
+            else { const im = await decode(src.bytes, ty); samples = [sample(im)]; if (im && im.close) im.close(); if (A && A.firstOnly) meta = {anim: null, frames: 'first', flash: null}; }
+            samples = samples.concat(inside);
           }
         } else samples = [sample(src)];
         samples = samples.filter(Boolean); if (!samples.length) throw Error('nothing to look at');
         let worst = {v: 'ok', score: 0};
         for (const s of samples) { const r = verdictOf(await classify(s, o.soon, key == null ? null : typeof key === 'object' ? key : String(key))); if (r.score > worst.score) worst = r; if (r.v === 'adult') { worst = r; break; } }
+        if (partial && worst.v !== 'adult') worst = {v: 'unchecked', score: worst.score};   // (29 Nov 2026: not all of it could be checked: it waits for a person)
         if (meta) metaSet(key, meta);
         stats.checked++; if (worst.v === 'adult') stats.adult++; note(key, worst.v, o.label, worst.score); tell();
         return worst.v;
@@ -292,6 +323,7 @@
       if (isShown()) return clear();
       if (v === 'adult') { el.classList.remove('fg-wait'); el.classList.add('fg-hold'); return say('<b class="fg-18">18+</b><b>Hidden: this may be adult content</b>Anyone can inscribe anything, and our checker thinks this ' + kind + ' may not be family friendly. Only show it if you are 18 or over.', 'Show it (I am 18 or over)'); }
       if (v === 'unchecked') { el.classList.remove('fg-wait'); el.classList.add('fg-hold'); return say('<b>Not checked</b>This ' + kind + ' could not be checked just now, so it is hidden.', 'Show it'); }
+      if (v === 'page') { el.classList.remove('fg-wait'); el.classList.add('fg-hold'); return say('<b>A web page</b>Pages can show anything and can\u2019t be checked, so this one waits for you.', 'Open it'); }   // (29 Nov 2026)
       if (strict) { el.classList.remove('fg-wait'); el.classList.add('fg-hold'); return say('<b>Family mode</b>' + (kind === 'text' ? 'Words' : kind === 'film' ? 'Films' : kind === '3D model' ? '3D models' : 'Pictures') + ' from inscriptions stay hidden until you choose.', 'Show it'); }   // (21 Nov 2026: the note names what it hides; 28 Nov 2026: a 3D model too)
       clear(); still(el, key, kind, o);
     });
@@ -341,5 +373,5 @@
     return {familyMode: strict, reduceMotion: reduceMotion(), framesChecked: typeof ImageDecoder !== 'undefined' ? 'several frames of a moving picture' : 'the first frame of a moving picture (this browser cannot split it into frames)', checker: dead ? 'not working here: ' + dead : W ? 'ready' : 'starts with the first picture', checksOn: engine || (W && !dead ? 'starting' : 'not started yet'), checked: stats.checked, hiddenAsMaybeAdult: stats.adult, couldNotCheck: stats.unchecked, shownByAPerson: stats.shownByPerson,
       recent: recent.slice(-15), rule: 'A picture is hidden behind an 18+ warning when the checker (NSFWJS, in this browser) scores it 0.5 or more for adult content. Only a person can choose to show it. A moving picture is checked on four of its frames where the browser can split it (Chrome, Edge). A moving picture or film that flashes more than 3 times a second (the WCAG rule) shows still with a warning until a person plays it; with reduce motion on, every moving picture shows still. Words in inscriptions and chat are checked for rude words (AllProfanity). Neither checker is perfect.'};
   }
-  window.FamilyGuard = {check, hurry, checkWords, known: knownOf, motion: metaOf, flashes, guard, placard, coarse, sample, loadWords, rude, tidy, strict: () => strict, setStrict, state, onChange: f => { subs.add(f); return () => subs.delete(f); }, base: BASE, version: '1.3.5'};
+  window.FamilyGuard = {check, hurry, checkWords, known: knownOf, motion: metaOf, flashes, guard, placard, coarse, sample, loadWords, rude, tidy, strict: () => strict, setStrict, state, onChange: f => { subs.add(f); return () => subs.delete(f); }, base: BASE, version: '1.3.6'};
 })();
