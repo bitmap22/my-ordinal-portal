@@ -2170,7 +2170,7 @@ function rmBmPaint(R, quiet) {
   const sub = pr ? 'reading ' + pr.what + ' · ' + fmt(pr.at) + ' of ' + fmt(pr.of) : !W || W.state === 'unknown' ? 'the land of this block' : W.state === 'unclaimed' ? 'not claimed yet'
     : n ? fmt(n) + (W.more ? '+' : '') + (n === 1 && !W.more ? ' thing' : ' things') + ' built on it' : 'claimed · inscription #' + fmt(W.num);
   const txt = sub + '|' + n + '|' + (W && W.models ? 'g' : 'r'); if (s.txt === txt) return; s.txt = txt;
-  dsPaint(s.x, s.y, R.h + '.BITMAP', '#ff3b5c', sub);
+  dsPaint(s.x, s.y, R.h + '.BITMAP', '#ff3b5c', sub, null, 'bm');
   if (!quiet) dsUp(s.x, s.y, 1024, 256);
 }
 function bwShow(h) {
@@ -6256,17 +6256,18 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texPara
 gl.activeTexture(gl.TEXTURE0); gl.useProgram(parP.p); gl.uniform1i(parP.u.uArt3, 8);
 // where a hall's four signs sit on it (k: 0 the back door's, 1 the front door's, 2 its bitmap's, 3 its name)
 const dsSpot = (R, k) => ({x: (k & 1) * 1024, y: R.slot * DSS + (k >> 1) * 256, ds: true});
-const DS_MAIN = ['◀ BLOCK 8,888,888', 'BLOCK 8,888,888 ▶', '8888888.BITMAP'], DS_SUB = 'claimed · inscription #188,888,888';
+// (each kind of sign has its longest seven-digit words, so its letters are the same size in every hall; the second lines share one size)
+const DS_MAIN = {door: '◀ BLOCK 8,888,888', title: 'BLOCK 8,888,888', bm: '8888888.BITMAP'}, DS_SUB = 'previous block · tap to change';
 const dsF = (wt, z) => wt + ' ' + z + 'px ui-monospace,Menlo,Consolas,monospace';
-let dsSz = null;
-function dsSizes() {
-  if (dsSz) return dsSz; const c = dsCx; let m = 80, t = 38;
-  c.font = dsF(800, m); while (m > 20 && Math.max(...DS_MAIN.map(x => c.measureText(x).width)) > 1024 * .72) c.font = dsF(800, --m);
-  c.font = dsF(700, t); while (t > 12 && c.measureText(DS_SUB).width > 1024 * .76) c.font = dsF(700, --t);
-  return dsSz = {m, t};
+const dsSz = {};
+function dsSizes(kind) {
+  if (dsSz[kind]) return dsSz[kind]; const c = dsCx; let m = Math.round(256 * .38), t = Math.round(256 * .185);
+  c.font = dsF(800, m); while (m > 20 && c.measureText(DS_MAIN[kind] || DS_MAIN.door).width > 1024 * .78) c.font = dsF(800, --m);
+  c.font = dsF(700, t); while (t > 12 && c.measureText(DS_SUB).width > 1024 * .84) c.font = dsF(700, --t);
+  return dsSz[kind] = {m, t};
 }
-function dsPaint(x, y, main, col, sub, edge) {
-  const c = dsCx, w = 1024, h = 256, S = dsSizes();
+function dsPaint(x, y, main, col, sub, edge, kind) {
+  const c = dsCx, w = 1024, h = 256, S = dsSizes(kind);
   const rr = (a, b, ww, hh, r) => { c.beginPath(); c.moveTo(a + r, b); c.arcTo(a + ww, b, a + ww, b + hh, r); c.arcTo(a + ww, b + hh, a, b + hh, r); c.arcTo(a, b + hh, a, b, r); c.arcTo(a, b, a + ww, b, r); c.closePath(); };
   c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.clearRect(x, y, w, h); c.fillStyle = '#000'; c.fillRect(x, y, w, h);
   // the plate: deep black glass, lifted only along its very top
@@ -6277,10 +6278,10 @@ function dsPaint(x, y, main, col, sub, edge) {
   c.lineWidth = 2.5; c.globalAlpha = .38; rr(x + 30, y + 30, w - 60, h - 60, 10); c.stroke(); c.globalAlpha = 1;
   // the words: the size every hall shares (smaller only for something longer than a seven-digit block), a faint glow under crisp letters
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  let m = S.m; c.font = dsF(800, m); while (m > 16 && c.measureText(main).width > w * .76) c.font = dsF(800, --m);
-  const my = y + h * (sub ? .41 : .5);
+  let m = S.m; c.font = dsF(800, m); while (m > 16 && c.measureText(main).width > w * .8) c.font = dsF(800, --m);
+  const my = y + h * (sub ? .4 : .5);
   c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 8; c.globalAlpha = .45; c.fillText(main, x + w / 2, my); c.shadowBlur = 0; c.globalAlpha = 1; c.fillText(main, x + w / 2, my);
-  if (sub) { let t = S.t; c.font = dsF(700, t); while (t > 10 && c.measureText(sub).width > w * .8) c.font = dsF(700, --t); c.fillStyle = '#efe6d4'; c.fillText(sub, x + w / 2, y + h * .72); }
+  if (sub) { let t = S.t; c.font = dsF(700, t); while (t > 10 && c.measureText(sub).width > w * .84) c.font = dsF(700, --t); c.fillStyle = '#efe6d4'; c.fillText(sub, x + w / 2, y + h * .735); }
   c.restore();
 }
 // a part of the sheet to the graphics card, with its smaller copies made from it
@@ -6720,7 +6721,7 @@ function* rmLabelsG(R) {
   // (29 Nov 2026) the signs over its doors: on their own sheet (dsPaint)
   R.signs = {back: dsSpot(R, 0), front: dsSpot(R, 1)};
   R.bmS = Object.assign(dsSpot(R, 2), {txt: ''}); rmBmPaint(R, true);
-  R.title = dsSpot(R, 3); { const n = R.B.count || R.B.txs.length; dsPaint(R.title.x, R.title.y, 'BLOCK ' + fmt(R.h), '#ffb04a', fmt(n) + (n === 1 ? ' transaction' : ' transactions'), heatCol(R.B.fees ? heatOf(medianRate(R.B.txs)) : null)); }
+  R.title = dsSpot(R, 3); { const n = R.B.count || R.B.txs.length; dsPaint(R.title.x, R.title.y, 'BLOCK ' + fmt(R.h), '#ffb04a', fmt(n) + (n === 1 ? ' transaction' : ' transactions'), heatCol(R.B.fees ? heatOf(medianRate(R.B.txs)) : null), 'title'); }
   for (const c of P.cats) { const [x, y] = place(512, 128); c.lx = x; c.ly = y; labPaintH(x, y, 512, 128, CATS[c.g][0], CATS[c.g][1]); }
   yield;
   px = LT;
@@ -6780,7 +6781,7 @@ function rmSignPaint(R, quiet) {
     const edge = rmOk(D.to) ? heatCol(blockHeat.get(D.to)) : null;
     if (s.txt === txt + sub + edge) continue;
     s.txt = txt + sub + edge; const col = rmOk(D.to) ? '#ffb04a' : '#7a6853';
-    if (s.ds) { dsPaint(s.x, s.y, txt, col, sub, edge); if (!quiet) dsUp(s.x, s.y, 1024, 256); }
+    if (s.ds) { dsPaint(s.x, s.y, txt, col, sub, edge, 'door'); if (!quiet) dsUp(s.x, s.y, 1024, 256); }
     else { labPaintH(s.x, s.y, 512, 128, txt, col, null, sub, edge); if (!quiet) labUp(s.x, s.y, 512, 128); }
   }
 }
