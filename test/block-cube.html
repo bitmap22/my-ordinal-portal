@@ -6495,6 +6495,21 @@ function rmLoad(h) {   // a block, with its ordinal tags and its raw read (kept 
   return p;
 }
 const rmOk = h => h === COMMON || (h >= 0 && h <= tipH);
+// (29 Nov 2026) GitHub's saved copy of a block from a day Daily Data has saved: {day, made, block} or null. Shown only when the live
+// block can't be read (its parcels need the live block), and always as a saved copy with its time, never as a live reading
+const SAVED_SRC = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@daily-data/'];
+let savedIx = null; const savedDays = new Map();
+async function savedGet(f) { for (const b of SAVED_SRC) { try { const r = await fetch(b + f, {cache: f === 'index.json' ? 'no-store' : 'default'}); if (r.ok) return await r.json(); } catch (e) {} } return null; }
+async function bhSaved(h) {
+  if (!savedIx) savedIx = savedGet('index.json').then(j => { if (!j) savedIx = null; return (j && j.days) || []; });
+  const d = (await savedIx).find(x => x.firstBlock <= h && h <= x.lastBlock); if (!d) return null;
+  if (!savedDays.has(d.day)) { savedDays.set(d.day, savedGet('days/' + d.day + '.json')); while (savedDays.size > 2) savedDays.delete(savedDays.keys().next().value); }
+  const x = await savedDays.get(d.day); if (!x) { savedDays.delete(d.day); return null; }
+  const b = (x.blocks || []).find(y => y.height === h); return b ? {day: d.day, made: x.made || null, block: b} : null;
+}
+const bhSavedWhen = s => s.made ? new Date(s.made).toLocaleString('en-GB', {timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) + ' UTC' : s.day;
+// (for agents) the saved copy, plainly: what it says and where it is from
+const bhSavedInfo = s => s && {from: 'GitHub\u2019s Daily Data, saved ' + bhSavedWhen(s) + ' (not live: what GitHub read from the block\u2019s own bytes then, checked against a second site)', height: s.block.height, minedBy: s.block.minedBy || null, transactions: s.block.transactions, feesSats: s.block.totalFees, inscriptions: (s.block.counts || {}).inscriptions || 0, hash: s.block.hash, counts: s.block.counts, day: s.day, report: 'https://ordportal.com/reports/daily-data/' + s.day + '.html'};
 // a room for block h, joined to room `of` on its `side` ('back' or 'front'), or standing at z = 0 if it is the first
 function rmMake(h, of, side) {
   if (h === COMMON) return cmMake(of, side);
@@ -13035,7 +13050,11 @@ const FEED = (() => {
     status('READING BLOCK ' + fmt(h), '', true);
     let B = null; try { B = await rmLoad(h); } catch (e) {}
     if (my !== F.ask || !F.on) return;
-    if (!B) return status('BLOCK ' + fmt(h) + ' COULD NOT BE READ', 'try again in a moment');
+    if (!B) {   // (29 Nov 2026) GitHub's saved copy, when there is one: what the block was, with its time, while its parcels can't be had
+      status('BLOCK ' + fmt(h) + ' COULD NOT BE READ', 'try again in a moment');
+      bhSaved(h).then(sv => { if (!sv || my !== F.ask || !F.on) return; const b = sv.block; status('BLOCK ' + fmt(h) + ' COULD NOT BE READ', 'saved copy, ' + bhSavedWhen(sv) + ': mined by ' + (b.minedBy || 'unknown') + ' \u00b7 ' + fmt(b.transactions) + ' transactions \u00b7 ' + fmt((b.counts || {}).inscriptions || 0) + ' inscriptions \u00b7 try again in a moment for its parcels'); }, () => {});
+      return;
+    }
     status(''); F.B = B; F.cats = shelves(B); chips();
     // (28 Nov 2026, bitmap22: "incase people are in swipe mode instead of block hall mode") the block's own bitmap, checked as its hall's sign is; a chip comes when anything is on it
     bwCheck(h, () => B.count).then(() => { if (F.on && F.h === h && !F.gal) chips(); }, () => {});
@@ -19732,6 +19751,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (room.at && !cmOn(room.at) && !room.at.gal && room.at.h === h && roomReady()) return {ok: true, block: roomInfo(), note: 'you are already in block ' + fmtN(h)};
     go(h);
     const ok = await until(() => roomReady() && !cmOn(room.at) && !room.at.gal && room.at.h === h, 60000);
+    if (!ok) { const sv = await savedIfFailed(h); if (sv) return {ok: false, error: 'block ' + fmtN(h) + '\u2019s hall could not be built: the live block could not be read just now. GitHub\u2019s saved copy is in saved (not live). Try again in a moment.', saved: sv, block: roomInfo()}; }
     return ok ? {ok: true, block: roomInfo()} : {ok: false, error: 'still walking into block ' + fmtN(h) + ': state() shows when you are there', block: roomInfo()};
   }
   // one block older or newer: outside, the arrows under the cube; inside (where those arrows are hidden), the block's number typed in
@@ -19744,6 +19764,8 @@ window.AgentKit = window.AgentKit || (() => {
     if (h > tipH) return {ok: false, error: 'block ' + fmtN(h) + ' has not been mined yet: the newest is ' + fmtN(tipH) + ' (its front door leads to the common room)'};
     return enterBlock(h);
   }
+  // (29 Nov 2026) a hall that could not be built because its block could not be read: GitHub's saved copy of that block, if any
+  async function savedIfFailed(h) { const R = room && room.rooms && room.rooms.find(q => q && q.h === h); if (!R || !R.failed) return null; try { return bhSavedInfo(await bhSaved(h)); } catch (e) { return null; } }
   async function walkIn(h) {
     if (h != null && h !== 'common' && !(h >= 0 && Number.isInteger(+h))) return {ok: false, error: 'height must be a block number (a whole number from 0)'};
     if (h != null && h !== 'common' && tipH >= 0 && +h > tipH) return {ok: false, error: 'block ' + fmtN(+h) + ' has not been mined yet: the newest is ' + fmtN(tipH)};
@@ -19752,6 +19774,7 @@ window.AgentKit = window.AgentKit || (() => {
     await roomEnter(want0 != null ? want0 : undefined);
     await until(() => roomReady() && !cmOn(room.at) && (want0 == null || room.at.h === want0), 60000);
     const o = {ok: roomReady() && (want0 == null || (inRoom() && room.at.h === want0)), where: roomInfo() && roomInfo().in, ready: roomReady()};
+    if (!o.ok && want0 != null) { const sv = await savedIfFailed(want0); if (sv) { o.saved = sv; o.error = 'block ' + fmtN(want0) + '\u2019s hall could not be built: the live block could not be read just now. GitHub\u2019s saved copy is in saved (not live). Try again in a moment.'; } }
     if (wasLive) o.note = 'the block on show was the next one, not mined yet: only mined blocks have halls, so you walked into the newest one; its front door leads to the common room';
     return o;
   }

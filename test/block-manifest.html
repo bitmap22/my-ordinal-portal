@@ -136,6 +136,7 @@
     <ul id="steps" class="hidden"></ul>
   </div>
 
+  <div class="panel hidden" id="saved" aria-live="polite"></div>
   <div id="out" class="hidden">
     <div class="panel">
       <h2 id="title">Block</h2>
@@ -284,7 +285,7 @@
     return [...ids];
   }
 
-  let M = null, kind = '', from = 0, busy = false, byAgent = false;
+  let M = null, kind = '', from = 0, busy = false, byAgent = false, READS = 0;
   const cache = new Map();
   async function read(h, agent) {
     if (busy) throw new Error('already reading a block: wait for it to finish');
@@ -300,6 +301,11 @@
       $('h').value = h;
       if (cache.has(h)) { show(cache.get(h)); return M; }
       say((agent ? 'An AI agent asked for block ' : 'Reading block ') + fmt(h) + '…'); steps(true);
+      // (29 Nov 2026) a block from a day Daily Data has saved: GitHub's saved copy shows at once while the live block loads, and
+      // stays if the live sites can't give it (a mined block doesn't change, but the copy is never shown as a live reading)
+      const ask = ++READS;
+      const savedP = savedBlock(h).catch(() => null);
+      savedP.then(s => { if (s && READS === ask && busy) showSaved(s, 'Reading the live block now: it takes the place of this copy when it comes.'); });
       let H; try { H = await track('hash', mpFetch('/api/block-height/' + h, 15000)); } catch (e) { throw /http 40[04]/.test(String(e)) ? new Error('there is no block ' + fmt(h) + ' yet') : e; }
       const hash = (await H.r.text()).trim();
       if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('there is no block ' + fmt(h) + ' yet');
@@ -326,7 +332,14 @@
       show(m);
       return M;
     } catch (e) {
-      say('Could not read it: ' + (e && e.message || e)); throw e;
+      const why = String(e && e.message || e), s = h >= 0 ? await savedBlock(+h).catch(() => null) : null;
+      if (s && !/there is no block|give a block number|already reading/.test(why)) {
+        showSaved(s, 'The live block could not be read just now (' + why + '): this is GitHub\u2019s saved copy. Try again in a moment for every transaction.');
+        say('Could not read the live block (' + why + '). GitHub\u2019s saved copy of block ' + fmt(s.block.height) + ' is shown below, from ' + whenSaved(s) + '.');
+        const b = s.block, c = b.counts || {};
+        throw new Error('the live block could not be read (' + why + '). GitHub\u2019s saved copy (Daily Data, ' + whenSaved(s) + '; not live) is shown on the page: block ' + b.height + ', mined by ' + (b.minedBy || 'unknown') + ', ' + b.transactions + ' transactions, ' + b.totalFees + ' sats in fees, ' + (c.inscriptions || 0) + ' inscriptions, hash ' + b.hash + '. Its day: ' + 'https://ordportal.com/reports/daily-data/' + s.day + '.html');
+      }
+      say('Could not read it: ' + why); throw e;
     } finally {
       busy = false; $('go').disabled = $('newest').disabled = false;
     }
@@ -337,13 +350,41 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const host = u => u ? u.replace(/^https:\/\//, '') : 'no site';
   // the days Daily Data has saved (its index.json, asked once): it keeps each day from 11 Nov 2026
-  let DAYS = null;
-  function savedDays() {
-    if (DAYS) return DAYS;
-    const bases = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@daily-data/'];
-    return DAYS = (async () => { for (const b of bases) { try { const r = await fetch(b + 'index.json', {cache: 'no-store'}); if (r.ok) return new Set(((await r.json()).days || []).map(d => d.day)); } catch (e) {} } DAYS = null; return new Set(); })();
+  let DAYS = null, INDEX = null;
+  const SAVED = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@daily-data/'];
+  async function savedGet(f) { for (const b of SAVED) { try { const r = await fetch(b + f, {cache: f === 'index.json' ? 'no-store' : 'default'}); if (r.ok) return await r.json(); } catch (e) {} } return null; }
+  function savedIndex() { return INDEX || (INDEX = savedGet('index.json').then(j => { if (!j) INDEX = null; return (j && j.days) || []; })); }
+  function savedDays() { return DAYS || (DAYS = savedIndex().then(L => { if (!L.length) DAYS = null; return new Set(L.map(d => d.day)); })); }
+  // (29 Nov 2026) a block from a saved day: its row in that day's file (the last two days read are kept)
+  const DAYFILES = new Map();
+  async function savedBlock(h) {
+    const L = await savedIndex(), d = L.find(x => x.firstBlock <= h && h <= x.lastBlock); if (!d) return null;
+    if (!DAYFILES.has(d.day)) { DAYFILES.set(d.day, savedGet('days/' + d.day + '.json')); while (DAYFILES.size > 2) DAYFILES.delete(DAYFILES.keys().next().value); }
+    const x = await DAYFILES.get(d.day); if (!x) { DAYFILES.delete(d.day); return null; }
+    const block = (x.blocks || []).find(b => b.height === h); return block ? {day: d.day, made: x.made || null, block} : null;
+  }
+  const whenSaved = s => s.made ? 'saved ' + new Date(s.made).toLocaleString('en-GB', {timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'}) + ' UTC' : 'saved with ' + s.day;
+  function showSaved(s, why) {
+    const b = s.block, c = b.checked || {}, P = $('saved'); P.textContent = ''; P.classList.remove('hidden');
+    $('out').classList.add('hidden'); M = null;   // (the page shows this block now, not the one read before)
+    P.appendChild(el('h2', null, 'Block ' + fmt(b.height) + ': GitHub\u2019s saved copy'));
+    P.appendChild(el('p', 'small', 'From Daily Data, ' + whenSaved(s) + '. Delayed, not a live reading: a mined block doesn\u2019t change, but this is what GitHub read then. ' + why));
+    const facts = el('div', 'facts');
+    const when = b.time ? new Date(b.time).toLocaleString('en-GB', {timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'}) + ' UTC' : '\u2013';
+    for (const [k, v] of [['Bitmap', b.bitmap || b.height + '.bitmap'], ['Mined', when], ['Mined by', b.minedBy || 'unknown'], ['Transactions', fmt(b.transactions)], ['Fees', b.totalFees == null ? '\u2013' : fmt(b.totalFees) + ' sats' + (c.feesAgainstCoinbase ? ' (checked against the coinbase)' : '')], ['Hash', b.hash]]) {
+      const f = el('div', 'fact'); f.appendChild(el('b', null, k)); f.appendChild(el('span', k === 'Hash' ? 'hash' : null, v)); facts.appendChild(f);
+    }
+    P.appendChild(facts);
+    const pair = (p, what) => Array.isArray(p) ? (p[0] === p[1] ? '\u2713 ' : '\u2717 ') + what + ' ' + fmt(p[0]) + ' of ' + fmt(p[1]) : '\u00b7 ' + what + ' not checked';
+    const checks = [(c.hashFromItsBytes ? '\u2713 ' : '\u2717 ') + 'hash worked out from its own bytes', c.secondSite ? (c.secondSite.agrees ? '\u2713 ' : '\u2717 ') + host(c.secondSite.against) + (c.secondSite.agrees ? ' agreed' : ' differed') : '\u00b7 no second site was asked', pair(c.ids, 'transaction ids'), pair(c.sizes, 'sizes'), pair(c.kinds, 'kinds'), pair(c.inscriptions, 'inscriptions')];
+    P.appendChild(el('p', 'small', 'Checked when saved: ' + checks.join(' \u00b7 ') + (c.differences ? ' \u00b7 ' + fmt(c.differences) + ' difference' + (c.differences === 1 ? '' : 's') + ' between the sites' : '') + '.'));
+    const chips = el('div', 'chips'); for (const [k, v] of Object.entries(b.counts || {}).filter(x => x[1] > 0).sort((a, b2) => b2[1] - a[1])) { const ch = el('span', 'chip', k); ch.appendChild(el('i', null, fmt(v))); chips.appendChild(ch); }
+    P.appendChild(chips);
+    const links = el('p', 'small'); const a1 = el('a', null, 'Every block of ' + s.day + ' in Daily Data'); a1.href = 'daily.html?day=' + s.day; const a2 = el('a', null, 'that day\u2019s report'); a2.href = '../reports/daily-data/' + s.day + '.html';
+    links.appendChild(a1); links.appendChild(document.createTextNode(' \u00b7 ')); links.appendChild(a2); links.appendChild(document.createTextNode(' \u00b7 the transactions themselves need the live block.')); P.appendChild(links);
   }
   function show(m) {
+    $('saved').classList.add('hidden');
     M = m; kind = ''; from = 0; MORE = null; if ($('moreOut')) { $('moreOut').textContent = ''; $('moreSay').textContent = 'Asks 3 more sites for this block\'s hash (ordinals.com, blockstream.info and ordpool.space: the ones whose terms allow it). Takes up to about 20 seconds.'; }
     const b = m.block;
     $('out').classList.remove('hidden');

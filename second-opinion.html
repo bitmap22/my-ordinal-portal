@@ -194,7 +194,7 @@
     <h2>For AI agents</h2>
     <p>In this page: <code>await window.agent.help()</code>, then <code>agent.check({claim})</code> (the claim in plain words, or <code>{kind, subject, value}</code>), <code>agent.kinds()</code> and <code>agent.see()</code>. Where the browser has WebMCP, the same commands are tools named <code>opinion_*</code>. They use the same button a person does, and the page says when an agent asked. Each answer carries <code>cite</code>: a link to cite the check, holding when it was made, which sites it asked, its main facts and a fingerprint; opening the link makes the check again and says whether it is the same, or what changed.</p>
     <p>The bigger app is <a href="block-cube.html">Agent Blockhall</a>. To prove more: the <a href="block-manifest.html">Block Manifest</a> (a whole block), the <a href="provenance-check.html">Provenance Check</a> (where an inscription came from), the <a href="collection-check.html">Collection Check</a> (a whole collection) and the <a href="recursion-map.html">Recursion Map</a> (what an inscription loads).</p>
-    <p>Without a browser: the free <a href="agent-blockhall-mcp/README.md">Agent Blockhall MCP tool</a> has the same check as its <code>secondOpinion</code> tool. The reader is one file, <a href="agent-blockhall-mcp/server/opinion.js?v=20261124d">opinion.js</a>, shared by this page and the tool. More in <a href="llms.txt">llms.txt</a>.</p>
+    <p>Without a browser: the free <a href="agent-blockhall-mcp/README.md">Agent Blockhall MCP tool</a> has the same check as its <code>secondOpinion</code> tool. The reader is one file, <a href="agent-blockhall-mcp/server/opinion.js?v=20261129">opinion.js</a>, shared by this page and the tool. More in <a href="llms.txt">llms.txt</a>.</p>
   </div>
 
   <footer>
@@ -210,7 +210,7 @@
 <script src="agent-blockhall-mcp/server/manifest.js?v=20261128"></script>
 <script src="agent-blockhall-mcp/server/collection.js?v=20261123"></script>
 <script src="agent-blockhall-mcp/server/runeproof.js"></script>   <!-- (Rune Proof's reader: claims about runes) -->
-<script src="agent-blockhall-mcp/server/opinion.js?v=20261124d"></script>
+<script src="agent-blockhall-mcp/server/opinion.js?v=20261129"></script>
 <script src="agent-blockhall-mcp/server/cite.js?v=20261124"></script>
 <script>
 'use strict';
@@ -257,6 +257,16 @@
     for (const b of (self.SiteOrder ? SiteOrder.list(list || ORD_R, true) : list || ORD_R)) { try { return {r: await fetchT(b + path, ms), site: b}; } catch (e) { err = e; if (b === (list || ORD_R)[0] && /http 404/.test(String(e))) break; } }
     throw err || new Error('no site answered');
   }
+  // (29 Nov 2026) GitHub's Daily Data: one block's saved row ({day, made, block}), or null for a block from a day not saved
+  const SAVED = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@daily-data/'];
+  async function savedGet(f) { for (const b of SAVED) { try { const r = await fetch(b + f, {cache: f === 'index.json' ? 'no-store' : 'default'}); if (r.ok) return await r.json(); } catch (e) {} } throw new Error('Daily Data could not be read just now'); }
+  let INDEX = null;
+  async function savedBlock(h) {
+    if (!INDEX) INDEX = savedGet('index.json').catch(e => { INDEX = null; throw e; });
+    const L = (await INDEX).days || [], d = L.find(x => x.firstBlock <= h && h <= x.lastBlock); if (!d) return null;
+    const x = await savedGet('days/' + d.day + '.json'), b = (x.blocks || []).find(y => y.height === +h);
+    return b ? {day: d.day, made: x.made || null, block: b} : null;
+  }
   function makeIo() {
     let ordAt = null;
     return {
@@ -268,6 +278,7 @@
       mp2Json: async (p, not) => { const x = await mpFetch(p, 20000, not); return {j: await x.r.json(), site: x.site}; },
       mpText: async p => { const x = await mpFetch(p, 20000); return {t: await x.r.text(), site: x.site}; },
       mpBytes: async p => { const x = await mpFetch(p, 90000); return {bytes: new Uint8Array(await x.r.arrayBuffer()), site: x.site}; },
+      daily: savedBlock,   // (29 Nov 2026: GitHub's saved copy of a block from a saved day, one more source)
       ordPage: async p => {   // (ordinals.com's rune pages: the only free rune site a page can read)
         const b = site('ordinals.com'); if (b.restUntil > Date.now()) throw new Error('resting ordinals.com');
         await paceWait('ordinals.com'); const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000); let r;
