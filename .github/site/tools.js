@@ -72,7 +72,9 @@ function dailyData(src) {
     const t = x.totals, i = days.indexOf(d), prev = i > 0 ? get(days[i - 1]) : null, pt = prev && prev.totals;
     const ch = t.checked || {};
     const lead = `On <b>${dLong(d)}</b>, Bitcoin's <b>${n0(t.blocks)}</b> blocks (${n0(t.firstBlock)} to ${n0(t.lastBlock)}) carried <b>${n0(t.transactions)}</b> transactions and <b>${n0(t.counts.inscriptions || 0)}</b> inscriptions, and paid <b>${btc(t.totalFees)}</b> in fees. ` +
-      `Each block's hash was worked out from its own bytes (${n0(ch.hashFromItsBytes || 0)} of ${n0(t.blocks)}) and a second site agreed on ${n0(ch.secondSiteAgrees || 0)} of ${n0(ch.secondSiteAsked || 0)}.`;
+      `Each block's hash was worked out from its own bytes (${n0(ch.hashFromItsBytes || 0)} of ${n0(t.blocks)})` +
+      (ch.secondSiteAsked ? ` and a second site agreed on ${n0(ch.secondSiteAgrees || 0)} of ${n0(ch.secondSiteAsked)}` : '') +
+      (ch.secondSiteNotAsked ? `${ch.secondSiteAsked ? '; for' : '; for all'} ${n0(ch.secondSiteNotAsked)} block${ch.secondSiteNotAsked === 1 ? '' : 's'} no second site could be asked` : '') + '.';
     const tl = [
       ['Blocks', n0(t.blocks), change(t.blocks, pt && pt.blocks), 'orange'],
       ['Transactions', n0(t.transactions), change(t.transactions, pt && pt.transactions), 'cyan'],
@@ -92,13 +94,13 @@ function dailyData(src) {
         table: table(['Pool', 'Blocks', 'Share'], P.all.map(([p, v]) => [p, v, p1(pct(v, t.blocks))]))})
     ];
     const rows = x.blocks.map(b => {
-      const c = b.checked || {}, ok = c.hashFromItsBytes && c.secondSite && c.secondSite.agrees;
-      return [H(`<a href="../../block-manifest.html?block=${b.height}">${n0(b.height)}</a>`), b.time.slice(11, 16), b.minedBy || '?', n0(b.transactions), n0(b.totalFees), n0(ins(b)), n0((b.counts && b.counts.runes) || 0), H(ok ? '<span class="ok">✓ agree</span>' : '<span class="no">see block</span>')];
+      const c = b.checked || {}, ok = c.hashFromItsBytes && c.secondSite && c.secondSite.agrees, hashOnly = c.hashFromItsBytes && !c.secondSite;
+      return [H(`<a href="../../block-manifest.html?block=${b.height}">${n0(b.height)}</a>`), b.time.slice(11, 16), b.minedBy || '?', n0(b.transactions), n0(b.totalFees), n0(ins(b)), n0((b.counts && b.counts.runes) || 0), H(ok ? '<span class="ok">✓ agree</span>' : hashOnly ? '<span class="warn">✓ hash, no 2nd site</span>' : '<span class="no">see block</span>')];
     });
     return {d, x, lead, tiles: tl.join(''), figs, ih,
       extra: fig({title: 'Every block of the day', sub: 'Open a block to see each transaction in the Block Manifest.', wide: true, svg: '',
         table: table(['Block', 'Time (UTC)', 'Mined by', 'Transactions', 'Fees (sats)', 'Inscriptions', 'Runes', 'Checks'], rows, [0, 2])}),
-      head: {blocks: t.blocks, transactions: t.transactions, fees: t.totalFees, inscriptions: t.counts.inscriptions || 0, runes: t.counts.runes || 0, 'BRC-20': t.counts['BRC-20'] || 0},
+      head: {blocks: t.blocks, transactions: t.transactions, feesSats: t.totalFees, inscriptions: t.counts.inscriptions || 0, runes: t.counts.runes || 0, 'BRC-20': t.counts['BRC-20'] || 0},
       json: `https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/days/${d}.json`, csv: `https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/days/${d}.csv`};
   }
   function overview() {
@@ -161,7 +163,7 @@ function blockspace(src) {
       fig({title: 'Who paid the fees', sub: 'Each box\'s area is its share of the day\'s fees.',
         svg: K.boxes({items: F.it, label: `Fees paid by kind on ${dLong(d)}`, unit: ' BTC', fmt: v => (v / 1e8).toFixed(3)})})
     ];
-    return {d, x, lead, tiles: tl, figs, head: {space: size, fees, runesShare: +share('runes').toFixed(2), inscriptionsShare: +share('inscriptions').toFixed(2), biggest: topB[0]},
+    return {d, x, lead, tiles: tl, figs, head: {spaceBytes: size, feesSats: fees, runesSpacePct: +share('runes').toFixed(2), runesFeesPct: +feeShare('runes').toFixed(2), inscriptionsSpacePct: +share('inscriptions').toFixed(2), biggestUser: topB[0], biggestPayer: topF[0]},
       json: `https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/space/days/${d}.json`};
   }
   function overview() {
@@ -273,10 +275,10 @@ function sourceHealth(src) {
   function stats(x) {
     return x.sites.map((s, j) => {
       const r = x.checks.map(c => c.r[j]).filter(Boolean), ok = r.filter(v => v[0] === 'a' || v[0] === 's');
-      return {site: s, checks: r.length, answered: ok.length, slow: r.filter(v => v[0] === 's').length, missed: r.length - ok.length, ms: median(ok.map(v => v[1])), worst: ok.length ? Math.max(...ok.map(v => v[1])) : null, behind: r.filter(v => v[2] > 0).length};
+      return {site: s, checks: r.length, answered: ok.length, slow: r.filter(v => v[0] === 's').length, missed: r.length - ok.length, ms: median(ok.map(v => v[1])), worst: ok.length ? Math.max(...ok.map(v => v[1])) : null, behind: r.filter(v => v[2] >= 2).length};
     });
   }
-  function siteTable(S) { return table(['Site', 'Checks', 'Answered', 'Slow', 'Missed', 'Typical', 'Slowest', 'Behind'], S.map(s => [SHORT(s.site), s.checks, s.answered, s.slow, s.missed, s.ms === null ? '–' : n0(s.ms) + ' ms', s.worst === null ? '–' : n0(s.worst) + ' ms', s.behind])); }
+  function siteTable(S) { return table(['Site', 'Checks', 'Answered', 'Slow', 'Missed', 'Typical', 'Slowest', '2+ blocks behind'], S.map(s => [SHORT(s.site), s.checks, s.answered, s.slow, s.missed, s.ms === null ? '–' : n0(s.ms) + ' ms', s.worst === null ? '–' : n0(s.worst) + ' ms', s.behind])); }
   function day(d) {
     const x = get(d); if (!x || !x.checks.length) return null;
     const S = stats(x), all = S.reduce((s, v) => s + v.checks, 0), ans = S.reduce((s, v) => s + v.answered, 0);
@@ -294,22 +296,24 @@ function sourceHealth(src) {
     if (!latest || !days.length) return null;
     const res = latest.results || [], up = res.filter(r => r.state === 'answers' || r.state === 'slow');
     const f = up.slice().sort((a, b) => a.ms - b.ms)[0];
-    const last7 = days.slice(-7).map(get).filter(Boolean);
+    // (the same week as the page above and the MCP tool: every check of the 7 days before the newest)
+    const last7 = days.slice(-8).map(get).filter(Boolean);
     const sites = [...new Set(last7.flatMap(x => x.sites))];
-    const checks = last7.flatMap(x => x.checks.map(c => ({t: c.t, r: sites.map(s => { const j = x.sites.indexOf(s); return j < 0 ? null : c.r[j]; })})));
+    const newestT = Math.max(...last7.flatMap(x => x.checks.map(c => c.t)));
+    const checks = last7.flatMap(x => x.checks.filter(c => c.t > newestT - 7 * 86400).map(c => ({t: c.t, r: sites.map(s => { const j = x.sites.indexOf(s); return j < 0 ? null : c.r[j]; })})));
     const t0 = checks.length ? checks[0].t : 0, t1 = checks.length ? checks[checks.length - 1].t + 3600 : 1;
     const S = stats({sites, checks}), all = S.reduce((s, v) => s + v.checks, 0), ans = S.reduce((s, v) => s + v.answered, 0);
     const o = {d: null, when: latest.at,
-      lead: `At <b>${hm(latest.at)}</b>, <b>${up.length} of ${res.length}</b> free data sites were answering${f ? `; the fastest was <b>${SHORT(f.site)}</b> (${n0(f.ms)} ms)` : ''}${latest.newest && latest.newest.bitcoin ? `, and the newest block any of them knew was <b>${n0(latest.newest.bitcoin)}</b>` : ''}. Over the last ${last7.length} days kept, ${p1(pct(ans, all))} of ${n0(all)} asks were answered.`,
+      lead: `At <b>${hm(latest.at)}</b>, <b>${up.length} of ${res.length}</b> free data sites were answering${f ? `; the fastest was <b>${SHORT(f.site)}</b> (${n0(f.ms)} ms)` : ''}${latest.newest && latest.newest.bitcoin ? `, and the newest block any of them knew was <b>${n0(latest.newest.bitcoin)}</b>` : ''}. Over the last week (${n0(checks.length)} checks), ${p1(pct(ans, all))} of ${n0(all)} asks were answered.`,
       tiles: [tile('Answering now', `${up.length} of ${res.length}`, (latest.counts && latest.counts.slow) ? `${latest.counts.slow} slow` : 'none slow', up.length === res.length ? 'green' : 'amber'),
         tile('Fastest now', f ? SHORT(f.site).replace('.space', '').replace('.info', '').replace('.com', '') : '–', f ? `${n0(f.ms)} ms` : '', 'cyan'),
         tile('Newest block', latest.newest && latest.newest.bitcoin ? n0(latest.newest.bitcoin) : '–', (latest.counts && latest.counts.behind) ? `${latest.counts.behind} behind` : 'none behind', 'orange'),
-        tile(`Answered, ${last7.length} days`, p1(pct(ans, all)), `${n0(ans)} of ${n0(all)}`, 'violet')].join(''),
+        tile('Answered, a week', p1(pct(ans, all)), `${n0(ans)} of ${n0(all)}`, 'violet')].join(''),
       figs: []};
     const dayTicks = []; for (let t = Math.ceil(t0 / 86400) * 86400; t < t1; t += 86400) dayTicks.push({at: (t - t0) / (t1 - t0), text: dShort(new Date(t * 1000).toISOString().slice(0, 10))});
     const tickEvery = Math.ceil(dayTicks.length / 4);
-    o.figs.push(fig({title: `Each site, the last ${last7.length} days`, sub: 'Green: answered. Amber: slow. Red: no answer or an error.', wide: true,
-      svg: K.strip({rows: sites.map((s, j) => ({name: SHORT(s), runs: runsOf(checks, j, t0, t1)})), states: STATES_COL, label: `Each data site's answers over the last ${last7.length} days`, ticks: dayTicks.filter((_, i) => i % tickEvery === 0)}), table: siteTable(S)}));
+    o.figs.push(fig({title: 'Each site, the last week', sub: 'Green: answered. Amber: slow. Red: no answer or an error.', wide: true,
+      svg: K.strip({rows: sites.map((s, j) => ({name: SHORT(s), runs: runsOf(checks, j, t0, t1)})), states: STATES_COL, label: 'Each data site\'s answers over the last week', ticks: dayTicks.filter((_, i) => i % tickEvery === 0)}), table: siteTable(S)}));
     const xs = days.map(get);
     o.figs.push(fig({title: 'How fast each site answered', sub: 'Each day\'s typical (middle) answer time, in ms.', wide: true,
       svg: K.lines({labels: days.map(dShort), series: sites.map((s, j) => ({name: SHORT(s), colour: K.ORDER[j % K.ORDER.length], values: xs.map(x => { const i = x.sites.indexOf(s); return i < 0 ? null : median(x.checks.map(c => c.r[i]).filter(v => v && (v[0] === 'a' || v[0] === 's')).map(v => v[1])); })})), label: 'Each site\'s typical answer time each day', fmt: v => Math.round(v), unit: ' ms', H: 230}),
@@ -353,16 +357,18 @@ function truthLeague(src) {
     const sites = [...new Set(recent.flatMap(x => x.sites))];
     const checks = recent.flatMap(x => x.checks.map(c => ({t: c.t, r: sites.map(s => { const j = x.sites.indexOf(s); return j < 0 ? null : c.r[j]; })})));
     const X = {sites, checks, wrong: recent.flatMap(x => x.wrong || [])};
-    const c = sumAll(X), t0 = checks[0].t, t1 = checks[checks.length - 1].t + 3600;
+    const t0 = checks[0].t, t1 = checks[checks.length - 1].t + 3600;
+    // (the numbers: the last 7 days, the same week as the league above and the MCP tool)
+    const wk = {sites, checks: checks.filter(k => k.t > checks[checks.length - 1].t - 7 * 86400)}, c = sumAll(wk);
     const lastAt = lg && lg.made ? lg.made : new Date(checks[checks.length - 1].t * 1000).toISOString();
     const o = {d: null, when: lastAt,
-      lead: `In the last <b>${recent.length}</b> days kept, the Truth League proved <b>${n0(checks.length)}</b> Bitcoin blocks from their own bytes and marked the free data sites' answers against them: <b>${n0(c.R)} right</b>, <b>${n0(c.W)} wrong</b>, ${n0(c.other)} not answered. Its last check: ${whenWords(lastAt)}.`,
-      tiles: [tile('Blocks proved', n0(checks.length), `${recent.length} days`, 'orange'), tile('Right', n0(c.R), p1(pct(c.R, c.R + c.W + c.other)), 'green'), tile('Wrong', n0(c.W), c.W ? 'see the days' : 'none', c.W ? 'red' : 'green'), tile('Not answered', n0(c.other), '', 'amber')].join(''),
+      lead: `In the last 7 days, the Truth League proved <b>${n0(wk.checks.length)}</b> Bitcoin blocks from their own bytes and marked the free data sites' answers against them: <b>${n0(c.R)} right</b>, <b>${n0(c.W)} wrong</b>, ${n0(c.other)} not answered. Its last check: ${whenWords(lastAt)}. Every check since ${dLong(days[Math.max(0, days.length - 30)])} is kept below.`,
+      tiles: [tile('Blocks proved', n0(wk.checks.length), 'last 7 days', 'orange'), tile('Right', n0(c.R), p1(pct(c.R, c.R + c.W + c.other)), 'green'), tile('Wrong', n0(c.W), c.W ? 'see the days' : 'none', c.W ? 'red' : 'green'), tile('Not answered', n0(c.other), 'last 7 days', 'amber')].join(''),
       figs: []};
     const dayTicks = []; for (let t = Math.ceil(t0 / 86400) * 86400; t < t1; t += 86400) dayTicks.push({at: (t - t0) / (t1 - t0), text: dShort(new Date(t * 1000).toISOString().slice(0, 10))});
     const tickEvery = Math.ceil(dayTicks.length / 4);
-    o.figs.push(fig({title: 'Each site, every check', sub: 'Green: every answer right. Red: a wrong answer. Amber: not answered.', wide: true,
-      svg: K.strip({rows: sites.map((s, j) => ({name: SHORT(s), runs: runs(X, j, t0, t1)})), states: TCOL, label: `Each site's Truth League answers over the last ${recent.length} days`, ticks: dayTicks.filter((_, i) => i % tickEvery === 0)}), table: siteTable(X)}));
+    o.figs.push(fig({title: `Each site, every check since ${dShort(days[Math.max(0, days.length - 30)])}`, sub: 'Green: every answer right. Red: a wrong answer. Amber: not answered.', wide: true,
+      svg: K.strip({rows: sites.map((s, j) => ({name: SHORT(s), runs: runs(X, j, t0, t1)})), states: TCOL, label: `Each site's Truth League answers over the last ${recent.length} days`, ticks: dayTicks.filter((_, i) => i % tickEvery === 0)}), table: siteTable(wk)}));
     const ds = days.slice(-30), xs = ds.map(get);
     o.figs.push(fig({title: 'Answers each day', sub: 'Tap a day for its report.', wide: true,
       svg: K.stacked({labels: ds.map(dShort), series: [{name: 'Right', colour: 'green', values: xs.map(x => sumAll(x).R)}, {name: 'Not answered', colour: 'amber', values: xs.map(x => sumAll(x).other)}, {name: 'Wrong', colour: 'red', values: xs.map(x => sumAll(x).W)}], label: 'Truth League answers each day: right, not answered and wrong', links: ds.map(d => `reports/truth-league/${d}.html`), H: 220}),

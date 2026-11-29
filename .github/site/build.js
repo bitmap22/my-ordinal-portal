@@ -76,7 +76,7 @@ function page({title, desc, canonical, h1, sub, crumbs, body, nav, menuHtml, dep
 <meta name="twitter:site" content="@BitmapPlotz">
 <meta name="author" content="bitmap22">
 <link rel="icon" href="${up}favicon.ico">
-<style>${L.PAGE_CSS}</style>
+<link rel="stylesheet" href="${'../'.repeat(depth - 1)}look.css">
 </head>
 <body>
 ${menuHtml}
@@ -100,7 +100,7 @@ function reportPages(site, tool, menuHtml) {
     if (!o) { say(`${tool.name} ${d}: could not be read`); return; }
     const at = tool.when(d), prev = tool.days[i - 1], next = tool.days[i + 1];
     const canonical = `${PORTAL}reports/${tool.slug}/${d}.html`;
-    const body = `<section class="pd" aria-label="${esc(tool.name)}, ${esc(T.dLong(d))}"><style>${L.CSS}</style><div class="pd-head"><h2>${esc(T.dLong(d))}</h2>${T.when(at, tool.whenWords, 1e9)}</div>` +
+    const body = `<section class="pd" aria-label="${esc(tool.name)}, ${esc(T.dLong(d))}"><div class="pd-head"><h2>${esc(T.dLong(d))}</h2>${T.when(at, tool.whenWords, 1e9)}</div>` +
       `<p class="pd-lead">${o.lead}</p>${o.tiles ? `<div class="pd-tiles">${o.tiles}</div>` : ''}${o.figs.length ? `<div class="pd-figs">${o.figs.join('')}</div>` : ''}${o.extra || ''}` +
       `<p class="pd-foot">This day's data: <a href="${esc(o.json)}">JSON</a>${o.x && tool.slug === 'daily-data' ? ` · <a href="https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/days/${d}.csv">CSV</a>` : ''} · <a href="./">every day</a> · <a href="../latest.json">the newest numbers of every tool (JSON)</a> · <a href="../../${tool.page}">${esc(tool.name)}</a>. Free to download and use. © 2026 bitmap22.</p>` +
       `<script type="application/ld+json">${JSON.stringify(dataset(tool, o, canonical)).replace(/</g, '\\u003c')}</script>${L.AGO}</section>`;
@@ -112,8 +112,8 @@ function reportPages(site, tool, menuHtml) {
   // the list of every day
   const rows = out.slice().reverse();
   const K = require('./charts.js');
-  const chart = out.length > 1 ? `<figure class="pd-fig wide"><figcaption>${esc(tool.name)}: ${esc(tool.valueName)} each day<small>Tap a day for its report.</small></figcaption>${K.columns({labels: out.map(r => T.dShort(r.day)), values: out.map(r => tool.value(r.day)), label: `${tool.name}: ${tool.valueName} each day`, tip: i => `${T.dLong(out[i].day)}: ${K.n0(tool.value(out[i].day))} ${tool.valueName}`, links: out.map(r => r.day + '.html'), W: 640, H: 220, fmt: K.short})}</figure>` : '';
-  const body = `<section class="pd"><style>${L.CSS}</style><div class="pd-head"><h2>Every day kept</h2>${out.length ? T.when(tool.when(out[out.length - 1].day), tool.whenWords) : ''}</div>` +
+  const chart = out.length > 1 ? `<figure class="pd-fig wide"><figcaption>${esc(tool.name)}: ${esc(tool.valueName)} each day<small>Tap a day for its report.</small></figcaption>${K.columns({labels: out.map(r => T.dShort(r.day)), values: out.map(r => tool.value(r.day)), label: `${tool.name}: ${tool.valueName} each day`, tip: i => `${T.dLong(out[i].day)}: ${K.n0(tool.value(out[i].day))} ${tool.valueName}`, links: out.map(r => r.day + '.html'), fmt: K.short})}</figure>` : '';
+  const body = `<section class="pd"><div class="pd-head"><h2>Every day kept</h2>${out.length ? T.when(tool.when(out[out.length - 1].day), tool.whenWords, tool.late) : ''}</div>` +
     `<p class="pd-lead">${out.length ? `<b>${out.length}</b> day${out.length === 1 ? '' : 's'} of ${esc(tool.name)}, from ${esc(T.dLong(out[0].day))} to ${esc(T.dLong(out[out.length - 1].day))}, each kept for good.` : 'No days kept yet.'}</p>${chart}` +
     `<div class="pd-tw"><table><thead><tr><th scope="col" class="l">Day</th><th scope="col" class="l">What it found</th></tr></thead><tbody>${rows.map(r => `<tr><td class="l"><a href="${r.day}.html">${esc(T.dShort(r.day))} ${r.day.slice(0, 4)}</a></td><td class="l">${esc(r.fact)}</td></tr>`).join('')}</tbody></table></div>` +
     `<p class="pd-foot">As JSON: <a href="index.json">every day</a> · <a href="${esc(tool.raw)}">the raw files on GitHub</a> · <a href="../../${tool.page}">${esc(tool.name)}</a>. Free to download and use. © 2026 bitmap22.</p></section>`;
@@ -139,7 +139,7 @@ function frontPage(site, hl) {
   // the Reports card, with the other data tools
   const anchor = s.match(/<div class="card" data-category="tools" data-title="Hall Visits"[^\n]*<\/div>\n/);
   if (anchor && !s.includes('data-url="reports/"')) {
-    s = s.replace(anchor[0], anchor[0] + anchor[0].match(/^\s*/)[0] + `<div class="card" data-category="tools" data-title="Reports" data-url="reports/" data-aliases="reports, history, every day, data, archive, JSON, charts"><div class="card-top"><span class="card-number">#066</span><span class="card-tag">Tool</span></div><h3>Reports</h3><div class="button-row"><a href="reports/">Open</a></div><p class="card-note">Every dated report the portal's GitHub jobs make, kept for good: each day's data, charts and numbers, for people and AI agents.</p></div>\n`);
+    s = s.replace(anchor[0], anchor[0] + anchor[0].match(/^\s*/)[0] + `<div class="card" data-category="tools" data-title="Reports" data-url="reports/" data-aliases="reports, history, every day, data, archive, JSON, charts"><div class="card-top"><span class="card-number">#066</span><span class="card-tag">Tool</span></div><h3>Reports</h3><div class="button-row"><a href="reports/">Open</a><button type="button" class="open-in-portal">Open in portal</button></div><p class="card-note">Every dated report the portal's GitHub jobs make, kept for good: each day's data, charts and numbers, for people and AI agents.</p></div>\n`);
     n++;
   }
   fs.writeFileSync(f, s);
@@ -171,6 +171,7 @@ function main() {
   const site = process.argv[2], src = process.argv[3];
   if (!site || !src) { console.error('Usage: node build.js <site folder> <data folder>'); process.exit(2); }
   const menuHtml = menu(site);
+  write(path.join(site, 'reports', 'look.css'), '/* The look of the Ord Portal\'s report pages. © 2026 bitmap22. All rights reserved. */\n' + L.PAGE_CSS + L.CSS);
   const tools = [T.dailyData(src), T.blockspace(src), T.safetyScan(src), T.sourceHealth(src), T.truthLeague(src), T.hallVisits(src)];
   const hl = T.highlights(src);
   const latest = {}, sitemap = [];
@@ -184,7 +185,7 @@ function main() {
     if (!o) { say(`${tool.name}: no section this time (its data could not be read)`); continue; }
     if (inject(site, tool.page, section(tool, o, {onPage: true}))) say(`${tool.name}: section written into ${tool.page} (${tool.days.length} days)`);
     latest[tool.slug] = {name: tool.name, page: PORTAL + tool.page, reports: `${PORTAL}reports/${tool.slug}/`, newestDay: tool.days[tool.days.length - 1] || null,
-      at: o.when || tool.when(o.d), fact: plain(o.lead), numbers: out.length ? out[out.length - 1].numbers : {}, everyDay: `${PORTAL}reports/${tool.slug}/index.json`};
+      at: o.when || tool.when(o.d), fact: plain(o.lead), newestDayNumbers: out.length ? Object.assign({day: out[out.length - 1].day}, out[out.length - 1].numbers) : {}, everyDay: `${PORTAL}reports/${tool.slug}/index.json`};
   }
   // the tools without a job of their own: their fact of the day
   // (not the front page or Agent Blockhall, which show theirs their own way, nor the Inscription Cost Calculator, which has its
@@ -203,9 +204,9 @@ function main() {
   const cards = Object.entries(latest).map(([slug, t]) => `<a class="rp-card" href="${slug}/"><b>${esc(t.name)}</b><span>${esc(slug === 'highlights' ? `One real fact for each tool, found by GitHub each day. Newest: ${T.dLong(t.newestDay)}.` : t.fact)}</span><small>${esc(T.whenWords(t.at))} · every day →</small></a>`).join('');
   write(path.join(site, 'reports', 'index.html'), page({title: 'Reports: every dated report, kept for good', desc: 'Every dated report the Ord Portal\'s GitHub jobs make, kept for good: Daily Data, Blockspace Share, the Safety Scan, Source Health, the Truth League, Hall Visits and each tool\'s fact of the day.',
     canonical: PORTAL + 'reports/', h1: 'Reports', sub: 'Every dated report, kept for good', crumbs: '<a href="../">Ord Portal</a>', depth: 1, menuHtml: menuHtml.replace(/href="\.\.\/\.\.\//g, 'href="../'),
-    body: `<section class="pd"><style>${L.CSS}</style><div class="pd-head"><h2>The newest of each</h2>${T.when(BUILT, 'This page made at')}</div><p class="pd-lead">The portal's GitHub jobs check Bitcoin and the free data sites all day. Every dated report they make is kept here for good, one a day, each with its data as JSON.</p><div class="rp-cards">${cards}</div>` +
+    body: `<section class="pd"><div class="pd-head"><h2>The newest of each</h2>${T.when(BUILT, 'This page made at')}</div><p class="pd-lead">The portal's GitHub jobs check Bitcoin and the free data sites all day. Every dated report they make is kept here for good, one a day, each with its data as JSON.</p><div class="rp-cards">${cards}</div>` +
       `<p class="pd-foot">For AI agents: <a href="latest.json">latest.json</a> has every tool's newest numbers and fact in one file; each tool's <code>index.json</code> lists every day. The raw files are on GitHub: <a href="https://github.com/bitmap22/my-ordinal-portal/tree/reports">reports</a>, <a href="https://github.com/bitmap22/my-ordinal-portal/tree/daily-data">daily-data</a>, <a href="https://github.com/bitmap22/my-ordinal-portal/tree/hall-visits">hall-visits</a>. Free to download and use. © 2026 bitmap22.</p></section>`}));
-  write(path.join(site, 'reports', 'latest.json'), JSON.stringify({data: 'Ord Portal Reports ' + VERSION, made: BUILT, what: 'The newest report of each of the Ord Portal\'s GitHub jobs, in one file: when its data is from (at), its main fact in plain words, its numbers, and where every day is kept. Data that is not instant says so: at is the time of the check it comes from.', tools: latest, licence: LICENCE}, null, 1) + '\n');
+  write(path.join(site, 'reports', 'latest.json'), JSON.stringify({data: 'Ord Portal Reports ' + VERSION, made: BUILT, what: 'The newest report of each of the Ord Portal\'s GitHub jobs, in one file: when its data is from (at: it is not live, but as of that time), its main fact in plain words (fact), the numbers of its newest dated report (newestDayNumbers: sats, bytes and percentages say so in their names), and where every day is kept (reports, everyDay).', tools: latest, licence: LICENCE}, null, 1) + '\n');
   sitemap.unshift('reports/');
 
   // the sitemap and the guide for AI agents

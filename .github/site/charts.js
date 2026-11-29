@@ -118,7 +118,10 @@ function boxes({items, label, unit = '', W = 360, H = 250, fmt = n0}) {
    rows: [{name, values}] oldest first; cols: labels along the front. One honest scale for every ridge. */
 function ridges({rows, cols, label, tip, unit = '', W = 360}) {
   const id = uid('l'), n = rows.length, m = cols.length, mx = Math.max(1, ...rows.flatMap(r => r.values));
-  const left = 46, w = W - left - 14 - (n - 1) * 6, dx = 6, dy = Math.min(17, 160 / Math.max(1, n - 1)), peak = 130, H = 26 + peak + (n - 1) * dy + 30, base = H - 30;
+  const left = 46, w = W - left - 14 - (n - 1) * 6, dx = 6, dy = Math.min(17, 160 / Math.max(1, n - 1)), peak = 130;
+  // (only as tall as the highest ridge needs: no empty sky above it)
+  const need = Math.max((n - 1) * dy + 8, ...rows.map((r, j) => (n - 1 - j) * dy + peak * Math.max(0, ...r.values) / mx));
+  const H = 26 + need + 30, base = H - 30;
   let names = '';
   const every = dy < 14 ? 2 : 1;   // (day names on every other ridge when they would touch)
   let b = defs(id, ['orange', 'cyan']);

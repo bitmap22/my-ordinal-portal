@@ -1,0 +1,94 @@
+# Site: publishes ordportal.com. It takes main as it is and, in the published copy only, writes into each tool page its newest
+# data (a Data section: the main facts, charts and every past report by date), and makes a page for every dated report
+# (reports/), so people, search engines and AI agents that read pages without running code all see the data. main itself is
+# never changed. It runs on every push to main, after the data jobs save (at most about every 25 minutes), and once an hour.
+# Free: GitHub runs it (the repository is public).
+#
+# It only publishes once the repository's Pages setting is "GitHub Actions" (Settings > Pages > Build and deployment >
+# Source). Until then it builds the copy and stops, so it can be checked first. If a Data section can't be made, that page is
+# published as it is on main; if the whole build fails, main is published as it is: a change merged to main always goes live.
+# © 2026 bitmap22. All rights reserved.
+name: Site
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Reports, Daily Data, Hall Visits, Blockspace Share fill-in]
+    types: [completed]
+  schedule:
+    - cron: '53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      - name: Is it time, and does this job publish the site yet?
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          how=$(gh api "repos/$R/pages" --jq .build_type 2>/dev/null || echo unknown)
+          publish=false; skip=false
+          if [ "$how" = "workflow" ]; then publish=true
+          else echo "::notice::Pages is set to '${how}', not 'GitHub Actions': the copy is built to check it, not published."; fi
+          # (after a data job, or on the hour: not if the site was published in the last 25 minutes; a push to main always goes)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] || [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            last=$(gh api "repos/$R/deployments?environment=github-pages&per_page=1" --jq '.[0].created_at // ""' 2>/dev/null || true)
+            if [ -n "$last" ] && [ $(( $(date -u +%s) - $(date -u -d "$last" +%s) )) -lt 1500 ]; then publish=false; skip=true; echo "Published less than 25 minutes ago: not this time."; fi
+          fi
+          # (while it doesn't publish, the copy is kept to look at only when it is asked for by hand)
+          upload=$publish; [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && upload=true
+          { echo "publish=$publish"; echo "skip=$skip"; echo "upload=$upload"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.mode.outputs.skip != 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.mode.outputs.skip != 'true'
+        with:
+          node-version: 20
+      - name: Read the data jobs' saved files
+        if: steps.mode.outputs.skip != 'true'
+        run: |
+          for b in reports daily-data hall-visits highlights safety-scan source-health truth-league; do
+            mkdir -p "data/$b"
+            if git fetch -q --depth 1 origin "$b"; then git archive FETCH_HEAD | tar -x -C "data/$b"; else echo "::warning::$b could not be read: its section is left as it is on main this time."; fi
+          done
+      - name: Make the published copy
+        if: steps.mode.outputs.skip != 'true'
+        run: |
+          mkdir _site
+          git archive HEAD | tar -x -C _site
+          node .github/site/build.js _site data || { echo "::warning::The data could not be written in this time: main is published as it is."; rm -rf _site; mkdir _site; git archive HEAD | tar -x -C _site; }
+          echo "### What was written in" >> "$GITHUB_STEP_SUMMARY"; cat _site/reports/made.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.mode.outputs.skip != 'true' && steps.mode.outputs.upload == 'true'
+        with:
+          path: _site
+          # (.well-known/ is published, as it is now; .git and .github never are)
+          include-hidden-files: true
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
