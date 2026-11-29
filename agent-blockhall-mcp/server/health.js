@@ -15,18 +15,21 @@
   else root.SourceHealth = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
   const SLOW_MS = 2500, WAIT_MS = 15000, KEEP_HOURS = 168;
   const RECORD_URLS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/source-health/week.json',
     'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@source-health/week.json'];   // (the second is a copy that can be some hours old)
 
   const height = t => { const n = Number(String(t).trim()); return Number.isInteger(n) && n > 0 ? n : null; };
   const json = t => JSON.parse(t);
-  const mp = (site, what) => ({site, chain: 'bitcoin', group: 'Blocks and fees', what, path: '/api/blocks/tip/height', read: height});
+  const mp = (site, what, path) => ({site, chain: 'bitcoin', group: 'Blocks and fees', what, path: path || '/api/blocks/tip/height', read: height});
   const ord = (site, what) => ({site, chain: 'bitcoin', group: 'Inscriptions', what, path: '/r/blockheight', read: height});
   const SITES = [
     mp('mempool.space', 'blocks, transactions, fees and prices (asked first)'),
-    mp('ordpool.space', 'a copy of mempool.space, and the only site that tags CAT-21, Labitbu and OpenTimestamps in mined blocks'),
+    // (29 Nov 2026) ordpool.space sends its plain /api/ asks on to api.ordpool.space, which no longer lets other web pages read the
+    // answer, so a browser always saw it as "not answering". Its /api/v1/ answers can be read by browsers: they are what the tools
+    // ask it for (its tag lists), so that is what is asked here too, from browsers and from GitHub alike
+    mp('ordpool.space', 'a copy of mempool.space, and the only site that tags CAT-21, Labitbu and OpenTimestamps in mined blocks', '/api/v1/blocks/tip/height'),
     mp('mempool.fra.mempool.space', 'mempool.space\'s own second server'),
     mp('blockstream.info', 'blocks and transactions (the last copy asked)'),
     ord('ordinals.com', 'inscriptions, their files and records, rune pages and each block\'s list of inscriptions')
@@ -129,6 +132,25 @@
       r.blockheightSays = r.says; r.says = tip; r.behind = 0; r.upToDate = true; delete r.ahead; r.words = words(r);
     }));
   }
+  /* (29 Nov 2026) the fee levels, from two sites, for the hourly record: so the tools that need fees (the Stuck Transaction Doctor,
+     the Inscription Cost Calculator) have a saved copy, with its time, when the live sites can't be reached. In sat/vB. */
+  const FEE_SITES = ['mempool.space', 'ordpool.space'], FEE_KEYS = ['fastestFee', 'halfHourFee', 'hourFee', 'economyFee', 'minimumFee'];
+  async function fees(opt) {
+    const at = new Date().toISOString();
+    const sites = await Promise.all(FEE_SITES.map(async site => {
+      const r = await ask('https://' + site + '/api/v1/fees/recommended', opt), out = {site, http: r.http, ms: r.ms};
+      if (r.failed || r.http !== 200) return Object.assign(out, {says: null, note: r.failed || 'http ' + r.http});
+      try {
+        const j = json(new TextDecoder().decode(r.bytes)), v = FEE_KEYS.map(k => Number(j[k]));
+        if (v.some(x => !Number.isFinite(x) || x <= 0 || x > 100000)) throw 0;
+        out.says = {fastest: v[0], halfHour: v[1], hour: v[2], economy: v[3], minimum: v[4]};
+      } catch (e) { out.says = null; out.note = 'its answer could not be read'; }
+      return out;
+    }));
+    const got = sites.filter(x => x.says), use = got[0] || null;
+    const same = got.length >= 2 ? FEE_KEYS.every((k, i) => { const a = Object.values(got[0].says)[i], b = Object.values(got[1].says)[i]; return Math.abs(a - b) <= Math.max(1, a * 0.1); }) : null;
+    return {at, unit: 'sat/vB', use: use ? Object.assign({site: use.site}, use.says) : null, agree: same, sites};
+  }
   function counts(results) {
     const c = {asked: results.length, answers: 0, slow: 0, behind: 0, down: 0};
     for (const r of results) { if (r.state === 'answers') c.answers++; else if (r.state === 'slow') c.slow++; else c.down++; if (r.upToDate === false) c.behind++; }
@@ -137,11 +159,12 @@
 
   /* ---------- the hourly record (GitHub's computers): a week of checks, one line each ---------- */
   // one check, kept small: [state letter, ms, blocks behind (or null)] for each site, in SITES order
-  function line(c) { const by = new Map(c.results.map(r => [r.site, r])); return {t: Math.round(Date.parse(c.at) / 1000), r: SITES.map(s => { const r = by.get(s.site); return r ? [STATE[r.state], r.ms, r.behind != null ? r.behind : r.upToDate === false ? -1 : null] : null; })}; }
+  // (29 Nov 2026) f: the fee levels at that check, when it asked for them: [fastest, half hour, hour, economy, minimum] in sat/vB
+  function line(c) { const by = new Map(c.results.map(r => [r.site, r])); return Object.assign({t: Math.round(Date.parse(c.at) / 1000)}, c.fees && c.fees.use ? {f: [c.fees.use.fastest, c.fees.use.halfHour, c.fees.use.hour, c.fees.use.economy, c.fees.use.minimum]} : {}, {r: SITES.map(s => { const r = by.get(s.site); return r ? [STATE[r.state], r.ms, r.behind != null ? r.behind : r.upToDate === false ? -1 : null] : null; })}); }
   function addToRecord(rec, c, keepHours) {
     rec = rec && rec.v === 1 ? rec : {v: 1, sites: SITES.map(s => s.site), checks: []};
     const order = SITES.map(s => s.site);
-    if (rec.sites.join() !== order.join()) rec.checks = rec.checks.map(k => ({t: k.t, r: order.map(n => { const i = rec.sites.indexOf(n); return i >= 0 ? k.r[i] : null; })}));   // (a site list that has changed: keep what matches)
+    if (rec.sites.join() !== order.join()) rec.checks = rec.checks.map(k => Object.assign({t: k.t}, k.f ? {f: k.f} : {}, {r: order.map(n => { const i = rec.sites.indexOf(n); return i >= 0 ? k.r[i] : null; })}));   // (a site list that has changed: keep what matches)
     rec.sites = order; rec.checks.push(line(c));
     const cut = Math.round(Date.parse(c.at) / 1000) - (keepHours || KEEP_HOURS) * 3600;
     rec.checks = rec.checks.filter(k => k.t > cut); rec.made = c.at; rec.licence = LICENCE;
@@ -204,5 +227,5 @@
 
   const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE). What each site said is its own answer.';
   const site = name => SITES.find(s => s.site === name);
-  return {VERSION, SITES: SITES.map(({read, ...s}) => s), CHAINS, SLOW_MS, WAIT_MS, KEEP_HOURS, RECORD_URLS, LICENCE, check, probe, judge, words, findings, addToRecord, summarise, record, site};
+  return {VERSION, SITES: SITES.map(({read, ...s}) => s), CHAINS, SLOW_MS, WAIT_MS, KEEP_HOURS, RECORD_URLS, LICENCE, FEE_SITES, check, probe, judge, words, findings, addToRecord, summarise, record, site, fees};
 });

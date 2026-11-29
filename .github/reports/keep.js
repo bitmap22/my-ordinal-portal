@@ -48,6 +48,7 @@ function keepSourceHealth(src, out) {
     const day = days[d] || (days[d] = readJson(f) || {tool: 'Source Health', day: d, sites: [], checks: []});
     let k = day.checks.find(x => x.t === c.t);
     if (!k) { k = {t: c.t, r: remap(day, week.sites, c.r)}; day.checks.push(k); added++; }
+    if (c.f && !k.f) k.f = c.f;   // (29 Nov 2026: the fee levels at that check, from then on)
     // the last check's fuller answer (the http code and the block each site said), when it is the same check
     if (lt !== null && Math.abs(lt - c.t) <= 5 && !k.x && Array.isArray(latest.results)) {
       const by = Object.fromEntries(latest.results.map(r => [r.site, [r.http === undefined ? null : r.http, r.says === undefined ? null : r.says]]));
@@ -60,7 +61,7 @@ function keepSourceHealth(src, out) {
     const day = days[d];
     day.checks.sort((a, b) => a.t - b.t); pad(day);
     Object.assign(day, {
-      what: 'Every Source Health check of this UTC day: GitHub\'s computers asking each free data site one small thing (most: the newest block\'s height). sites lists the sites in order; each check (t, seconds since 1970) has r, one entry per site: [state, ms, blocks behind], where the state is a answers, s slow (2.5 seconds or more), r refused, e an error, n no answer and w an answer that was not what was asked (null: that site was not on the list then). x, when kept: [http code, what it said] per site; newest: the newest block any site said.',
+      what: 'Every Source Health check of this UTC day: GitHub\'s computers asking each free data site one small thing (most: the newest block\'s height). sites lists the sites in order; each check (t, seconds since 1970) has r, one entry per site: [state, ms, blocks behind], where the state is a answers, s slow (2.5 seconds or more), r refused, e an error, n no answer and w an answer that was not what was asked (null: that site was not on the list then). x, when kept: [http code, what it said] per site; newest: the newest block any site said. f, from 29 Nov 2026: the fee levels at that check in sat/vB, [fastest, half hour, hour, economy, minimum], from mempool.space (or ordpool.space when it did not answer).',
       page: PAGES['source-health'], data: 'Ord Portal Reports ' + VERSION, licence: LICENCE
     });
     writeJson(path.join(out, 'source-health', d + '.json'), day);
