@@ -48,6 +48,7 @@ Use the first one you have.
 | What does inscribing a file cost? | `agent-blockhall:inscriptionCost` `{bytes, feeRate?, currency?}` | `https://ordportal.com/inscription-cost-calculator.html` |
 | Is a bitmap number taken, and who won it? | `agent-blockhall:bitmapClaims` `{number?}` | `https://ordportal.com/claim-race.html` (waiting claims, live) |
 | What do people and agents do in the halls? | `agent-blockhall:hallVisits` `{day?, hall?}` | `https://ordportal.com/hall-visits.html` |
+| What did a tool find on a past day, or what is the newest of each? | `agent-blockhall:reports` `{tool?, day?, full?}` | `https://ordportal.com/reports/` (`latest.json` has the newest of each) |
 | Walk into a block | - | `https://ordportal.com/block-cube.html#block=<height>` |
 
 In a page link, write an inscription number without `#` (`?id=1000`): a `#` there cuts the link short.
