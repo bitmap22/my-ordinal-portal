@@ -842,6 +842,7 @@ async function secondOpinion({claim, kind, subject, value}) {
     mp2Json: async (p, not) => { let err = null; for (const m of inOrder(MIRRORS.filter(m => m !== not))) { if (resting(new URL(m).host)) continue; try { const r = await fetchT(m + p, null, 20000); return {j: await r.json(), site: m}; } catch (e) { err = e; } } throw err || new Error('no second site answered'); },
     mpText: async p => { const x = await mpFetch(p, 20000); return {t: await x.r.text(), site: x.site}; },
     mpBytes: async p => { const x = await mpFetch(p, 90000); return {bytes: new Uint8Array(await x.r.arrayBuffer()), site: x.site}; },
+    daily: dailyBlock,   // (29 Nov 2026: GitHub's saved copy of a block from a saved day, one more source)
     ordPage};   // (ordinals.com's rune pages, for a claim about a rune)
   const r = await SO.check(c, io);
   const k = r.claim.kind, links = [];
@@ -899,6 +900,12 @@ async function dailyJson(p) {
   let err = null;
   for (const b of DAILY) { try { const r = await fetchT(b + p, null, 30000); return {j: await r.json(), site: b}; } catch (e) { err = e; if (/http 404/.test(String(e)) && b === DAILY[0]) break; } }
   throw err || new Error('the day files could not be had right now');
+}
+// (29 Nov 2026) one block's row from a saved day ({day, made, block}), or null for a block from a day not saved
+async function dailyBlock(h) {
+  const I = (await dailyJson('index.json')).j, d = (I.days || []).find(x => +h >= x.firstBlock && +h <= x.lastBlock); if (!d) return null;
+  const D = (await dailyJson('days/' + d.day + '.json')).j, b = (D.blocks || []).find(y => y.height === +h);
+  return b ? {day: d.day, made: D.made || null, block: b} : null;
 }
 const DAILY_NULL = 'In checked, [matched, of] pairs say how many agreed. null means that check could not be made because a site did not answer: it is not a disagreement. Each day\'s totals.notes say it in plain words.';
 async function dailyData({day, block}) {

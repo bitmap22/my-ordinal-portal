@@ -22,7 +22,7 @@
   else root.SecondOpinion = make(root.ProvenanceCheck, root.BlockManifest, root.CollectionCheck, root.RuneProof);
 })(typeof self !== 'undefined' ? self : this, function (PV, BM, CC, RP) {
   'use strict';
-  const VERSION = RP ? '1.1.0' : '1.0.0';   // (1.1.0: rune claims, when Rune Proof's reader is loaded too)
+  const VERSION = RP ? '1.2.0' : '1.0.0';   // (1.1.0: rune claims, when Rune Proof's reader is loaded too; 1.2.0: GitHub's Daily Data for a block's claims)
   if (!PV || !BM || !CC) throw new Error('the Second Opinion needs provenance.js, manifest.js and collection.js loaded first');
   // (29 Nov 2026) an inscription's file type is written by whoever inscribed it, and can carry words meant for an AI agent: one that
   // doesn't look like a file type is told as "not a standard type", and its words go only under untrusted
@@ -175,6 +175,17 @@
         if (X) { const w = BM.scanBlock(X, h).coinbase.words || ''; out.push(S('the chain (its coinbase, from ' + X.site.replace(/^https:\/\//, '') + ')', w.slice(0, 80) || '(no words)', w ? like(w, c.value) : null, 'the words the miner wrote in the block\'s first transaction', 'chain')); }
         note.push('the coinbase\'s words are the miner\'s own; a pool name from a site is its reading of them (and of the payout address)');
       }
+      // (29 Nov 2026) GitHub's Daily Data: a saved copy of a block from a saved day, read from its own bytes and checked against a
+      // second site when it was saved. Always there when the live sites are down; never shown as a live reading. io.daily(h) ->
+      // {day, made, block} or null (a block from a day not saved)
+      if (io.daily) await tryIt(async () => {
+        const s = await io.daily(h); if (!s || !s.block) return;
+        const b = s.block, v = {'block.hash': b.hash, 'block.transactions': b.transactions, 'block.inscriptions': b.counts ? b.counts.inscriptions : null, 'block.fees': b.totalFees, 'block.miner': b.minedBy}[k];
+        if (v == null) return;
+        const near = (a, z) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(String(z || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+        const agrees = k === 'block.miner' ? near(v, c.value) || near(c.value, v) : k === 'block.hash' ? v === c.value : same(v, c.value);
+        out.push(S('GitHub\'s Daily Data (saved ' + (s.made ? s.made.slice(0, 16).replace('T', ' ') + ' UTC' : 'with ' + s.day) + ')', v, agrees, 'its saved copy of block ' + fmt(h) + ', read from the block\'s own bytes and checked against a second site when it was saved: not a live reading', 'saved'));
+      }, 'GitHub\'s Daily Data');
     }
     if (k.startsWith('ins.') || k === 'coll.count' || k === 'addr.holds') {
       const id = await insId(k === 'addr.holds' ? c.value : c.subject, io), gen = id.slice(0, 64), idx = +id.split('i').pop(); c._id = id;
