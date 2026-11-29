@@ -1,0 +1,60 @@
+# Reports: keep every dated report for good. Source Health, the Truth League, the Safety Scan and Highlights each keep only
+# their newest copy; right after each one saves, this copies what it found onto the reports branch, one file a UTC day, before
+# anything rolls off. It never deletes, never starts the record again, and never force-pushes. Free: GitHub runs it.
+# It only writes to the reports branch. To run it by hand: Actions > Reports > Run workflow. © 2026 bitmap22. All rights reserved.
+name: Reports
+
+on:
+  workflow_run:
+    workflows: [Source Health, Truth League, Safety Scan, Highlights]
+    types: [completed]
+  schedule:
+    # (GitHub starts timed jobs late; the keeper also starts this one if it has not run for 3 hours)
+    - cron: '29 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reports
+  cancel-in-progress: false
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - name: Read what each job saved
+        run: |
+          for b in source-health truth-league safety-scan highlights; do
+            mkdir -p "src/$b"
+            if git fetch -q --depth 1 origin "$b"; then git archive FETCH_HEAD | tar -x -C "src/$b"; else echo "$b could not be read this time"; fi
+          done
+      - name: Open the reports branch
+        run: |
+          # if the branch is there but can't be read, stop: starting it again would lose every report kept so far
+          if git fetch -q --depth 1 origin reports; then git worktree add -q --detach rep FETCH_HEAD
+          else h=$(git ls-remote --heads origin reports) || { echo "Couldn't read the reports branch, so nothing is saved this time. The keeper tries again."; exit 1; }
+            [ -z "$h" ] || { echo "Couldn't read the reports branch, so nothing is saved this time. The keeper tries again."; exit 1; }
+            git worktree add -q --orphan -b reports rep; fi
+      - name: Keep what is new
+        id: keep
+        run: node .github/reports/keep.js src rep
+      - name: Save it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAID: ${{ steps.keep.outputs.said }}
+        run: |
+          cp .github/reports/README.md rep/README.md
+          cd rep
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing new to keep."; exit 0; fi
+          git commit -qm "Reports: $(date -u +%FT%H:%MZ)" -m "$SAID"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:reports
