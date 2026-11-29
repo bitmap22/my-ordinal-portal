@@ -4093,7 +4093,7 @@ async function showBlock(h) {
   const my = ++ticket; loading = true; head();
   let B;
   try { B = rmCache.has(h) ? await rmCache.get(h) : await viaSources((s, b) => s.block(b, h)); }
-  catch (e) { if (my === ticket) { loading = false; head('block ' + fmt(h) + ' not reachable'); if (flipping) flipNext(5); } return; }
+  catch (e) { if (my === ticket) { loading = false; notReachable(h, () => my === ticket); if (flipping) flipNext(5); } return; }
   if (my !== ticket) return;
   if (!(await layoutAll(B.txs, () => my === ticket))) return;
   loading = false;
@@ -4916,6 +4916,11 @@ function setHeat() {
   const list = mode === 'live' ? (liveG ? liveMap.values() : null) : cur && cur.fees && !loading ? cur.txs : null;
   if (!list) return;
   const h = heatOf(medianRate(list)); if (h != null) heatT = h;
+}
+// (29 Nov 2026) a block that can't be read: said at once, then GitHub's saved copy of it, when there is one, with its time
+function notReachable(h, still) {
+  head('block ' + fmt(h) + ' not reachable');
+  bhSaved(h).then(sv => { if (!sv || !still()) return; const b = sv.block; head('block ' + fmt(h) + ' not reachable \u00b7 saved copy (' + bhSavedWhen(sv) + '): ' + (b.minedBy || 'unknown') + ' \u00b7 ' + fmt(b.transactions) + ' transactions \u00b7 ' + fmt((b.counts || {}).inscriptions || 0) + ' inscriptions'); }, () => {});
 }
 function head(msg) {
   drawKinds(); setHeat();
@@ -12245,7 +12250,7 @@ async function roomEnter(h, spot, opt) {
   if (say0 != null) $rf.dataset.say = say0; else delete $rf.dataset.say;
   hallNote = '';
   if (!room || room !== mine) return;   // (another trip started meanwhile: that one carries on)
-  if (C.failed) { roomExit(); head('block ' + fmt(h) + ' not reachable'); return; }
+  if (C.failed) { roomExit(); const t0 = ticket; notReachable(h, () => ticket === t0 && !room); return; }
   if (spot && spot.cm && C.common) { const [wx, wz] = cmW(C, spot.cm[0], spot.cm[1]); room.p.x = wx; room.p.z = C.z0 + wz; room.p.lv = spot.cm[2] || 0; room.p.y = cmH(spot.cm[0], spot.cm[1], room.p.lv); if (spot.face) { room.p.yaw = cmYaw(C); room.p.pitch = spot.pitch != null ? spot.pitch : .02; }
     if (spot.at) { const [tx, tz] = cmW(C, spot.at[0], spot.at[1]), dx = tx - room.p.x, dz = C.z0 + tz - room.p.z; room.p.yaw = Math.atan2(-dx, -dz); room.p.pitch = Math.atan2(spot.at[2] - (room.p.y + EYE), Math.hypot(dx, dz)); } }   // (looking at it)
   else if (spot) { room.p.x = Math.max(-1.6, Math.min(1.6, spot.x)); room.p.z = Math.min(-.4, Math.max(-C.L + .4, spot.z)); }   // (going to a crewmate: next to them)
@@ -19751,7 +19756,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (room.at && !cmOn(room.at) && !room.at.gal && room.at.h === h && roomReady()) return {ok: true, block: roomInfo(), note: 'you are already in block ' + fmtN(h)};
     go(h);
     const ok = await until(() => roomReady() && !cmOn(room.at) && !room.at.gal && room.at.h === h, 60000);
-    if (!ok) { const sv = await savedIfFailed(h); if (sv) return {ok: false, error: 'block ' + fmtN(h) + '\u2019s hall could not be built: the live block could not be read just now. GitHub\u2019s saved copy is in saved (not live). Try again in a moment.', saved: sv, block: roomInfo()}; }
+    if (!ok) { const sv = await savedIfFailed(h); if (sv) return {ok: false, error: 'block ' + fmtN(h) + '\u2019s hall is not ready: its live block could not be read just now, or is still coming. GitHub\u2019s saved copy of it is in saved (not live). Try again in a moment.', saved: sv, block: roomInfo()}; }
     return ok ? {ok: true, block: roomInfo()} : {ok: false, error: 'still walking into block ' + fmtN(h) + ': state() shows when you are there', block: roomInfo()};
   }
   // one block older or newer: outside, the arrows under the cube; inside (where those arrows are hidden), the block's number typed in
@@ -19765,7 +19770,7 @@ window.AgentKit = window.AgentKit || (() => {
     return enterBlock(h);
   }
   // (29 Nov 2026) a hall that could not be built because its block could not be read: GitHub's saved copy of that block, if any
-  async function savedIfFailed(h) { const R = room && room.rooms && room.rooms.find(q => q && q.h === h); if (!R || !R.failed) return null; try { return bhSavedInfo(await bhSaved(h)); } catch (e) { return null; } }
+  async function savedIfFailed(h) { try { return bhSavedInfo(await bhSaved(h)); } catch (e) { return null; } }
   async function walkIn(h) {
     if (h != null && h !== 'common' && !(h >= 0 && Number.isInteger(+h))) return {ok: false, error: 'height must be a block number (a whole number from 0)'};
     if (h != null && h !== 'common' && tipH >= 0 && +h > tipH) return {ok: false, error: 'block ' + fmtN(+h) + ' has not been mined yet: the newest is ' + fmtN(tipH)};
@@ -19774,7 +19779,7 @@ window.AgentKit = window.AgentKit || (() => {
     await roomEnter(want0 != null ? want0 : undefined);
     await until(() => roomReady() && !cmOn(room.at) && (want0 == null || room.at.h === want0), 60000);
     const o = {ok: roomReady() && (want0 == null || (inRoom() && room.at.h === want0)), where: roomInfo() && roomInfo().in, ready: roomReady()};
-    if (!o.ok && want0 != null) { const sv = await savedIfFailed(want0); if (sv) { o.saved = sv; o.error = 'block ' + fmtN(want0) + '\u2019s hall could not be built: the live block could not be read just now. GitHub\u2019s saved copy is in saved (not live). Try again in a moment.'; } }
+    if (!o.ok && want0 != null) { const sv = await savedIfFailed(want0); if (sv) { o.saved = sv; o.error = 'block ' + fmtN(want0) + '\u2019s hall is not ready: its live block could not be read just now, or is still coming. GitHub\u2019s saved copy of it is in saved (not live). Try again in a moment.'; } }
     if (wasLive) o.note = 'the block on show was the next one, not mined yet: only mined blocks have halls, so you walked into the newest one; its front door leads to the common room';
     return o;
   }
