@@ -223,7 +223,7 @@ async function ordFetch(path, ms, list) {
 const ordJson = async (path, ms) => { const {r, site} = await ordFetch(path, ms); return {j: await r.json(), site}; };
 
 /* ---------- small helpers, the same as the game's ---------- */
-const fmt = n => n.toLocaleString('en-US');
+const fmt = n => typeof n === 'bigint' ? n.toLocaleString('en-US') : Number(n).toLocaleString('en-US');   // (29 Nov 2026: always a number, so text a site sends in a number's place is never repeated as it came)
 const r1 = v => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2).replace(/0$/, '');
 const iso = s => s ? new Date(s * 1000).toISOString().replace('.000', '') : null;
 const isTxid = s => /^[0-9a-f]{64}$/.test(s);

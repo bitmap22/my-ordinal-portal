@@ -264,7 +264,7 @@
   }
 
   const toCSV = r => {
-    const q = v => { let t = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const q = v => { let t = v == null ? '' : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };   // (29 Nov 2026: a number stays a number, a cursed one's -3 included)
     const yn = v => v === true ? 'yes' : v === false ? 'no' : 'not checked';
     return ['number,id,block,made,proven,listed_twice,names_parent,parent_spent,why'].concat((r.children || []).map(c => [c.number, c.id, c.block, c.time, yn(c.proven), yn(c.checks.listedTwice), yn(c.checks.namesParent), yn(c.checks.parentSpent), c.why].map(q).join(','))).join('\n') + '\n';
   };

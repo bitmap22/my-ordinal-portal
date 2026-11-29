@@ -74,7 +74,7 @@
       if (opc === 0) n = 0; else if (opc >= 1 && opc <= 75) n = opc; else if (opc === 76) n = s[i++]; else if (opc === 77) { n = s[i] | s[i + 1] << 8; i += 2; }
       else if (opc === 78) { n = (s[i] | s[i + 1] << 8 | s[i + 2] << 16 | s[i + 3] << 24) >>> 0; i += 4; }
       if (n < 0) { o.push({op: opc, data: opc >= 0x51 && opc <= 0x60 ? Uint8Array.of(opc - 0x50) : opc === 0x4f ? Uint8Array.of(0x81) : null}); continue; }
-      if (i + n > s.length) break;
+      if (!(n >= 0) || i > s.length || i + n > s.length) return null;   // (29 Nov 2026: a push that runs past the end: ord reads no envelope at all from this input)
       o.push({op: opc, data: s.subarray(i, i + n)}); i += n;
     }
     return o;
@@ -94,20 +94,32 @@
       if (w.length < 2) continue;
       const cb = w[w.length - 1];
       if (!(cb.length >= 33 && (cb.length - 33) % 32 === 0 && (cb[0] & 0xfe) === 0xc0)) continue;   // (not a taproot script spend)
-      const P = pushes(w[w.length - 2]);
+      const P = pushes(w[w.length - 2]); if (!P) continue;
+      // (29 Nov 2026) read as ord reads it (ord's own envelope.rs): an empty push, OP_IF, the push "ord", then only pushes (a
+      // number opcode counts as one) up to OP_ENDIF. Any other opcode, or no OP_ENDIF before the script ends, and it is not an
+      // envelope. The body starts at the first empty push in a tag's place; the fields are the pairs before it.
+      const isNum = x => (x.op >= 0x51 && x.op <= 0x60) || x.op === 0x4f, isPush = x => !!x.data && x.op <= 78;
       for (let k = 0; k + 2 < P.length; k++) {
-        if (!(P[k].op === 0 && P[k + 1].op === 0x63 && P[k + 2].data && L1D.decode(P[k + 2].data) === 'ord')) continue;
-        const f = {}, order = []; let j = k + 3, body = null, pushnum = false;
-        while (j < P.length && P[j].op !== 0x68) {
-          const tag = P[j];
-          if (tag.op === 0 && body === null) { body = []; for (j++; j < P.length && P[j].op !== 0x68; j++) if (P[j].data) body.push(P[j].data); break; }
-          if (tag.op >= 0x51 && tag.op <= 0x60) pushnum = true;
-          const t = tag.data && tag.data.length === 1 ? tag.data[0] : tag.data ? 'x' + hex(tag.data) : 'op' + tag.op;
-          const v = P[j + 1] && P[j + 1].op !== 0x68 ? P[j + 1].data || new Uint8Array(0) : null;
-          (f[t] = f[t] || []).push(v); order.push(t);
-          j += v === null ? 1 : 2;
+        if (!(isPush(P[k]) && P[k].data.length === 0)) continue;
+        if (P[k + 1].op !== 0x63) continue;
+        if (!(isPush(P[k + 2]) && P[k + 2].data.length === 3 && L1D.decode(P[k + 2].data) === 'ord')) { k++; continue; }
+        const payload = []; let j = k + 3, pushnum = false, closed = false;
+        for (; j < P.length; j++) {
+          const x = P[j];
+          if (x.op === 0x68) { closed = true; break; }
+          if (isNum(x)) { pushnum = true; payload.push(x.data); continue; }
+          if (isPush(x)) { payload.push(x.data); continue; }
+          break;   // (any other opcode: not an envelope; ord reads on after it)
         }
         k = j;
+        if (!closed) continue;
+        let b = -1; for (let i2 = 0; i2 < payload.length; i2 += 2) if (payload[i2].length === 0) { b = i2; break; }
+        const head = b < 0 ? payload : payload.slice(0, b), f = {}, order = []; let incomplete = false;
+        for (let i2 = 0; i2 < head.length; i2 += 2) {
+          if (i2 + 1 >= head.length) { incomplete = true; break; }
+          const t = head[i2].length === 1 ? head[i2][0] : 'x' + hex(head[i2]); (f[t] = f[t] || []).push(head[i2 + 1]); order.push(t);
+        }
+        const body = b < 0 ? null : payload.slice(b + 1);
         const one = t => f[t] && f[t][0] ? f[t][0] : null;
         const bodyBytes = body ? (() => { let n = 0; for (const x of body) n += x.length; const u = new Uint8Array(n); let o = 0; for (const x of body) { u.set(x, o); o += x.length; } return u; })() : new Uint8Array(0);
         out.push({
@@ -118,7 +130,7 @@
           metaprotocol: one(7) ? U8D.decode(one(7)) : null,
           encoding: one(9) ? L1D.decode(one(9)) : null,
           pointer: one(2) ? leNum(one(2)) : null,
-          hasBody: body !== null, body: bodyBytes, pushnum,
+          hasBody: body !== null, body: bodyBytes, pushnum, incompleteField: incomplete || undefined,
           duplicateFields: Object.keys(f).filter(t => t !== '3' && t !== '5' && f[t].length > 1).length > 0
         });
       }
