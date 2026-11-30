@@ -1,4 +1,4 @@
-# One-off, test only (run 14: the cube in a headset, part 3, 3D models): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (run 15: the cube in a headset, part 3, 3D models): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (a 3D model inscribed to bitmap22's own wallet), into the cube there, the 3D MODELS
 # chip lit (as on screen) so the model's parcel is easy to find, tap it (it comes out, then the model comes to life), pull to spin it;
@@ -43,7 +43,7 @@ async def waitCube(pg, label, secs=150):
     for k in range(secs // 3):
         await pg.wait_for_timeout(3000)
         s = await step('state', pg.evaluate(STATE))
-        if s and s['parcels'] > 0 and k > 2 and s['cube'] == (s['want'] if s['mode'] == 'block' else s['cube']): break
+        if s and s['parcels'] > 0 and k > 2 and s['cube'] == (s['want'] if s['mode'] == 'block' else s['cube']) and await pg.evaluate('!!(cur && cur.scan && cur.scan.ok)'): break   # (the block's own bytes read: what each parcel holds is known)
     s = await step('state', pg.evaluate(STATE)); print(label, json.dumps(s), flush=True); return s
 async def tapAt(pg, p): await pg.evaluate(f'X.aimAt({json.dumps(p)}); X.tap()')
 
