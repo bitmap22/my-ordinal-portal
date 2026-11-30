@@ -1,4 +1,4 @@
-# One-off, test only (run 9): real screenshots of the art view's full stacks, all the way round you (branch art-view-stacks, served
+# One-off, test only (run 10: laid like bricks): real screenshots of the art view's full stacks, all the way round you (branch art-view-stacks, served
 # on 127.0.0.1 with live data and the real art list; no visit counted), on a phone, played like a person: the newest art straight
 # ahead, then turned round behind you, then block 777,777; and in the headset emulator, the ring from above eye level.
 import asyncio, os, json, mimetypes
