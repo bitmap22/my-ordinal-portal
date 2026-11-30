@@ -1,4 +1,4 @@
-# One-off, test only (piece 4: tap the feed board, LIVE on the keypad; branch vr-feed-live): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (piece 5: the words on a parcel face; branch parcel-words-fit): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -78,15 +78,14 @@ async def chip(pg, name=None):
     at = await step('chipat', pg.evaluate(CHIPAT + f"('{n}')")); print('CHIP', n, json.dumps(at), flush=True)
     if at: await tapAt(pg, at)
     return n
-FEEDAT = """(v => { """ + PANEL + """ const p = panelAt(CUBEVR.facing([0, 1.6, 0]) + 1.12, .02, 1.8, 1.1, 1.24); return at(p, .5, v / 1240); })"""
-FT = "[...document.querySelectorAll('#ft .fi')].slice(0, 3).map(e => e.dataset.tx)"
+STRIPAT = """(k => { """ + PANEL + """ const az = CUBEVR.facing([0, 1.6, 0]) + .36, ph = .8, p = panelAt(az, .09 - ph / 2 / 1.5, 1.5, .95, ph); return at(p, k ? 950 / 1024 : 74 / 1024, 52 / 1024 * .95 / ph); })"""
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
         await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
         pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-        await step('load', pg.goto(BASE + 'block-cube.html#art=969219', wait_until='domcontentloaded', timeout=120000))
+        await step('load', pg.goto(BASE + 'block-cube.html#art=969214', wait_until='domcontentloaded', timeout=120000))
         for k in range(50):
             await pg.wait_for_timeout(3000)
             try:
@@ -94,27 +93,16 @@ async def main():
                 if i.get('placed') and i.get('reading') is None: break
             except Exception: pass
         await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
-        await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
+        await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969214', 180)
         await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
-        # the feed board: the ray on the first transaction joining the next block (lit up), then a tap
-        await pg.evaluate('X.turn(1.12, 0)'); await pg.wait_for_timeout(1500)
-        await pg.evaluate(f"X.aimAt({json.dumps(await pg.evaluate(FEEDAT + '(880)'))})"); await pg.wait_for_timeout(1500); await shot(pg, 'g1-feed-item-lit')
-        print('FEED BEFORE TAP', json.dumps(await step('ft', pg.evaluate(FT))), flush=True)
-        await pg.evaluate('X.tap()')
-        for k in range(20):
-            await pg.wait_for_timeout(2000); o = await step('state', pg.evaluate(STATE))
-            if o and o['out']: break
-        print('FEED OUT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
-        await pg.evaluate('X.turn(0.15, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, 'g2-feed-tx-out-with-facts')
-        # the keypad: type 969,211, then LIVE
-        await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1500); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
-        await pg.evaluate('X.turn(0, -0.05)'); await pg.wait_for_timeout(1500); await shot(pg, 'g3-keypad-with-live')
-        for k in ['9', '6', '9', '2', '1', '1', 'GO']: await tapAt(pg, await pg.evaluate(KEYAT + f"('{k}')")); await pg.wait_for_timeout(400)
-        await waitCube(pg, 'KEYPAD 969211', 180)
-        await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1500); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
-        await tapAt(pg, await pg.evaluate(KEYAT + "('LIVE')")); await pg.wait_for_timeout(8000)
-        print('AFTER LIVE', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
-        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(4000); await shot(pg, 'g4-after-live')
-        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(2000)
+        await tab(pg, 0); await chip(pg, 'text'); await outWait(pg, 'OUT text 1')
+        print('WORD', json.dumps(await step('w', pg.evaluate('sel && sel.word'))), flush=True)
+        await pg.evaluate('X.turn(-0.1, -0.08)'); await pg.wait_for_timeout(4000); await shot(pg, 'w1-text-face')
+        for k in range(3):
+            await tapAt(pg, await pg.evaluate(STRIPAT + '(1)')); await pg.wait_for_timeout(3500)
+            print('WORD', k + 2, json.dumps(await step('w', pg.evaluate('sel && sel.word'))), flush=True)
+            await shot(pg, f'w{k + 2}-text-face-next')
+        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(4000)
+        await pg.evaluate("FEED.close && FEED.close()"); await pg.wait_for_timeout(3000); await shot(pg, 'w9-screen-cube')
         await c.close(); await b.close()
 asyncio.run(main())
