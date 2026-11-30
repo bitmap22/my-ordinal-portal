@@ -1,4 +1,4 @@
-# One-off, test only (run 25: the new headset room, feed board fixed): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (run 26: the whole room played: keypad, row pull, card kept): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -97,7 +97,29 @@ async def main():
         await pg.evaluate('X.turn(0.25, -0.05)'); await pg.wait_for_timeout(1500); await shot(pg, 'q8-room-facts')
         await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(800); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
         await pg.evaluate('X.turn(0, -0.05)'); await pg.wait_for_timeout(1500); await shot(pg, 'q9-room-keypad')
+        # type another block on the keypad (969,211: the other robot cat's block)
+        for k in ['9', '6', '9', '2', '1', '1', 'GO']: await tapAt(pg, await pg.evaluate(KEYAT + f"('{k}')")); await pg.wait_for_timeout(400)
+        await waitCube(pg, 'KEYPAD 969211', 180)
+        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'q10-room-typed-969211')
+        # pull the block row along by about three blocks, let go, then tap the middle block
+        await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1000)
+        await pg.evaluate(f"X.aimAt({json.dumps(await pg.evaluate(ROWAT + '(0)'))})"); await pg.evaluate('X.down()'); await pg.wait_for_timeout(200)
+        for k in range(1, 11): await pg.evaluate(f"X.aimAt({json.dumps(await pg.evaluate(ROWAT + f'({k * .3})'))})"); await pg.wait_for_timeout(120)
+        await shot(pg, 'q11-room-row-pulled'); await pg.evaluate('X.up()'); await pg.wait_for_timeout(2500)
+        await tapAt(pg, await pg.evaluate(ROWAT + '(0)'))
+        await waitCube(pg, 'ROW TAP', 180)
+        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'q12-room-row-tapped-block')
+        # a parcel out (the first inscription), then take the headset off: the card stays on the screen
+        await pg.evaluate('X.turn(0, -0.62)'); await pg.wait_for_timeout(1500)
+        ch = await step('chip2', pg.evaluate(CHIPAT + "('inscriptions')")); print('CHIP2 AT', json.dumps(ch), flush=True)
+        if ch: await tapAt(pg, ch)
+        for k in range(20):
+            await pg.wait_for_timeout(3000); o = await step('state', pg.evaluate(STATE))
+            if o and o['out']: break
+        print('OUT2', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
+        await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, 'q13-room-parcel-out')
         await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(5000)
         print('LEFT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
+        await shot(pg, 'q14-headset-off-card-kept')
         await c.close(); await b.close()
 asyncio.run(main())
