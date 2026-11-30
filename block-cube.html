@@ -6485,6 +6485,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   function end() { mFree(); for (const t of st.tex.values()) gl.deleteTexture(t); st.tex.clear(); st.layer = null; st.sess = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   return {layer, place, draw, pickRoom, end, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
     facing: C => Math.atan2(st.T[0] - C[0], -(st.T[2] - C[2])),   // (which way the cube stands from you)
+    baseEl: C => Math.atan2(st.T[1] - C[1], Math.max(.3, Math.hypot(st.T[0] - C[0], st.T[2] - C[2]) - S / 2 * st.sc)),   // (how far down you look to see the foot of the cube's near side)
     out: pPut, model: mPut, modelOn: () => !!st.m, modelHit: mHit, get spin() { return st.m ? st.m.spin : 0; }, set spin(v) { if (st.m) st.m.spin = v; }, hold(on) { if (st.m) st.m.held = !!on; },
     outInfo: () => st.m && {kind: st.m.kind, moving: !!st.m.A, size: +(st.m.k * (st.m.kind === 'parcel' ? st.m.big : st.m.R * 2)).toFixed(3), at: st.m.at.map(e => +e.toFixed(3)), shadow: !!st.m.shOk, parts: st.m.D ? st.m.D.length : 1}};
 })();
@@ -14320,6 +14321,12 @@ o=vec4(c,1.);}`;
   // THE CONSOLE (in front of you, at waist height): in the cube, the parcel types (their three tabs, then the types with how many of
   // each), three columns either side of the house button; in the art view, the block number over the house button
   const CW = 2000, CTOP = 150, CROW = 120, CCOL = 263;
+  // (30 Nov 2026, bitmap22, of the headset room: "do it all") where each type sits on the console: rows of six, three each side of the
+  // house button; a short last row shared out between the two sides and set in the middle of each, so neither side is left with a gap
+  function chipBox(k, n) {
+    const rows = Math.max(1, Math.ceil(n / 6)), row = Math.floor(k / 6), m = row === rows - 1 ? n - row * 6 : 6, i = k - row * 6, nl = Math.ceil(m / 2), left = i < nl, j = left ? i : i - nl, cnt = left ? nl : m - nl;
+    return {x0: (left ? 40 : 1180) + (3 - cnt) * CCOL / 2 + j * CCOL, y0: CTOP + row * CROW, w: CCOL - 13, h: CROW - 16};
+  }
   function conCube(K) {
     const rows = Math.max(1, Math.ceil(K.chips.length / 6)), H = CTOP + rows * CROW + 26;
     return slotCv('con', JSON.stringify(K), CW, H, (x, W) => {
@@ -14330,9 +14337,11 @@ o=vec4(c,1.);}`;
       const cube = (cx, cy, r, col) => { const P = (pts, f) => { x.beginPath(); pts.forEach(([a, b], k) => k ? x.lineTo(cx + a * r, cy + b * r) : x.moveTo(cx + a * r, cy + b * r)); x.closePath(); x.fillStyle = f; x.fill(); };
         P([[0, -1], [1, -.5], [0, 0], [-1, -.5]], col); P([[-1, -.5], [0, 0], [0, 1.1], [-1, .6]], col); P([[1, -.5], [0, 0], [0, 1.1], [1, .6]], col); P([[0, -1], [1, -.5], [0, 0], [-1, -.5]], 'rgba(255,255,255,.3)'); P([[1, -.5], [0, 0], [0, 1.1], [1, .6]], 'rgba(0,0,0,.32)'); };
       K.chips.forEach((ch, k) => {
-        const row = Math.floor(k / 6), col = k % 6, x0 = col < 3 ? 40 + col * CCOL : 1180 + (col - 3) * CCOL, y0 = CTOP + row * CROW, w = CCOL - 13, h = CROW - 16;
+        const {x0, y0, w, h} = chipBox(k, K.chips.length);
         x.globalAlpha = ch.zero ? .35 : 1; x.fillStyle = ch.pin ? 'rgba(255,255,255,.12)' : 'rgba(18,11,5,.7)'; x.fillRect(x0, y0, w, h); x.lineWidth = ch.pin ? 7 : 2; x.strokeStyle = ch.pin ? ch.css : 'rgba(247,147,26,.28)'; x.strokeRect(x0 + (ch.pin ? 4 : 1), y0 + (ch.pin ? 4 : 1), w - (ch.pin ? 8 : 2), h - (ch.pin ? 8 : 2));
-        cube(x0 + 34, y0 + h / 2 - 4, 18, ch.css); x.textAlign = 'left'; x.fillStyle = ch.pin ? '#fff4dc' : '#f3ead8'; x.font = '700 26px ' + MONO; let nm = ch.name.toUpperCase(); while (x.measureText(nm).width > w - 76 && nm.length > 4) nm = nm.slice(0, -2) + '…'; x.fillText(nm, x0 + 64, y0 + h / 2 - 16);
+        cube(x0 + 34, y0 + h / 2 - 4, 18, ch.css); x.textAlign = 'left'; x.fillStyle = ch.pin ? '#fff4dc' : '#f3ead8';
+        const nm = factSet(x, ch.name.toUpperCase(), w - 76, '700', [26, 24, 22, 20, 18], 1), nl = nm.L.length > 1 ? factSet(x, ch.name.toUpperCase(), w - 76, '700', [22, 20, 18], 2) : nm;   // (the whole name: smaller, then on two lines)
+        x.font = nl.font; nl.L.forEach((l, i) => x.fillText(l, x0 + 64, nl.L.length > 1 ? y0 + 22 + i * (nl.px + 2) : y0 + h / 2 - 16));
         x.fillStyle = ch.pin ? ch.css : '#c9b8a0'; x.font = '700 30px ' + MONO; x.fillText(ch.n, x0 + 64, y0 + h / 2 + 22); x.textAlign = 'center'; x.globalAlpha = 1;
       });
     });
@@ -14348,7 +14357,8 @@ o=vec4(c,1.);}`;
   // the console's place: low in front of you, tilted up to face you (in the art view it comes round with you when you turn well away)
   function conPanel(t) {
     const X = A.xr, cube = X.mode === 'cube', tex = cube ? conCube(kindsInfo()) : conArt(), Wm = cube ? 1.3 : .56, Hm = tex.cv.height / tex.cv.width * Wm;
-    const pn = Object.assign(panelAt(cube ? CUBEVR.facing(X.C) : X.anch || 0, LAY.cEl, LAY.cD, Wm, Hm), {kind: 'con', tex, H: tex.cv.height}), n = towardC(pn.P);   // (in the cube it stands in front of the cube, as the boards stand round it)
+    const el = cube ? Math.max(-1.15, Math.min(-.45, CUBEVR.baseEl(X.C) - .04) - Math.atan(Hm / 2 / LAY.cD)) : LAY.cEl;   // (in the cube's room its top edge just under the foot of the cube, so it hides none of it; more rows go downwards)
+    const pn = Object.assign(panelAt(cube ? CUBEVR.facing(X.C) : X.anch || 0, el, LAY.cD, Wm, Hm), {kind: 'con', tex, H: tex.cv.height}), n = towardC(pn.P);   // (in the cube it stands in front of the cube, as the boards stand round it)
     const hv = cube ? (CTOP + (tex.cv.height - CTOP - 26) / 2) / tex.cv.height : 336 / 460, hs = cube ? Math.min(.17, (tex.cv.height - CTOP - 26) / tex.cv.height * Hm * .9) : .12;   // (where the house button sits on it)
     X.con = {P: pn.P.map((e, a) => e + pn.Y[a] * (.5 - hv) * Hm + n[a] * .006), X: pn.X, Y: pn.Y, s: hs};
     return pn;
@@ -14357,8 +14367,7 @@ o=vec4(c,1.);}`;
     const X = A.xr, px = u * CW, py = v * pn.H;
     if (X.mode !== 'cube') { if (v < 230 / 460) kpOpen(); return; }   // (the art view's: the block number opens the keypad)
     if (py < CTOP - 10) { const k = Math.floor((px - 430) / 390); if (k >= 0 && k < 3 && kTabs[k]) { kTabs[k].click(); cubeBack(); } return; }
-    const row = Math.floor((py - CTOP) / CROW), col = px >= 40 && px < 40 + 3 * CCOL ? Math.floor((px - 40) / CCOL) : px >= 1180 && px < 1180 + 3 * CCOL ? 3 + Math.floor((px - 1180) / CCOL) : -1; if (col < 0) return;
-    const K = kindsInfo(), ch = K.chips[row * 6 + col]; if (!ch || ch.zero) return;
+    const K = kindsInfo(), ch = K.chips.find((c, k) => { const b = chipBox(k, K.chips.length); return px >= b.x0 && px <= b.x0 + b.w && py >= b.y0 && py <= b.y0 + b.h; }); if (!ch || ch.zero) return;
     const c = kChips.find(c => c.i === ch.i); if (!c) return; c.el.click();
     if (pinK === ch.i && sel) { const R = towardCube(); X.selT = sel; X.mdlSt = null; cubeFacts(R); cubeOut(sel, R); }   // (the first of the type, out in front of you)
     else cubeBack();
