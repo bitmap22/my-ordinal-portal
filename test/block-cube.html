@@ -13427,12 +13427,16 @@ const ART = (() => {
   const Q = {busy: 0, max: 4};
   function pump() {
     while (Q.busy < Q.max) {
-      let best = null, bd = 1e9; for (const p of A.P) if (p.want && !p.got && !p.err && !p.busy) { const d = p.dist == null ? 9 : p.dist; if (d < bd) { bd = d; best = p; } }
-      if (!best) return; best.busy = true; Q.busy++;
+      const now = performance.now(); let best = null, bd = 1e9;
+      for (const p of A.P) if (p.want && !p.got && !p.busy && (!p.err || again(p, now))) { const d = p.dist == null ? 9 : p.dist; if (d < bd) { bd = d; best = p; } }
+      if (!best) return; best.busy = true; best.err = null; Q.busy++;
       const my = A.ask;
-      (best.kind === 'pic' ? loadPic(best) : loadModel(best)).catch(() => { best.err = 'x'; }).finally(() => { best.busy = false; Q.busy--; if (my === A.ask) pump(); else letGo(best); });
+      (best.kind === 'pic' ? loadPic(best) : loadModel(best)).catch(() => { best.err = 'x'; }).finally(() => { best.busy = false; Q.busy--; if (best.err === 'x') { best.errT = performance.now(); best.tries = (best.tries || 0) + 1; } if (my === A.ask) pump(); else letGo(best); });
     }
   }
+  // a piece that could not be read or opened is tried again, three times in all, a little later each time (a site that was busy, a
+  // connection that dropped): only then is it CAN'T SHOW
+  const again = (p, now) => p.err === 'x' && (p.tries || 0) < 3 && now - (p.errT || 0) > 6000 * (p.tries || 1), gaveUp = p => p.err && (p.err !== 'x' || (p.tries || 0) >= 3);
   async function loadPic(p) {
     const ty = p.ct || 'image/png'; let b = p.bytes;
     if (!b) { b = await bytesOf(p); if (svgNeedsFill(b, ty)) { try { b = await svgFill(b); } catch (e) {} } }
@@ -13721,7 +13725,7 @@ o=vec4(c,1.);}`;
       // where each block starts: a thin line, and its number above its first column; at an end, the block being read there
       if (A.cR >= A.cL) { const c0 = lookC();
         for (let c = Math.max(A.cL, c0 - COLS / 2 + 1); c <= Math.min(A.cR, c0 + COLS / 2); c++) { const col = A.cols.get(c); if (!col || !col.first) continue;
-          const L = place({az: (c - .5) * DA - A.spin, el: 0}, C), T = place({az: c * DA - A.spin, el: .9}, C);
+          const L = place({az: (c - .5) * DA - A.spin, el: 0}, C), T = place({az: c * DA - A.spin, el: Math.max(...col.ps.map(p => p.el)) + .25}, C);
           quad(L.P, L.X, L.Y, .05, 2.6, 4, [.97, .58, .1, .85], null, 0); quad(T.P, T.X, T.Y, .8, .125, 0, [1, 1, 1, .9], textTex(fmt(col.h)), 0); }
         for (const [c, rd, fl] of [[A.cR + 1, A.readR, A.failR], [A.cL - 1, A.readL, A.failL]]) { const w = rd != null ? 'READING BLOCK ' + fmt(rd) : fl ? 'BLOCK ' + fmt(fl.h) + ' NOT READ YET' : null; if (!w || Math.abs(c - c0) > COLS / 2) continue;
           const L = place({az: c * DA - A.spin, el: 0}, C); quad(L.P, L.X, L.Y, 1.1, .17, 0, [1, 1, 1, .9], textTex(w), 0); } }
@@ -13779,7 +13783,7 @@ o=vec4(c,1.);}`;
   // the card in a piece's place while it is read, or when it is not shown (with why)
   function cardTex(p) {
     if (p.err === 'noshape') return label('noshape', 'NO SHAPE');
-    if (p.err) return label('x', 'CAN’T SHOW');
+    if (gaveUp(p)) return label('x', 'CAN’T SHOW');
     if (!p.got && !p.v) return label('wait', '…');
     if (p.v === 'adult') return label('adult', '18+');
     if (p.v === 'unchecked') return label('unch', 'NOT CHECKED');
@@ -14015,7 +14019,7 @@ o=vec4(c,1.);}`;
   // turn to a piece (an agent's pick: the person at the screen sees what was picked, in front of them)
   function face(p) { if (A.xr || !p) return; A.spin = p.c * DA - A.yaw; if (!A.moOn) A.pitch = p.el; }
   // for an AI agent (the kit's artView): what a person sees, in words
-  const why = p => p.err ? (p.err === 'noshape' ? 'a 3D file with no shape' : p.err === 'big' ? 'too big to open here' : 'could not be shown') : p.v === 'adult' ? 'hidden: it may be adult (18+)' : p.v === 'unchecked' && !shows(p) ? 'not checked: it waits for a person to choose' : p.v === 'ok' && !shows(p) ? 'Family mode: it waits for a person to choose' : !p.got ? 'still being read' : null;
+  const why = p => gaveUp(p) ? (p.err === 'noshape' ? 'a 3D file with no shape' : p.err === 'big' ? 'too big to open here' : 'could not be shown (tried three times)') : p.err ? 'still being read' : p.v === 'adult' ? 'hidden: it may be adult (18+)' : p.v === 'unchecked' && !shows(p) ? 'not checked: it waits for a person to choose' : p.v === 'ok' && !shows(p) ? 'Family mode: it waits for a person to choose' : !p.got ? 'still being read' : null;
   function info() {
     const S = A.on ? slots() : [], one = p => ({n: p.n, block: p.h, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined}), B = [];
     for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col && col.first) B.push(col.h); }
