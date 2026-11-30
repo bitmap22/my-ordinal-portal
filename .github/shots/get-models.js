@@ -17,6 +17,6 @@ function body(hex) {   // the first envelope's body (OP_FALSE OP_IF "ord" ... OP
   fs.mkdirSync('models', {recursive: true});
   for (const id of ['77f8ee1f1443846fd85ec54d725db393329711d31ba09ff949304745fb72f90ci0', 'd54987227b4c4c835ebc4b557c5a0dcbe8a551dad8e2e3b6de35c6ae06df7a3bi0']) {
     await wait(1000); const tx = await (await fetch('https://mempool.space/api/tx/' + id.slice(0, 64))).json();
-    for (const v of tx.vin) for (const w of v.witness || []) { const B = body(w); if (B && B.length) { fs.writeFileSync('models/' + id.slice(0, 8) + '.glb', B); console.log('FILE', id, B.length, B.subarray(0, 4).toString()); } }
+    for (const v of tx.vin) for (const w of v.witness || []) { const B = body(w); if (B && B.length) { fs.writeFileSync('models/' + id.slice(0, 8) + '.glb', B); console.log('FILE', id, B.length, B.subarray(0, 4).toString()); const b64 = B.toString('base64'); for (let i = 0; i < b64.length; i += 4000) console.log('B64', id.slice(0, 8), b64.slice(i, i + 4000)); } }
   }
 })();
