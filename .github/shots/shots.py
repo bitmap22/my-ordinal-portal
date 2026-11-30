@@ -1,4 +1,4 @@
-# One-off, test only (sharp headset: before on main, after on vr-sharp; a Quest 3's pixels): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (sharp headset: a Quest 3's pixels, and the step down when frames come late): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -97,7 +97,7 @@ async def room(c, base, tag):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        for tag, base in [('before', 'http://127.0.0.1:8766/'), ('after', BASE)]:
+        for tag, base in []:
             c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
             await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
             pg = await room(c, base, tag)
@@ -109,7 +109,7 @@ async def main():
         c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, user_agent=UA_QUEST); await c.route('**/*', route)
         await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
         pg = await room(c, BASE, 'quest')
-        for k in range(10):
+        for k in range(12):
             print('QUEST PIXELS', k * 4, 's', json.dumps(await step('px', pg.evaluate('ART.info().headsetPixels'))), flush=True); await pg.wait_for_timeout(4000)
         await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(2000); await shot(pg, 's-quest-room')
         await c.close(); await b.close()
