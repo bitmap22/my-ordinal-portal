@@ -14147,7 +14147,7 @@ o=vec4(c,1.);}`;
     $f.scrollTop = 0; $f.classList.add('on');
   }
   function unpick() { A.sel = null; $f.classList.remove('on'); if (A.xr) dropPanels(q => q.kind === 'facts'); }
-  function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex && q.kind !== 'plate' && q.kind !== 'blk') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
+  function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex instanceof WebGLTexture && q.kind !== 'plate') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
 
   /* ---- a block ---- */
   function say(a, b) { $y.innerHTML = a ? vwEsc(a) + (b ? '<small>' + vwEsc(b) + '</small>' : '') : ''; $y.classList.toggle('on', !!a); A.said = a ? [a, b || ''] : null; if (A.xr) A.xr.say = A.said; }
@@ -14206,10 +14206,10 @@ o=vec4(c,1.);}`;
     if (how === 'end') { if (X.hold && X.hold.row != null) X.rowTo = Math.round(X.rowOff); X.hold = null; if (X.mode === 'cube') CUBEVR.hold(false); return; }
     if (X.hold && X.hold.moved) return;   // (a pull that turned the art round you, not a tap)
     // the keypad, the block plate, a facts panel, then a piece
-    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'home') return swap(); if (pn.kind === 'blk') { if (pn.it.cur) return kpOpen(); if (pn.it.go) { cubeBack(); pn.it.go(); } return; } if (pn.kind === 'facts' && X.mode === 'cube') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3] && X.mdlSt && X.mdlSt.id) { A.showOk.add(X.mdlSt.id); return cubeModel(X.selT, true); } return cubeBack(); } if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
+    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'home') return swap(); if (pn.kind === 'blk') { if (pn.it.cur) return kpOpen(); if (pn.it.go) { cubeBack(); pn.it.go(); } return; } if (pn.kind === 'kbtn') { X.kindsOn = !X.kindsOn; if (X.kindsOn) dropPanels(q => q.kind === 'kp'); return; } if (pn.kind === 'kinds') return kindsPress(pn, u); if (pn.kind === 'facts' && X.mode === 'cube') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3] && X.mdlSt && X.mdlSt.id) { A.showOk.add(X.mdlSt.id); return cubeModel(X.selT, true); } return cubeBack(); } if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
     if (plateHit(R)) return kpOpen();
     if (X.mode === 'cube') {
-      if (CUBEVR.modelHit(R.o, R.d)) return;   // (a tap on what is out: it stays out)
+      if (CUBEVR.modelHit(R.o, R.d)) { if (pinK != null && X.selT) kindsNext(); return; }   // (a tap on what is out: it stays out; with a type lit, the next of that type)
       const t = CUBEVR.pickRoom(R.o, R.d); if (!t || t === X.selT) return cubeBack();
       X.selT = t; X.mdlSt = null; try { select(t); } catch (e) {} cubeFacts(R); return cubeOut(t, R);
     }
@@ -14237,7 +14237,7 @@ o=vec4(c,1.);}`;
   // the block plate at your feet, and its keypad
   function plateHit(R) { const X = A.xr; if (!X || !X.C) return false; const fy = X.floorY, t = (fy + .02 - R.o[1]) / R.d[1]; if (!(t > 0)) return false; const q = [R.o[0] + R.d[0] * t - X.C[0], R.o[2] + R.d[2] * t - X.C[2]], az = X.anch || 0; const fx = Math.sin(az), fz = -Math.cos(az); const along = q[0] * fx + q[1] * fz, side = q[0] * -fz + q[1] * fx; return along > .45 && along < 1.15 && Math.abs(side) < .45; }
   function kpOpen() {
-    const X = A.xr; if (!X) return; dropPanels(q => q.kind === 'kp'); X.kp = '';
+    const X = A.xr; if (!X) return; dropPanels(q => q.kind === 'kp'); X.kp = ''; X.kindsOn = false;
     X.panels.push(Object.assign(panelAt(X.anch || 0, -.35, 1.3, .7, .82), {kind: 'kp', tex: kpTex('')}));
   }
   const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '←', '0', 'GO'];
@@ -14265,7 +14265,7 @@ o=vec4(c,1.);}`;
   async function cubeTo(h) { try { if (A.xr && A.xr.mode === 'cube' && h !== (cur && cur.height)) cubeBack(); if (room) await roomExit(); if (h >= 0 && !(cur && cur.height === h)) go(h); } catch (e) {} }   // (the cube shows the block; out of a hall first)
   function swap() {
     const X = A.xr; if (!X || typeof CUBEVR === 'undefined') return; const s = X.s;
-    dropPanels(q => q.kind === 'facts' || q.kind === 'kp'); unpick(); X.selT = null; X.mdlSt = null; X.mdlAsk = (X.mdlAsk || 0) + 1; CUBEVR.model(null);
+    dropPanels(q => q.kind === 'facts' || q.kind === 'kp'); unpick(); X.selT = null; X.mdlSt = null; X.kindsOn = false; X.mdlAsk = (X.mdlAsk || 0) + 1; CUBEVR.model(null);
     if (X.mode !== 'cube') {
       try { s.updateRenderState({baseLayer: CUBEVR.layer(s, X.ar)}); } catch (e) { return; }
       X.mode = 'cube'; CUBEVR.place(X.C, X.look || 0, X.floorY); cubeTo(A.h);
@@ -14337,6 +14337,61 @@ o=vec4(c,1.);}`;
     }
     if (ask != null && !held && Math.abs(X.rowTo - X.rowOff) < .5 && performance.now() - (X.rowAsk || 0) > 1500) { X.rowAsk = performance.now(); wantOlder(ask); }   // (gently: one ask at a time)
   }
+  // (30 Nov 2026, bitmap22 said yes to the parcel types in a headset) THE PARCEL TYPES IN A HEADSET: the screen's PARCEL TYPES row (its
+  // three tabs, and the types in the open one with how many of each the block holds) on a panel, opened by a round button low on your
+  // right, the house button's twin on your left. A type lights its parcels up as on screen (the rest turn to glass) and the first of
+  // them comes out in front of you; tap the one that is out for the next of that type (as the card's arrows step on screen); the lit
+  // type tapped again puts them all back.
+  function kindsInfo() {   // the screen's row as it stands
+    const tabs = kTabs.map(b => ({name: (b.textContent || '').trim(), on: +b.dataset.g === tabG, none: b.classList.contains('none')}));
+    const chips = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none').map(c => ({i: c.i, name: TYPES[c.i].name, css: TYPES[c.i].css, n: (c.n.textContent || '').trim(), zero: c.el.classList.contains('zero'), pin: pinK === c.i}));
+    return {tabs, chips};
+  }
+  const KW = 1000, KTOP = 130, KROW = 86;
+  function kindsCard(K) {
+    const X = A.xr, C = X.rowCv || (X.rowCv = new Map()), key = 'k|' + JSON.stringify(K); let c = C.get(key); if (c) { c.used = performance.now(); return c; }
+    const rows = Math.ceil(K.chips.length / 2), H = KTOP + Math.max(1, rows) * KROW + 24, M = 'ui-monospace,Menlo,monospace';
+    c = document.createElement('canvas'); c.width = KW; c.height = H; const x = c.getContext('2d');
+    x.fillStyle = 'rgba(12,9,7,.95)'; x.fillRect(0, 0, KW, H); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, KW - 4, H - 4);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    K.tabs.forEach((t, k) => { const x0 = 24 + k * (KW - 48) / 3, w = (KW - 48) / 3 - 16; x.globalAlpha = t.none && !t.on ? .45 : 1; x.fillStyle = t.on ? 'rgba(247,147,26,.16)' : 'rgba(18,11,5,.6)'; x.fillRect(x0, 26, w, 76); x.lineWidth = 3; x.strokeStyle = t.on ? 'rgba(247,147,26,.85)' : 'rgba(247,147,26,.3)'; x.strokeRect(x0, 26, w, 76); x.fillStyle = t.on ? '#ffb04a' : '#a08b72'; x.font = '700 26px ' + M; x.fillText(t.name, x0 + w / 2, 64); x.globalAlpha = 1; });
+    if (!K.chips.length) { x.fillStyle = '#9a8a72'; x.font = '600 26px ' + M; x.fillText('none in this block', KW / 2, KTOP + KROW / 2); }
+    const cube = (cx, cy, r, col) => { const P = (pts, f) => { x.beginPath(); pts.forEach(([a, b], k) => k ? x.lineTo(cx + a * r, cy + b * r) : x.moveTo(cx + a * r, cy + b * r)); x.closePath(); x.fillStyle = f; x.fill(); };   // (the screen chip's little cube)
+      P([[0, -1], [1, -.5], [0, 0], [-1, -.5]], col); P([[-1, -.5], [0, 0], [0, 1.1], [-1, .6]], col); P([[1, -.5], [0, 0], [0, 1.1], [1, .6]], col); x.fillStyle = 'rgba(255,255,255,.28)'; P([[0, -1], [1, -.5], [0, 0], [-1, -.5]], 'rgba(255,255,255,.28)'); x.fillStyle = 'rgba(0,0,0,.35)'; P([[1, -.5], [0, 0], [0, 1.1], [1, .6]], 'rgba(0,0,0,.3)'); };
+    K.chips.forEach((ch, k) => {
+      const col = k % 2, row = Math.floor(k / 2), x0 = 24 + col * (KW - 48) / 2, y0 = KTOP + row * KROW, w = (KW - 48) / 2 - 16, h = KROW - 14;
+      x.globalAlpha = ch.zero ? .35 : 1; x.fillStyle = ch.pin ? 'rgba(255,255,255,.1)' : 'rgba(18,11,5,.6)'; x.fillRect(x0, y0, w, h); x.lineWidth = ch.pin ? 6 : 2; x.strokeStyle = ch.pin ? ch.css : 'rgba(247,147,26,.25)'; x.strokeRect(x0 + (ch.pin ? 3 : 1), y0 + (ch.pin ? 3 : 1), w - (ch.pin ? 6 : 2), h - (ch.pin ? 6 : 2));
+      cube(x0 + 38, y0 + h / 2, 17, ch.css); x.textAlign = 'left'; x.fillStyle = ch.pin ? '#fff4dc' : '#f3ead8'; x.font = '700 25px ' + M; let nm = ch.name.toUpperCase(); while (x.measureText(nm).width > w - 170 && nm.length > 4) nm = nm.slice(0, -2) + '…'; x.fillText(nm, x0 + 70, y0 + h / 2);
+      x.textAlign = 'right'; x.fillStyle = ch.pin ? ch.css : '#c9b8a0'; x.font = '700 26px ' + M; x.fillText(ch.n, x0 + w - 18, y0 + h / 2); x.textAlign = 'center'; x.globalAlpha = 1;
+    });
+    c.used = performance.now(); C.set(key, c); return c;
+  }
+  function kindsBtnCard(on) {
+    const X = A.xr, C = X.rowCv || (X.rowCv = new Map()), key = 'kb|' + on; let c = C.get(key); if (c) { c.used = performance.now(); return c; }
+    c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    x.beginPath(); x.arc(128, 128, 120, 0, 7); x.fillStyle = on ? 'rgba(60,34,8,.96)' : 'rgba(14,10,7,.94)'; x.fill(); x.lineWidth = 8; x.strokeStyle = '#f7931a'; x.stroke();
+    x.save(); x.translate(128, 132); x.lineWidth = 7; x.lineJoin = 'round'; x.strokeStyle = '#ffd29a';   // (three little cubes: the parcel types)
+    for (const [dx, dy] of [[-30, 22], [30, 22], [0, -30]]) { x.beginPath(); x.moveTo(dx, dy - 26); x.lineTo(dx + 26, dy - 13); x.lineTo(dx + 26, dy + 15); x.lineTo(dx, dy + 28); x.lineTo(dx - 26, dy + 15); x.lineTo(dx - 26, dy - 13); x.closePath(); x.moveTo(dx - 26, dy - 13); x.lineTo(dx, dy); x.lineTo(dx + 26, dy - 13); x.moveTo(dx, dy); x.lineTo(dx, dy + 28); x.stroke(); }
+    x.restore(); c.used = performance.now(); C.set(key, c); return c;
+  }
+  function kindsPanels() {   // each frame, in the cube: the round button, and the panel while it is open
+    const X = A.xr, az = X.anch || 0;
+    X.panels.push(Object.assign(panelAt(az + .42, -.5, 1.05, .2, .2), {kind: 'kbtn', tex: {cv: kindsBtnCard(!!X.kindsOn)}, a: .97, round: true}));
+    if (!X.kindsOn) return; const K = kindsInfo(), cv = kindsCard(K), h = cv.height / KW * .9;
+    X.panels.push(Object.assign(panelAt(az, -.3, 1.25, .9, h), {kind: 'kinds', K, H: cv.height, tex: {cv}}));
+  }
+  const towardCube = () => { const X = A.xr, az = CUBEVR.facing(X.C), el = -.15; return {o: (X.head || X.C).slice(), d: [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]}; };
+  function kindsPress(pn, [u, v]) {
+    const X = A.xr, px = u * KW, py = v * pn.H;
+    if (py < KTOP - 10) { const k = Math.max(0, Math.min(2, Math.floor((px - 24) / ((KW - 48) / 3)))); if (kTabs[k]) { kTabs[k].click(); cubeBack(); } return; }
+    const ch = pn.K.chips[Math.floor((py - KTOP) / KROW) * 2 + (px < KW / 2 ? 0 : 1)]; if (!ch || ch.zero) return;
+    const c = kChips.find(c => c.i === ch.i); if (!c) return; c.el.click();
+    if (pinK === ch.i && sel) { X.kindsOn = false; const R = towardCube(); X.selT = sel; X.mdlSt = null; cubeFacts(R); cubeOut(sel, R); }   // (the first of the type, out in front of you)
+    else cubeBack();
+  }
+  function kindsNext() {   // the next parcel of the lit type, out where the last one was
+    const X = A.xr, was = sel; stepTo(1, true); if (!sel || sel === was) return; const R = X.outR || towardCube(); X.selT = sel; X.mdlSt = null; cubeFacts(R); cubeOut(sel, R);
+  }
   function cubeBack() {   // what is out goes back, its facts with it
     const X = A.xr; if (!X) return; X.selT = null; X.mdlSt = null; X.mdlAsk = (X.mdlAsk || 0) + 1; try { CUBEVR.model(null); } catch (e) {} try { select(null); } catch (e) {} unpick();
   }
@@ -14344,7 +14399,7 @@ o=vec4(c,1.);}`;
   // information card beside it") the parcel you tap flies out of the cube to just in front of you, a little to the left of where you
   // pointed, its facts to the right; a 3D model's then comes to life
   function cubeOut(t, R) {
-    const X = A.xr, H = X.head || X.C, az = Math.atan2(R.d[0], -R.d[2]) - .34, el = -.11, ce = Math.cos(el);
+    A.xr.outR = R; const X = A.xr, H = X.head || X.C, az = Math.atan2(R.d[0], -R.d[2]) - .34, el = -.11, ce = Math.cos(el);
     const P = [H[0] + Math.sin(az) * ce, H[1] + Math.sin(el), H[2] - Math.cos(az) * ce], from = R.o.map((e, a) => e + R.d[a] * 2.2);
     try { CUBEVR.out(t, {P, from}); } catch (e) {}
     cubeModel(t, false);
@@ -14412,12 +14467,12 @@ o=vec4(c,1.);}`;
       const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) { if (X.mode === 'cube') { if (CUBEVR.modelOn()) CUBEVR.spin += gp.axes[2] * 1.6 / 60; else CUBEVR.turn(-gp.axes[2] * 1.6 / 60); } else A.spin += gp.axes[2] * 1.6 / 60; }
     }
     // the block plate, on the floor in front of you; and a word while a block is read (or has no art), in front of you
-    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say' && q.kind !== 'home' && q.kind !== 'blk');
+    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say' && q.kind !== 'home' && q.kind !== 'blk' && q.kind !== 'kbtn' && q.kind !== 'kinds');
     if (X.say) { const key = X.say.join('|'); if (!X.sayP || X.sayP.key !== key) { if (X.sayP) gl.deleteTexture(X.sayP.tex); const [a, b] = X.say; X.sayP = {key, tex: canvasPanel(1024, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 40px ui-monospace,Menlo,monospace'; x.fillText(a, 512, b ? 78 : 100); if (b) { x.fillStyle = '#9a8a72'; x.font = '600 28px ui-monospace,Menlo,monospace'; x.fillText(b, 512, 138); } })}; }
       X.panels.push(Object.assign(panelAt(yw, -.08, 1.6, 1.1, .215), {kind: 'say', tex: X.sayP.tex})); }
     else if (X.sayP) { gl.deleteTexture(X.sayP.tex); X.sayP = null; }
     { const az = X.anch || 0, P = [X.C[0] + Math.sin(az) * .8, X.floorY + .01, X.C[2] - Math.cos(az) * .8]; X.panels.unshift({kind: 'plate', P, X: [Math.cos(az), 0, Math.sin(az)], Y: [Math.sin(az), 0, -Math.cos(az)], w: .7, h: .2, tex: plateTex()}); }
-    if (typeof CUBEVR !== 'undefined') { if (X.mode === 'cube') try { rowPanels(t); } catch (e) {} X.panels.push(homePanel(t)); }
+    if (typeof CUBEVR !== 'undefined') { if (X.mode === 'cube') { try { rowPanels(t); } catch (e) {} try { kindsPanels(); } catch (e) {} } X.panels.push(homePanel(t)); }
     const L = fr.session.renderState.baseLayer, views = pose.views.map((v, k) => { const vp = L.getViewport(v); return {fb: L.framebuffer, vp: [vp.x, vp.y, vp.width, vp.height], Pm: Array.from(v.projectionMatrix), V: Array.from(v.transform.inverse.matrix), eye: [v.transform.position.x, v.transform.position.y, v.transform.position.z], clear: k === 0, floor: X.floorY}; });
     if (X.mode === 'cube') { try { CUBEVR.draw(views, X.panels, X.rays, X.ar); } catch (e) { frameErr(e); } return; }
     frameDraw(views, X.C, [yw, Math.asin(Math.max(-1, Math.min(1, fw[1])))], X.ar);
