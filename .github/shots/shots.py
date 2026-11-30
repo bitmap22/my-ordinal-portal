@@ -1,4 +1,4 @@
-# One-off, test only (sharp headset: a Quest 3's pixels, and the step down when frames come late): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (sharp headset: a Quest 3's pixels, and the step down when frames come late: the test says 240 Hz): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -107,7 +107,8 @@ async def main():
             await c.close()
         # a Quest 3 (as its browser says it is): how sharp it draws, and whether it steps down when frames come late (this emulator is slow)
         c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, user_agent=UA_QUEST); await c.route('**/*', route)
-        await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
+        # TEST ONLY: the session says its screen runs at 240 Hz, so this emulator's frames (about 60 a second) come late, as a too-slow headset's would
+        await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR(); { const rq = navigator.xr.requestSession.bind(navigator.xr); navigator.xr.requestSession = async (...a) => { const s = await rq(...a); s.frameRate = 240; return s; }; }')
         pg = await room(c, BASE, 'quest')
         for k in range(12):
             print('QUEST PIXELS', k * 4, 's', json.dumps(await step('px', pg.evaluate('ART.info().headsetPixels'))), flush=True); await pg.wait_for_timeout(4000)
