@@ -13340,8 +13340,10 @@ const FEED = (() => {
 })();
 /* ---- (30 Nov 2026, bitmap22: "a vr/ar mode for swipe mode only ... we show images and models and nothing else so everything is just art
    on chain - we keep it bare minimum with only block number selection option and only if they tap on an image or model do they see the
-   information") THE ART VIEW: a block's pictures and 3D models, and nothing else, all round you.
-   WHAT IS IN IT: every inscription in the block that is a picture or a 3D model, in the block's own order; a delegate that shows a picture
+   information"; "start at the latest image/model and just scroll along back through the blocks and ignore those without images/models - the
+   enter block number with nothing in should say nothing to view in this block and then you just enter another") THE ART VIEW: Bitcoin's
+   pictures and 3D models, and nothing else, all round you, block after block.
+   WHAT IS IN IT: every inscription in a block that is a picture or a 3D model, in the block's own order; a delegate that shows a picture
    or a model counts too (the inscription it shows is read from its own tag, so a collection of a thousand delegates is asked about once).
    Nothing else: no tokens, payments, words, sounds, films or web pages. Pictures come from the block's own bytes where the reader kept
    them, else from ordinals.com's file (asked only as they come into view, a few at a time); 3D models (glTF, GLB, STL, OBJ) are drawn
@@ -13350,9 +13352,12 @@ const FEED = (() => {
    dark 18+ card; one that could not be checked stays a NOT CHECKED card; in Family mode each waits as a card until the person taps it
    and chooses to show it. Nothing is left out: such a piece keeps its place.
    HOW IT IS LAID OUT: on a sphere round you, five rows (one at eye height, two above, two below, the same either way) and sixteen
-   columns round, filled column by column. A block with more than 80 pieces goes on round you like a carousel: turn and the next ones
-   come round, and on round to the start again (a thin orange line marks where the block starts), so every piece is reached and none
-   is held back.
+   columns round, filled column by column, each block in columns of its own (a thin line and its number where it starts). It opens at
+   the newest picture or model (or, from swipe mode or the block box, at that block), and goes on round you: turn right to go back in
+   time, block after block, left to come forward. Blocks with no pictures or 3D models are passed by. Which of the last day's blocks
+   have art is known at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch);
+   older blocks, or ones the list does not know yet, are read here one at a time as you near the end, a word there saying which. A
+   block typed in that has nothing says NOTHING TO VIEW IN BLOCK N, and what was showing stays.
    HOW YOU LOOK ROUND: on a phone or a tablet, by moving it (its motion sensors; on an iPhone the page asks first); by dragging, anywhere;
    in a headset (Quest, Vision Pro: VR) or on an Android phone or a Quest (AR, in your own room) with the VR and AR buttons, which show
    only where the browser can do them. There, pull to turn the art round you (or a thumbstick), and the block plate at your feet opens
@@ -13388,7 +13393,7 @@ const ART = (() => {
     '<div id="arv"></div></form>';
   document.body.appendChild(box);
   const $c = box.querySelector('#arc'), $y = box.querySelector('#ary'), $f = box.querySelector('#arf'), $b = box.querySelector('#arb'), $i = box.querySelector('#ari'), $v = box.querySelector('#arv');
-  const A = {heat: 1, on: false, h: -1, B: null, P: [], ask: 0, yaw: 0, pitch: 0, dyaw: 0, mo: null, moOn: false, drag: null, sel: -1, xr: null, spin: 0, kp: null, t0: 0, raf: 0, showOk: new Set()};
+  const A = {heat: 1, heatT: 1, heats: new Map(), cols: new Map(), byN: new Map(), cL: 0, cR: -1, nR: 0, nL: -1, oldH: -1, newH: -1, newest: true, go: false, busyR: false, busyL: false, readR: null, readL: null, failR: null, failL: null, front: null, on: false, h: -1, P: [], ask: 0, yaw: 0, pitch: 0, dyaw: 0, mo: null, moOn: false, drag: null, sel: null, xr: null, spin: 0, kp: null, t0: 0, raf: 0, showOk: new Set()};
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   let gl = null, GL = null;
 
@@ -13463,19 +13468,73 @@ const ART = (() => {
     p.T = T; p.mats = mats; p.mtex = tex; p.got = true; p.col = [.55, .85, 1];
   }
 
-  /* ---- the layout: five rows on a sphere round you, sixteen columns round, filled column by column ---- */
-  // a small block (up to 16 columns) sits in front of you, its middle straight ahead; a bigger one goes on round you, and on to its start
-  const nCols = () => Math.ceil(A.P.length / ROWS), ring = () => nCols() > COLS;
-  function slots() {
-    const C = nCols(), out = [], look = A.yaw + A.spin, N = A.P.length;
-    if (!C) return out;
-    const put = (col, az) => { const i0 = col * ROWS, m = Math.min(ROWS, N - i0); for (let r = 0; r < m; r++) { const e = m < ROWS ? EL[0] - (r + (ROWS - m) / 2) * (EL[0] - EL[1]) : EL[r]; out.push({i: i0 + r, az, el: e}); } };
-    if (!ring()) { for (let c = 0; c < C; c++) put(c, (c - (C - 1) / 2) * DA); return out; }
-    const c0 = Math.round(look / DA);
-    for (let k = -COLS / 2 + 1; k <= COLS / 2; k++) { const j = c0 + k, col = ((j % C) + C) % C; put(col, j * DA - A.spin); }
+  /* ---- the art list: GitHub's list of the last day's blocks (which have art, and what), read once every ten minutes at most ---- */
+  const LIST_SRC = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/shelves/btc/art.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@shelves/btc/art.json'];
+  function artList() {
+    if (A.listP && performance.now() - A.listT < 6e5) return A.listP;
+    A.listT = performance.now();
+    return A.listP = (async () => {
+      for (const u of LIST_SRC) { try { const r = await fetch(u, {cache: 'no-cache'}); if (!r.ok) continue; const j = await r.json(), M = new Map(); for (const b of j.blocks || []) if (b && b.height >= 0) M.set(b.height, b); return M; } catch (e) {} }
+      return null;   // (no list: every block is read here)
+    })();
+  }
+  // a block's art: from the list where it knows the block, else the block read here
+  async function blockArt(h, e) {
+    if (e && Array.isArray(e.art)) { const k = heatOf(e.r); return {h, heat: k == null ? 1 : k, P: e.art.filter(a => a && a.i && (PIC.test(a.t) || MODEL.test(a.t))).map(a => ({t: {id: a.i.slice(0, 64), idx: a.n, fee: a.f, vsize: a.v, rate: a.v > 0 && a.f != null ? a.f / a.v : null}, id: a.i, j: a.j, of: a.o, ct: a.t, kind: PIC.test(a.t) ? 'pic' : 'model', dg: a.d || null, h}))}; }
+    let B = null; try { B = await rmLoad(h); } catch (x) {} if (!B) return null;
+    let P = []; try { P = await gather(B); } catch (x) {} for (const p of P) p.h = h;
+    const k = heatOf(medianRate(B.txs)); return {h, heat: k == null ? 1 : k, P};
+  }
+
+  /* ---- the layout: one stream of art, block after block, on a sphere round you: five rows, sixteen columns round ---- */
+  const lookC = () => Math.round((A.yaw + A.spin) / DA);
+  function colsOf(seg) {   // a block's own columns: five pieces each, top to bottom; its last column centred up and down
+    const out = []; for (let i = 0; i < seg.P.length; i += ROWS) { const ps = seg.P.slice(i, i + ROWS), m = ps.length; ps.forEach((p, r) => { p.el = m < ROWS ? EL[0] - (r + (ROWS - m) / 2) * (EL[0] - EL[1]) : EL[r]; }); out.push({h: seg.h, ps, first: !i}); }
     return out;
   }
-  const startAz = () => { if (!ring()) return null; const C = nCols(), look = A.yaw + A.spin, j0 = Math.round(look / DA / C) * C; return (j0 - .5) * DA - A.spin; };   // (where the block starts: between its last column and its first)
+  function firstIn(C) { A.spin = Math.min(1.5, (C.length - 1) / 2) * DA - A.yaw; A.ready = true; if (A.said && /^(READING|FINDING)/.test(A.said[0])) say(''); }   // (the first block: its start in front of you)
+  function putRight(seg) {   // an older block, on at the right
+    const was = A.cR < A.cL, C = colsOf(seg); A.heats.set(seg.h, seg.heat);
+    for (const col of C) { const c = ++A.cR; if (was && c < A.cL) A.cL = c; A.cols.set(c, col); for (const p of col.ps) { p.c = c; p.n = A.nR++; A.byN.set(p.n, p); A.P.push(p); } }
+    if (was) firstIn(C);
+  }
+  function putLeft(seg) {   // a newer block, on at the left
+    const C = colsOf(seg); A.heats.set(seg.h, seg.heat);
+    for (let k = C.length - 1; k >= 0; k--) { const col = C[k], c = --A.cL; A.cols.set(c, col); for (let r = col.ps.length - 1; r >= 0; r--) { const p = col.ps[r]; p.c = c; p.n = A.nL--; A.byN.set(p.n, p); A.P.push(p); } }
+  }
+  function reset() {
+    for (const p of A.P) letGo(p); A.P = []; A.cols = new Map(); A.byN = new Map(); A.cL = 0; A.cR = -1; A.nR = 0; A.nL = -1; A.bigs = [];
+    A.busyR = A.busyL = false; A.readR = A.readL = A.failR = A.failL = null; A.front = A.sel = null; A.go = false; A.err = null;
+  }
+  function slots() {
+    const out = []; if (A.cR < A.cL) return out; const c0 = lookC();
+    for (let c = Math.max(A.cL, c0 - COLS / 2 + 1); c <= Math.min(A.cR, c0 + COLS / 2); c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) out.push({p, c, az: c * DA - A.spin, el: p.el}); }
+    return out;
+  }
+  // the next block with art, as you near an end: from the list at once (ten columns ahead), else read here (only when you are within four)
+  function grow() {
+    if (!A.on || !A.go) return; const c0 = lookC(), now = performance.now();
+    if (!A.busyR && A.oldH > 0 && A.cR - c0 < COLS / 2 + 2 && !(A.failR && now - A.failR.t < 15000)) side(1);
+    if (!A.busyL && !A.newest && c0 - A.cL < COLS / 2 + 2 && !(A.failL && now - A.failL.t < 15000)) side(-1);
+  }
+  async function side(d) {   // d 1: back in time (on at the right); -1: forward (on at the left)
+    const my = A.ask, R = d > 0; R ? A.busyR = true : A.busyL = true;
+    try {
+      for (let h = R ? A.oldH - 1 : A.newH + 1; R ? h >= 0 : h <= tipH; h += R ? -1 : 1) {
+        if (my !== A.ask || !A.on) return;
+        const gap = R ? A.cR - lookC() : lookC() - A.cL, L = await artList(), e = L && L.get(h); if (my !== A.ask) return;
+        if (e && Array.isArray(e.art) && !e.art.some(a => a && (PIC.test(a.t) || MODEL.test(a.t)))) { R ? A.oldH = h : A.newH = h; continue; }   // (the list knows it has no art: passed by, unread)
+        if (!(e && Array.isArray(e.art)) && gap >= 4 && A.cR >= A.cL) return;   // (one the list does not know is read only when you are near)
+        if (!(e && Array.isArray(e.art))) { R ? A.readR = h : A.readL = h; if (A.cR < A.cL) say('READING BLOCK ' + fmt(h)); }
+        const seg = await blockArt(h, e); if (my !== A.ask || !A.on) return;
+        R ? A.readR = null : A.readL = null;
+        if (!seg) { const f = {h, t: performance.now()}; R ? A.failR = f : A.failL = f; return; }   // (not read just now: asked again in a while, never passed by)
+        R ? (A.oldH = h, A.failR = null) : (A.newH = h, A.failL = null);
+        if (seg.P.length) { R ? putRight(seg) : putLeft(seg); return; }
+      }
+      if (!R) A.newest = true; else if (A.cR < A.cL) say('NOTHING TO VIEW');
+    } finally { if (my === A.ask) { R ? (A.busyR = false, A.readR = null) : (A.busyL = false, A.readL = null); } }
+  }
 
   /* ---- drawing: a WebGL2 scene of its own (the cube rests while it is up) ---- */
   const VS_Q = `#version 300 es
@@ -13567,6 +13626,11 @@ o=vec4(c,1.);}`;
     if (big) { A.bigs = (A.bigs || []).filter(q => q !== p && q.texS >= 1024); A.bigs.push(p); while (A.bigs.length > 6) { const q = A.bigs.shift(); if (q.tex) { gl.deleteTexture(q.tex); q.tex = null; q.texS = 0; } } }   // (at most six sharp at once: the others are made again, smaller, as they are drawn)
     return p.tex;
   }
+  function textTex(w) {
+    const T = GL.txt || (GL.txt = new Map()); if (T.has(w)) { const t = T.get(w); T.delete(w); T.set(w, t); return t; }
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const x = c.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 64px ui-monospace,Menlo,Consolas,monospace'; x.fillText(w, 512, 82);
+    const t = texFrom(c); T.set(w, t); if (T.size > 48) { const [k, o] = T.entries().next().value; gl.deleteTexture(o); T.delete(k); } return t;
+  }
   // a card's words (18+, NOT CHECKED, FAMILY MODE...), drawn once
   function label(key, a, b) {
     if (GL.labels[key]) return GL.labels[key];
@@ -13630,13 +13694,17 @@ o=vec4(c,1.);}`;
   let lastT = 0;
   function frameDraw(views, C, look, ar) {   // views: [{VP, eye, vp: [x, y, w, h]}]
     const now = performance.now(), dt = Math.min(.1, (now - (lastT || now)) / 1000); lastT = now;
-    const S = slots(), Pv = A.P, fdir = [Math.sin(look[0]) * Math.cos(look[1]), Math.sin(look[1]), -Math.cos(look[0]) * Math.cos(look[1])];
+    const S = slots(), fdir = [Math.sin(look[0]) * Math.cos(look[1]), Math.sin(look[1]), -Math.cos(look[0]) * Math.cos(look[1])];
     // which pieces are wanted (in view now, or near it), and which one is in front of you
-    let best = -1, bd = -1; const want = new Set();
-    for (const s of S) { const p = Pv[s.i]; if (!p) continue; want.add(s.i); const L = place(s, C), d = [L.P[0] - C[0], L.P[1] - C[1], L.P[2] - C[2]], dl = Math.hypot(...d), cs = (d[0] * fdir[0] + d[1] * fdir[1] + d[2] * fdir[2]) / dl; p.dist = 1 - cs; if (cs > bd) { bd = cs; best = s.i; } }
-    for (let i = 0; i < Pv.length; i++) { const p = Pv[i]; p.want = want.has(i); if (p.want) p.seen = now; else if (p.tex || p.gpu || p.img || p.T) letGo(p); }
+    let best = null, bd = -1; const want = new Set();
+    for (const s of S) { const p = s.p; want.add(p); const L = place(s, C), d = [L.P[0] - C[0], L.P[1] - C[1], L.P[2] - C[2]], dl = Math.hypot(...d), cs = (d[0] * fdir[0] + d[1] * fdir[1] + d[2] * fdir[2]) / dl; p.dist = 1 - cs; if (cs > bd) { bd = cs; best = p; } }
+    for (const p of A.P) { p.want = want.has(p); if (p.want) p.seen = now; else if (p.tex || p.gpu || p.img || p.T) letGo(p); }
     trim();
-    if (best >= 0 && bd < Math.cos(DA * .62)) best = -1; A.front = best; pump();   // (the piece nearest the middle of the view, when one is near it)
+    if (best && bd < Math.cos(DA * .62)) best = null; A.front = best; pump();   // (the piece nearest the middle of the view, when one is near it)
+    // the block in front of you: the box says its number, and the sky takes its fees' colour
+    if (A.cR >= A.cL) { const col = A.cols.get(Math.max(A.cL, Math.min(A.cR, lookC()))); if (col && col.h !== A.h) { A.h = col.h; A.heatT = A.heats.has(A.h) ? A.heats.get(A.h) : A.heatT; $i.placeholder = fmt(A.h); } }
+    A.heat += (A.heatT - A.heat) * Math.min(1, dt * 2);
+    grow();
     for (const v of views) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, v.fb || null); gl.viewport(v.vp[0], v.vp[1], v.vp[2], v.vp[3]);
       if (v.clear) { gl.clearColor(0, 0, 0, ar ? 0 : 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
@@ -13650,13 +13718,18 @@ o=vec4(c,1.);}`;
       const quad = (P, X, Y, w, h, k, col, tex, rr) => { gl.uniform3fv(U.P, P); gl.uniform3fv(U.X, X.map(e => e * w)); gl.uniform3fv(U.Y, Y.map(e => e * h)); gl.uniform1i(U.K, k); gl.uniform4fv(U.C, col); gl.uniform2f(U.S, w, h); gl.uniform1f(U.Rr, rr == null ? .03 : rr); gl.bindTexture(gl.TEXTURE_2D, tex || GL.white); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
       // the floor's rings, under you (a headset's floor, else 1.6 m below the eye)
       { const fy = v.floor != null ? v.floor : C[1] - 1.6, fc = feeCol(); for (const [rad, a] of [[1.1, .5], [1.6, .22], [2.4, .1]]) quad([C[0], fy, C[2]], [1, 0, 0], [0, 0, -1], rad * 2, rad * 2, 2, [...fc, a], null, rad); }
-      // where the block starts (a big block, round you)
-      { const az = startAz(); if (az != null) { const L = place({az, el: 0}, C); quad(L.P, L.X, L.Y, .06, 2.6, 4, [.97, .58, .1, .9], null, 0); } }
+      // where each block starts: a thin line, and its number above its first column; at an end, the block being read there
+      if (A.cR >= A.cL) { const c0 = lookC();
+        for (let c = Math.max(A.cL, c0 - COLS / 2 + 1); c <= Math.min(A.cR, c0 + COLS / 2); c++) { const col = A.cols.get(c); if (!col || !col.first) continue;
+          const L = place({az: (c - .5) * DA - A.spin, el: 0}, C), T = place({az: c * DA - A.spin, el: .9}, C);
+          quad(L.P, L.X, L.Y, .05, 2.6, 4, [.97, .58, .1, .85], null, 0); quad(T.P, T.X, T.Y, .8, .125, 0, [1, 1, 1, .9], textTex(fmt(col.h)), 0); }
+        for (const [c, rd, fl] of [[A.cR + 1, A.readR, A.failR], [A.cL - 1, A.readL, A.failL]]) { const w = rd != null ? 'READING BLOCK ' + fmt(rd) : fl ? 'BLOCK ' + fmt(fl.h) + ' NOT READ YET' : null; if (!w || Math.abs(c - c0) > COLS / 2) continue;
+          const L = place({az: c * DA - A.spin, el: 0}, C); quad(L.P, L.X, L.Y, 1.1, .17, 0, [1, 1, 1, .9], textTex(w), 0); } }
       gl.enable(gl.DEPTH_TEST);
       // the pieces: their glow first (behind), then the pictures and cards; the models after, with depth
       const drawn = [];
       for (const s of S) {
-        const p = Pv[s.i]; if (!p) continue; const L = place(s, C), fr = s.i === A.front, sel = s.i === A.sel, k = fr || sel ? 1.06 : 1;
+        const p = s.p, L = place(s, C), fr = p === A.front, sel = p === A.sel, k = fr || sel ? 1.06 : 1;
         drawn.push({p, s, L, k, fr, sel});
       }
       gl.depthMask(false);
@@ -13673,7 +13746,7 @@ o=vec4(c,1.);}`;
       gl.useProgram(GL.m.p); const Um = GL.m.U; gl.uniformMatrix4fv(Um.VP, false, mul(v.Pm, v.V)); gl.uniform3fv(Um.E, v.eye); gl.uniform1i(Um.T, 0); gl.disable(gl.CULL_FACE);
       for (const d of drawn) {
         const {p, L} = d; if (p.kind !== 'model' || !p.got || !shows(p)) continue;
-        const G = modelGpu(p), sc = BOX * .5 * d.k / G.R, a = (calm() ? .5 : now / 1000 * .35 + d.s.i) % (2 * Math.PI), ca = Math.cos(a), sa = Math.sin(a);
+        const G = modelGpu(p), sc = BOX * .5 * d.k / G.R, a = (calm() ? .5 : now / 1000 * .35 + p.n) % (2 * Math.PI), ca = Math.cos(a), sa = Math.sin(a);
         // turned about the upright, then set where the slot is, facing you (its front, glTF's +Z, toward you)
         const Yw = [0, 1, 0], Zw = [L.n[0], 0, L.n[2]], zl = Math.hypot(Zw[0], Zw[2]) || 1; Zw[0] /= zl; Zw[2] /= zl; const Xh = [Zw[2] * 1, 0, -Zw[0]];
         const R = [Xh[0] * ca - Zw[0] * sa, 0, Xh[2] * ca - Zw[2] * sa, Yw[0], Yw[1], Yw[2], Xh[0] * sa + Zw[0] * ca, 0, Xh[2] * sa + Zw[2] * ca];
@@ -13766,12 +13839,12 @@ o=vec4(c,1.);}`;
   const turn = d => { if (A.moOn) A.dyaw += d; A.yaw += d; };
   // the piece a ray meets (from the eye, along d), nearest first
   function hit(o, d, C) {
-    let best = -1, bt = 1e9;
+    let best = null, bt = 1e9;
     for (const s of slots()) {
-      const p = A.P[s.i]; if (!p) continue; const L = place(s, C), [w, h] = sizeOf(p, 1), dn = d[0] * L.n[0] + d[1] * L.n[1] + d[2] * L.n[2]; if (dn > -1e-4) continue;
+      const p = s.p, L = place(s, C), [w, h] = sizeOf(p, 1), dn = d[0] * L.n[0] + d[1] * L.n[1] + d[2] * L.n[2]; if (dn > -1e-4) continue;
       const t = ((L.P[0] - o[0]) * L.n[0] + (L.P[1] - o[1]) * L.n[1] + (L.P[2] - o[2]) * L.n[2]) / dn; if (!(t > 0) || t > bt) continue;
       const q = [o[0] + d[0] * t - L.P[0], o[1] + d[1] * t - L.P[1], o[2] + d[2] * t - L.P[2]], u = q[0] * L.X[0] + q[1] * L.X[1] + q[2] * L.X[2], v = q[0] * L.Y[0] + q[1] * L.Y[1] + q[2] * L.Y[2];
-      if (Math.abs(u) <= w / 2 + .04 && Math.abs(v) <= h / 2 + .04) { bt = t; best = s.i; }
+      if (Math.abs(u) <= w / 2 + .04 && Math.abs(v) <= h / 2 + .04) { bt = t; best = p; }
     }
     return best;
   }
@@ -13779,56 +13852,56 @@ o=vec4(c,1.);}`;
     const r = $c.getBoundingClientRect(), nx = (x - r.left) / r.width * 2 - 1, ny = 1 - (y - r.top) / r.height * 2, I = inv(mul(A.Pm, A.V));
     const a = [nx, ny, -1, 1], b = [nx, ny, 1, 1], tr = v => { const o = [0, 0, 0, 0]; for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) o[i] += I[k * 4 + i] * v[k]; return o.slice(0, 3).map(e => e / o[3]); };
     const p0 = tr(a), p1 = tr(b), d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], dl = Math.hypot(...d);
-    const i = hit(A.eye, d.map(e => e / dl), A.eye);
-    if (i < 0 || i === A.sel) return unpick(); pick(i);
+    const p = hit(A.eye, d.map(e => e / dl), A.eye);
+    if (!p || p === A.sel) return unpick(); pick(p);
   }
 
   /* ---- a piece's facts (as the feed's): on a screen in a sheet over the art, in a headset on a panel in front of it ---- */
   function rows(p) {
-    const t = p.t, R = [['block', fmt(A.h)], ['parcel', t.idx != null ? '#' + fmt(t.idx) : '?'], ['inscription', p.id]];
+    const t = p.t, R = [['block', fmt(p.h)], ['parcel', t.idx != null ? '#' + fmt(t.idx) : '?'], ['inscription', p.id]];
     if (p.dg) R.push(['shows', p.dg]);
     if (p.ct) R.push(['type', p.ct]);
     if (p.v === 'adult') R.push(['shown', 'no: it may be adult (18+)']); else if (p.v === 'unchecked' && !A.showOk.has(p.id)) R.push(['shown', 'not yet: it could not be checked']); else if (p.v === 'ok' && window.FamilyGuard && FamilyGuard.strict() && !A.showOk.has(p.id)) R.push(['shown', 'not yet: Family mode is on']);
     if (p.of > 1) R.push(['in this transaction', (p.j + 1) + ' of ' + p.of]);
-    if (t.value != null) R.push(['moved', btc(t.value)]);
     if (t.fee != null && t.fee >= 0) R.push([p.of > 1 ? 'transaction fee' : 'fee', fmt(t.fee) + ' sats' + (t.rate != null ? ' · ' + (+t.rate).toFixed(1) + ' sat/vB' : '') + (p.of > 1 ? ' · for all ' + p.of : '')]);
     if (t.vsize > 0) R.push([p.of > 1 ? 'transaction size' : 'size', fmt(Math.round(t.vsize)) + ' vB']);
     if (t.id) R.push(['transaction', t.id]);
     return R;
   }
-  const links = p => [['ORDINALS.COM ↗', 'https://ordinals.com/inscription/' + p.id], ['PROVENANCE CHECK ↗', 'provenance-check.html?id=' + p.id], ['BLOCK MANIFEST ↗', 'block-manifest.html?block=' + A.h]];
+  const links = p => [['ORDINALS.COM ↗', 'https://ordinals.com/inscription/' + p.id], ['PROVENANCE CHECK ↗', 'provenance-check.html?id=' + p.id], ['BLOCK MANIFEST ↗', 'block-manifest.html?block=' + p.h]];
   const canShow = p => (p.v === 'unchecked' || (p.v === 'ok' && window.FamilyGuard && FamilyGuard.strict())) && !A.showOk.has(p.id);
-  function pick(i) {
-    const p = A.P[i]; if (!p) return; A.sel = i;
+  function pick(p) {
+    if (!p) return; A.sel = p;
     if (A.xr) return xrFacts(p);
     const E = vwEsc;
     $f.innerHTML = rows(p).map(([a, b]) => '<div class="r"><span>' + E(a) + '</span><b>' + E(b) + '</b></div>').join('') + '<div class="l">' + (canShow(p) ? '<button type="button" data-show="1">SHOW IT</button>' : '') + links(p).map(([a, u]) => '<a href="' + E(u) + '" target="_blank" rel="noopener noreferrer">' + E(a) + '</a>').join('') + '</div>';
-    const sb = $f.querySelector('[data-show]'); if (sb) sb.onclick = () => { A.showOk.add(p.id); pick(i); };   // (the person's own choice, for this piece)
+    const sb = $f.querySelector('[data-show]'); if (sb) sb.onclick = () => { A.showOk.add(p.id); pick(p); };   // (the person's own choice, for this piece)
     $f.scrollTop = 0; $f.classList.add('on');
   }
-  function unpick() { A.sel = -1; $f.classList.remove('on'); if (A.xr) dropPanels(q => q.kind === 'facts'); }
+  function unpick() { A.sel = null; $f.classList.remove('on'); if (A.xr) dropPanels(q => q.kind === 'facts'); }
   function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex && q.kind !== 'plate') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
 
   /* ---- a block ---- */
   function say(a, b) { $y.innerHTML = a ? vwEsc(a) + (b ? '<small>' + vwEsc(b) + '</small>' : '') : ''; $y.classList.toggle('on', !!a); A.said = a ? [a, b || ''] : null; if (A.xr) A.xr.say = A.said; }
-  async function load(h) {
+  async function start(h) {   // h: a block (null: the newest art)
+    const my = ++A.ask; unpick();
+    if (h == null) { reset(); A.ready = false; A.oldH = (tipH >= 0 ? tipH : 0) + 1; A.newH = A.oldH - 1; A.newest = true; A.go = true; say('FINDING THE NEWEST ART'); return; }
     h = Math.round(+h); if (!(h >= 0) || (tipH >= 0 && h > tipH)) return;
-    const my = ++A.ask; A.ready = false; unpick(); for (const p of A.P) freePiece(p); A.P = []; A.h = h; A.spin = 0; $i.value = ''; $i.placeholder = fmt(h);
-    say('READING BLOCK ' + fmt(h));
-    let B = null; try { B = await rmLoad(h); } catch (e) {}
-    if (my !== A.ask || !A.on) return;
-    if (!B) { A.ready = true; A.err = 'block ' + fmt(h) + ' could not be read just now'; return say('BLOCK ' + fmt(h) + ' COULD NOT BE READ'); }
-    A.B = B; { const r = heatOf(medianRate(B.txs)); A.heat = r == null ? 1 : r; }
-    let P = []; try { P = await gather(B); } catch (e) {}
-    if (my !== A.ask || !A.on) return;
-    A.P = P; A.ready = true; A.err = null;
-    say(P.length ? '' : 'NO PICTURES OR 3D MODELS IN BLOCK ' + fmt(h));
-    pump();
+    const had = A.cR >= A.cL; if (!had) say('READING BLOCK ' + fmt(h)); A.ready = false;
+    const L = await artList(); if (my !== A.ask || !A.on) return;
+    const seg = await blockArt(h, L && L.get(h)); if (my !== A.ask || !A.on) return;
+    A.ready = true;
+    if (!seg) { A.err = 'block ' + fmt(h) + ' could not be read just now'; return say('BLOCK ' + fmt(h) + ' COULD NOT BE READ'); }
+    if (!seg.P.length) {   // (nothing to view: said so, and what was showing stays; with nothing showing, the word stays)
+      A.err = null; say('NOTHING TO VIEW IN BLOCK ' + fmt(h)); if (!had) { A.h = h; $i.placeholder = fmt(h); return; }
+      clearTimeout(A.sayT); A.sayT = setTimeout(() => { if (A.said && /^NOTHING/.test(A.said[0])) say(''); }, 2600); return;
+    }
+    reset(); say(''); A.oldH = A.newH = h; A.newest = tipH >= 0 && h >= tipH; A.h = -1; A.heat = A.heatT = seg.heat; putRight(seg); A.go = true;
   }
   $b.addEventListener('submit', e => {
     e.preventDefault(); const v = parseInt(String($i.value).replace(/[^0-9]/g, ''), 10); $i.blur(); if (!(v >= 0)) return;
     if (v > tipH) { $i.value = ''; say('BLOCK ' + fmt(v) + ' IS NOT MINED YET', 'the newest is ' + fmt(tipH)); clearTimeout(A.sayT); A.sayT = setTimeout(() => { if (A.P.length) say(''); }, 2600); return; }
-    load(v);
+    $i.value = ''; start(v);
   });
   box.querySelector('#arx').onclick = () => close();
 
@@ -13849,7 +13922,7 @@ o=vec4(c,1.);}`;
     let ref = null, floor = true; try { ref = await s.requestReferenceSpace('local-floor'); } catch (e) { floor = false; ref = await s.requestReferenceSpace('local'); }
     A.xr = {s, ref, floor, ar: mode === 'immersive-ar', C: null, panels: [], rays: [], hold: null, yawAcc: 0, lastYaw: null, say: A.said};
     cancelAnimationFrame(A.raf); A.raf = 0; unpick();
-    s.addEventListener('end', () => { const X = A.xr; A.xr = null; if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.plateTex) gl.deleteTexture(X.plateTex); } const i = A.sel; A.sel = -1; if (A.on) { if (i >= 0) pick(i); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
+    s.addEventListener('end', () => { const X = A.xr; A.xr = null; if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.plateTex) gl.deleteTexture(X.plateTex); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
     s.addEventListener('selectstart', e => xrSel(e, 'start')); s.addEventListener('selectend', e => xrSel(e, 'end')); s.addEventListener('select', e => xrSel(e, 'tap'));
     s.requestAnimationFrame(xrFrame);
   }
@@ -13862,7 +13935,7 @@ o=vec4(c,1.);}`;
     // the keypad, the block plate, a facts panel, then a piece
     for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
     if (plateHit(R)) return kpOpen();
-    const i = hit(R.o, R.d, X.C); if (i < 0 || i === A.sel) return unpick(); pick(i);
+    const p = hit(R.o, R.d, X.C); if (!p || p === A.sel) return unpick(); pick(p);
   }
   function panelHit(pn, R) {
     const n = [pn.X[1] * pn.Y[2] - pn.X[2] * pn.Y[1], pn.X[2] * pn.Y[0] - pn.X[0] * pn.Y[2], pn.X[0] * pn.Y[1] - pn.X[1] * pn.Y[0]], dn = R.d[0] * n[0] + R.d[1] * n[1] + R.d[2] * n[2]; if (Math.abs(dn) < 1e-5) return null;
@@ -13880,7 +13953,7 @@ o=vec4(c,1.);}`;
       R.forEach(([a, b], k) => { const y = 140 + k * 64; x.fillStyle = '#9a8a72'; x.font = '600 24px ui-monospace,Menlo,monospace'; x.fillText(a.toUpperCase(), 44, y); x.fillStyle = '#f3ead8'; x.font = '600 26px ui-monospace,Menlo,monospace'; x.textAlign = 'right'; const s = String(b); x.fillText(s.length > 46 ? s.slice(0, 20) + '…' + s.slice(-20) : s, 980, y); x.textAlign = 'left'; });
       if (show) { const y = 140 + R.length * 64 + 30; x.fillStyle = 'rgba(247,147,26,.16)'; x.fillRect(372, y - 4, 280, 68); x.fillStyle = '#ffd29a'; x.font = '700 28px ui-monospace,Menlo,monospace'; x.textAlign = 'center'; x.fillText('SHOW IT', 512, y + 30); x.textAlign = 'left'; }
     });
-    const Hc = 140 + R.length * 64 + (show ? 110 : 40), s = slots().find(s => s.i === A.sel), az = s ? s.az : 0, h = Hc / 1024 * 1.1;
+    const Hc = 140 + R.length * 64 + (show ? 110 : 40), s = slots().find(s => s.p === A.sel), az = s ? s.az : 0, h = Hc / 1024 * 1.1;
     X.panels.push(Object.assign(panelAt(az, Math.max(-.5, Math.min(.5, s ? s.el : 0)), 1.7, 1.1, h), {kind: 'facts', tex, p, btn: show ? [372 / 1024, (Hc - 84) / Hc, 652 / 1024, (Hc - 16) / Hc] : null}));
   }
   // the block plate at your feet, and its keypad
@@ -13895,7 +13968,7 @@ o=vec4(c,1.);}`;
   function kpPress([u, v]) {
     const X = A.xr, col = Math.floor(u * 3), row = Math.floor((v * 820 - 150) / 160); if (row < 0 || row > 3 || col < 0 || col > 2) return;
     const k = KEYS[row * 3 + col], pn = X.panels.find(q => q.kind === 'kp'); if (!pn) return;
-    if (k === 'GO') { dropPanels(q => q.kind === 'kp'); if (X.kp) load(+X.kp); return; }
+    if (k === 'GO') { dropPanels(q => q.kind === 'kp'); if (X.kp) { if (+X.kp > tipH) say('BLOCK ' + fmt(+X.kp) + ' IS NOT MINED YET', 'the newest is ' + fmt(tipH)); else start(+X.kp); } return; }
     X.kp = k === '←' ? X.kp.slice(0, -1) : (X.kp + k).replace(/^0+(?=\d)/, '').slice(0, 7); gl.deleteTexture(pn.tex); pn.tex = kpTex(X.kp);
   }
   function plateTex() { const X = A.xr; if (X.plateTex && X.plateH === A.h) return X.plateTex; if (X.plateTex) gl.deleteTexture(X.plateTex); X.plateH = A.h; return X.plateTex = canvasPanel(700, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#9a8a72'; x.font = '600 30px ui-monospace,Menlo,monospace'; x.fillText('BLOCK', 350, 62); x.fillStyle = '#ffb04a'; x.font = '700 64px ui-monospace,Menlo,monospace'; x.fillText(A.h >= 0 ? fmt(A.h) : '…', 350, 130); }); }
@@ -13910,8 +13983,8 @@ o=vec4(c,1.);}`;
     for (const src of X.s.inputSources) {
       const R = rayOf(fr, src); if (!R) continue;
       if (src.targetRayMode === 'tracked-pointer') { const az = Math.atan2(R.d[0], -R.d[2]), el = Math.asin(Math.max(-1, Math.min(1, R.d[1]))), X1 = [Math.cos(az), 0, Math.sin(az)]; X.rays.push({P: R.o.map((e, j) => e + R.d[j] * .6), X: X1, Y: R.d, len: 1.2}); }
-      if (X.hold && X.hold.src === src && ring()) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; A.spin = X.hold.spin0 - d * 2.5; }
-      const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && ring() && Math.abs(gp.axes[2]) > .2) A.spin += gp.axes[2] * 1.6 / 60;
+      if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; A.spin = X.hold.spin0 - d * 2.5; }
+      const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) A.spin += gp.axes[2] * 1.6 / 60;
     }
     // the block plate, on the floor in front of you; and a word while a block is read (or has no art), in front of you
     X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say');
@@ -13926,36 +13999,33 @@ o=vec4(c,1.);}`;
   /* ---- open and close ---- */
   function open(h) {
     if (A.on) return true; if (!glInit()) return false;
-    A.on = true; window.__artOn = true; box.classList.add('on'); A.yaw = A.pitch = A.dyaw = A.spin = 0; A.mo = null; A.moOn = false; A.front = -1; lastT = 0;
+    A.on = true; window.__artOn = true; box.classList.add('on'); A.yaw = A.pitch = A.dyaw = A.spin = 0; A.mo = null; A.moOn = false; A.h = -1; lastT = 0;
     if (FEED.on()) FEED.rest(true);   // (the feed's card rests behind it: no film plays and no page runs under the art)
-    motionStart(); xrButtons(); load(h >= 0 ? h : tipH); A.raf = requestAnimationFrame(screenLoop); return true;
+    motionStart(); xrButtons(); start(h >= 0 ? h : null); A.raf = requestAnimationFrame(screenLoop); return true;   // (no block: the newest art)
   }
   function close() {
     if (!A.on) return; A.on = false; window.__artOn = false; A.ask++; if (A.xr) try { A.xr.s.end(); } catch (e) {}
     removeEventListener('deviceorientation', motion); cancelAnimationFrame(A.raf); A.raf = 0; unpick(); say('');
-    for (const p of A.P) letGo(p); A.P = []; A.bigs = []; box.classList.remove('on');
+    reset(); box.classList.remove('on');
     if (FEED.on()) { if (A.h >= 0 && FEED.state().block !== A.h) FEED.load(A.h); else FEED.rest(false); }   // (back in the feed, at the block you were looking at)
   }
   // a browser that gives the page no frames (a hidden tab, a browser with no screen) while an agent uses the kit: drawn now and then
   // all the same, so pieces are read and an agent's answer is true
   setInterval(() => { if (A.on && !A.xr && window.__agentOn && performance.now() - (A.drawn || 0) > 250) try { drawOnce(); } catch (e) {} }, 120);
   // turn to a piece (an agent's pick: the person at the screen sees what was picked, in front of them)
-  function face(i) {
-    if (A.xr || !A.P[i]) return; const col = Math.floor(i / ROWS), C = nCols(), m = Math.min(ROWS, A.P.length - col * ROWS), r = i - col * ROWS;
-    if (ring()) A.spin = col * DA - A.yaw; else { const az = (col - (C - 1) / 2) * DA; if (A.moOn) A.dyaw += az - A.yaw; A.yaw = az; }
-    if (!A.moOn) A.pitch = m < ROWS ? EL[0] - (r + (ROWS - m) / 2) * (EL[0] - EL[1]) : EL[r];
-  }
+  function face(p) { if (A.xr || !p) return; A.spin = p.c * DA - A.yaw; if (!A.moOn) A.pitch = p.el; }
   // for an AI agent (the kit's artView): what a person sees, in words
   const why = p => p.err ? (p.err === 'noshape' ? 'a 3D file with no shape' : p.err === 'big' ? 'too big to open here' : 'could not be shown') : p.v === 'adult' ? 'hidden: it may be adult (18+)' : p.v === 'unchecked' && !shows(p) ? 'not checked: it waits for a person to choose' : p.v === 'ok' && !shows(p) ? 'Family mode: it waits for a person to choose' : !p.got ? 'still being read' : null;
   function info() {
-    const P = A.P, S = A.on ? slots() : [], put = new Set(S.map(s => s.i)), one = (p, i) => ({n: i, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined});
-    return {open: A.on, block: A.on ? A.h : null, reading: A.on && !A.ready, error: A.on && A.err || undefined, headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null,
-      pieces: P.length, pictures: P.filter(p => p.kind === 'pic').length, models: P.filter(p => p.kind === 'model').length, roundYou: ring(),
-      ahead: A.front >= 0 && P[A.front] ? one(P[A.front], A.front) : null, placed: P.map((p, i) => put.has(i) ? one(p, i) : null).filter(Boolean),
-      picked: A.sel >= 0 && P[A.sel] ? {n: A.sel, rows: Object.fromEntries(rows(P[A.sel])), links: links(P[A.sel]).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
+    const S = A.on ? slots() : [], one = p => ({n: p.n, block: p.h, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined}), B = [];
+    for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col && col.first) B.push(col.h); }
+    return {open: A.on, block: A.on && A.h >= 0 ? A.h : null, reading: A.on ? (A.readR != null ? A.readR : A.readL != null ? A.readL : null) : null, notReadYet: A.on ? [A.failL, A.failR].filter(Boolean).map(f => f.h) : undefined, error: A.on && A.err || undefined, said: A.on && A.said ? A.said.filter(Boolean).join(': ') : undefined,
+      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, blocks: B, newestReached: A.on ? A.newest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
+      ahead: A.front ? one(A.front) : null, placed: S.map(s => one(s.p)),
+      picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
-  return {open, close, on: () => A.on, load: h => { if (A.on) load(h); }, ready: () => A.ready, info, unpick,
-    pick: i => { if (!A.on || !A.P[i]) return false; face(i); pick(i); return true; }};
+  return {open, close, on: () => A.on, load: h => { if (A.on) start(h); }, ready: () => A.ready, info, unpick,
+    pick: n => { const p = A.byN.get(Math.round(+n)); if (!A.on || !p) return false; face(p); pick(p); return true; }};
 })();
 // the house button goes round: the cube, the block's hall, the feed, then the cube again
 function thSay() {
@@ -19909,11 +19979,11 @@ if (feedBoot && !findBoot && !cmPaintBoot) { try { history.replaceState(null, ''
   (async () => { const w = ms => new Promise(r => setTimeout(r, ms)); for (let i = 0; i < 600 && !(tipH >= 0); i++) await w(100); const h = +feedBoot[1]; if (!(tipH >= 0 && h <= tipH)) return;
     FEED.open(h); for (let i = 0; i < 3000 && FEED.on() && FEED.state().block === h && !FEED.state().shelves.length; i++) await w(200);   // (28 Nov 2026: up to 10 minutes, for as long as the feed is still on that block: it gave up after 90 s and landed on the first card)
     if (FEED.on() && FEED.state().block === h && FEED.state().shelves.length) FEED.to(feedBoot[2]); })(); }
-// (30 Nov 2026) a link straight into the art view (the Ord Portal's VR/AR button uses it): #art for the newest block, #art=<height> for one
+// (30 Nov 2026) a link straight into the art view (the Ord Portal's VR/AR button uses it): #art for the newest art, #art=<height> for one block
 const artBoot = /^#art(?:=(\d{1,8}))?$/.exec(location.hash);
 if (artBoot && !findBoot && !cmPaintBoot) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   (async () => { const w = ms => new Promise(r => setTimeout(r, ms)); for (let i = 0; i < 600 && !(tipH >= 0); i++) await w(100); if (!(tipH >= 0)) return;
-    const h = artBoot[1] != null && +artBoot[1] <= tipH ? +artBoot[1] : tipH; FEED.open(h); await w(60); if (FEED.on()) ART.open(h); })(); }
+    const h = artBoot[1] != null && +artBoot[1] <= tipH ? +artBoot[1] : null; FEED.open(h != null ? h : tipH); await w(60); if (FEED.on()) ART.open(h); })(); }   // (#art: the newest art)
 // (20 Nov 2026) a link straight into one block's hall (the Ord Portal's front page uses it): #block=<height> walks you into that hall
 const blockBoot = (/^#block=(\d{1,8})$/.exec(location.hash) || [])[1];
 if (blockBoot != null && !findBoot && !cmPaintBoot) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
@@ -21078,19 +21148,20 @@ window.AgentKit = window.AgentKit || (() => {
         await wait(600); await until(() => { const c = FEED.state().card; return !c || c.shows !== 'still being read'; }, 5000);   // (28 Nov 2026: the card says what it shows once its file type is known; a slow one is given as "still being read")
         if (facts === true) { if (!FEED.factsOn()) FEED.facts(); } else if (facts === false) FEED.closeFacts();
         return FEED.state(); }},
-    {name: 'artView', does: 'The art view (30 Nov 2026), opened from the block feed’s ART VIEW chip (or a link: block-cube.html#art for the newest block, #art=<block> for one block): a block’s pictures and 3D models and nothing else, in the block’s own order, all round you on a sphere: five rows (one at eye height, two above, two below) and sixteen columns round, filled column by column. A block with more than 80 pieces goes on round you like a carousel, back to its start, so every piece is reached. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag; the inscription it names is asked about once, however many delegates name it). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. A person looks round by moving their phone or tablet or by dragging, and in a headset or on an Android phone steps into VR or AR with a tap (the browser’s own rule: a page cannot start VR by itself). The only control is the block number; a tap on a piece shows its facts. Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed at the block it showed); block: a block number; pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, headset, pieces, pictures, models, roundYou, ahead, placed[{n, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (reading: the block is still being read; headset: VR or AR while someone is in one; roundYou: the block goes on round you like a carousel; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, moved, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"headset":{},"pieces":{},"pictures":{},"models":{},"roundYou":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number to show'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
+    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream: each block’s art in columns of its own, in the block’s own order (a thin line and its number where each block starts), the newest on the left, turn right to go back in time. Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, blocks[], newestReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
       run: async ({open, block, pick, facts}) => {
         if (open === false || open === 'false') { ART.close(); await wait(400); return ART.info(); }
         if (tipH < 0) return {ok: false, error: 'the newest block is not known yet'};
         const h = block != null && block !== '' ? +String(block).replace(/[^0-9]/g, '') : null; if (h != null && !(h >= 0 && h <= tipH)) return {ok: false, error: 'give a block number from 0 to the newest, ' + tipH};
-        if (!ART.on()) {   // (as a person goes: the feed first, then its ART VIEW chip)
+        if (!ART.on()) {   // (as a person goes: the feed first, then the art view over it)
           if (HALLMAP.isOpen()) HALLMAP.close();
-          if (!FEED.on()) { if (room) await roomExit(); FEED.open(h); } else if (h != null && h !== FEED.state().block) FEED.load(h);
-          if (!ART.open(h != null ? h : FEED.state().block)) return {ok: false, error: 'this browser cannot draw the art view (it needs WebGL 2)'};
-        } else if (h != null && h !== ART.info().block) ART.load(h);
+          if (!FEED.on()) { if (room) await roomExit(); FEED.open(h != null ? h : tipH); } else if (h != null && h !== FEED.state().block) FEED.load(h);
+          if (!ART.open(h)) return {ok: false, error: 'this browser cannot draw the art view (it needs WebGL 2)'};
+        } else if (h != null) ART.load(h);
         await wait(300); await until(() => ART.ready(), 60000);
-        const I = ART.info(); if (I.error) return Object.assign({ok: false}, I);
-        if (pick != null && pick !== '') { const n = Math.round(+pick); if (!(n >= 0 && n < I.pieces)) return Object.assign({}, I, {ok: false, error: I.pieces ? 'pick takes a piece’s number, 0 to ' + (I.pieces - 1) : 'this block has no pictures or 3D models'}); ART.pick(n); }
+        let I = ART.info(); if (I.error) return Object.assign({}, I, {ok: false});
+        if (h != null && I.said && /^NOTHING TO VIEW/.test(I.said)) return Object.assign({}, I, {ok: false, error: I.said.toLowerCase()});
+        if (pick != null && pick !== '') { const n = Math.round(+pick); if (!ART.pick(n)) return Object.assign({}, I, {ok: false, error: 'pick takes the number (n) of a piece in the stream'}); }
         if (facts === false || facts === 'false') ART.unpick();
         await wait(400); await until(() => ART.info().placed.every(p => p.why !== 'still being read'), 8000);   // (a piece read slowly is given as "still being read")
         return ART.info(); }},

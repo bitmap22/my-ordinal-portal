@@ -17,12 +17,42 @@ const SHELVES = [['BRC-20', '#4aa8ff'], ['TAP', '#36f1ff'], ['CRC-20 · LEAF', '
   ['Counterparty', '#b08cff'], ['CAT-21', '#ff6fb1'], ['Atomicals', '#9be15d'], ['Labitbu', '#ffe066'], ['OpenTimestamps', '#e8c9a0'], ['Alkanes', '#ff7a45'],
   ['bitmaps', '#ff3b5c'], ['runes', '#c86bff'], ['inscriptions', '#ffa53a'], ['regular', '#7d8cab']];
 const shelfOf = kinds => { for (const [k] of SHELVES) if (k !== 'regular' && kinds.includes(k)) return k; return 'regular'; };
+// (30 Nov 2026, bitmap22: "start at the latest image/model and just scroll along back through the blocks and ignore those without
+// images/models") the art view's list (btc/art.json), from the same reading: each block's pictures and 3D models, so Agent Blockhall's
+// art view knows at once which of the last day's blocks have art, without every phone reading every block. A delegate counts when
+// the inscription it names is a picture or a 3D model (ord's own record says what that is, asked once for each one named). A block
+// with an inscription ord's list does not name yet is kept as not known (art: null): the art view then reads that block itself.
+const ART_RE = /^(image\/|model\/(gltf(-binary|\+json)|stl|obj)\b)/;
+async function ordType(id) {   // (ord's own record of an inscription: its type; undefined when not answered, so it is asked again next run)
+  try { const r = await fetch('https://ordinals.com/r/inscription/' + id, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(20000)}); if (!r.ok) return undefined; const j = await r.json(); return String(j.content_type || '').split(';')[0].trim().toLowerCase() || null; } catch (e) { return undefined; }
+}
+async function artOf(M, dgType) {
+  const art = [];
+  for (const it of M.items) {
+    const L = it.inscriptions || [];
+    for (let j = 0; j < L.length; j++) {
+      const x = L[j], ty = String(x.contentType || '').split(';')[0].trim().toLowerCase();
+      if (!x.id) { if (ART_RE.test(ty) || x.delegate) return null; continue; }   // (not named by ord's list yet: this block is not known)
+      let t = ty, d = null;
+      if (x.delegate && x.delegateOf) {
+        d = x.delegateOf;
+        if (!dgType.has(d)) { const k = await ordType(d); if (k === undefined) return null; dgType.set(d, k); await sleep(250); }
+        t = dgType.get(d);
+      } else if (x.delegate) continue;
+      if (!t || !ART_RE.test(t)) continue;
+      art.push(Object.assign({i: x.id, t, n: it.n, f: it.fee, v: it.vsize, j, o: L.length}, d ? {d} : {}));
+    }
+  }
+  return art;
+}
 
 async function main() {
   const out = process.argv[2] || 'data', dir = path.join(out, 'btc'), file = path.join(dir, 'shelves.json'), t0 = Date.now();
   fs.mkdirSync(dir, {recursive: true});
   let old = {blocks: []}; try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
   const have = new Map((old.blocks || []).map(b => [b.height, b]));
+  const artFile = path.join(dir, 'art.json'); let oldArt = {blocks: []}; try { oldArt = JSON.parse(fs.readFileSync(artFile, 'utf8')); } catch (e) {}
+  const haveArt = new Map((oldArt.blocks || []).filter(b => b.art !== null).map(b => [b.height, b])), dgType = new Map(Object.entries(oldArt.delegates || {}));
   const newest = (await mpJson('/api/v1/blocks', 20000)).j;
   const tip = newest[0].height, want = [];
   for (let h = tip; h > tip - KEEP; h--) want.push(h);
@@ -32,7 +62,7 @@ async function main() {
   // read the ones it does not have yet, newest first, a few a run
   let read = 0;
   for (const h of want) {
-    if (have.has(h) && have.get(h).shelves) continue;
+    if (have.has(h) && have.get(h).shelves && haveArt.has(h)) continue;
     if (read >= MAX_READ || Date.now() - t0 > TIME_BOX) break;
     const b = info.get(h); if (!b) continue;
     let M = null, err = null;
@@ -45,7 +75,11 @@ async function main() {
     have.set(h, {height: h, hash: b.id, time: new Date(b.timestamp * 1000).toISOString().replace('.000', ''), transactions: M.block.transactions,
       shelves: Object.fromEntries(SHELVES.filter(([k]) => shelves[k]).map(([k]) => [k, shelves[k]])),
       checked: {ids: [C.transactions.matched, C.transactions.of], kinds: C.kinds.agreed != null ? [C.kinds.agreed, C.kinds.of] : null}});
-    console.log('  ' + h + ': ' + M.block.transactions + ' transactions, shelves ' + JSON.stringify(have.get(h).shelves));
+    let art = null; try { art = await artOf(M, dgType); } catch (e) { console.log('  ' + h + ': art not listed (' + e.message + ')'); }
+    if (art) { const L = M.items.filter(it => it.n > 0 && it.fee != null && it.vsize > 0).sort((a, b) => a.fee / a.vsize - b.fee / b.vsize), tot = L.reduce((n, it) => n + it.vsize, 0); let c = 0, r = 0;
+      for (const it of L) { c += it.vsize; if (c >= tot / 2) { r = it.fee / it.vsize; break; } }   // (the fee rate in the middle of the block by size, as the halls' floor and sky take it)
+      haveArt.set(h, {height: h, r: +r.toFixed(2), art}); }
+    console.log('  ' + h + ': ' + M.block.transactions + ' transactions, shelves ' + JSON.stringify(have.get(h).shelves) + ', art ' + (art ? art.length : 'not known'));
   }
   const blocks = want.filter(h => have.has(h)).map(h => have.get(h));
   const doc = {
@@ -58,6 +92,16 @@ async function main() {
     blocks,
     links: {frontPage: PORTAL, blockManifest: PORTAL + 'block-manifest.html?block=<height>', agentBlockhall: PORTAL + 'block-cube.html#block=<height>', dailyData: PORTAL + 'daily.html'}};
   fs.writeFileSync(file, JSON.stringify(doc));
+  const artBlocks = want.map(h => haveArt.get(h) || (have.has(h) ? {height: h, art: null} : null)).filter(Boolean), used = new Set();
+  for (const b of artBlocks) for (const a of b.art || []) if (a.d) used.add(a.d);
+  fs.writeFileSync(artFile, JSON.stringify({
+    data: 'Agent Blockhall art view list ' + VERSION, made: doc.made, licence: LICENCE,
+    what: 'For each of the last ' + KEEP + ' Bitcoin blocks (that have been read), its pictures and 3D models, in the block\'s own order, read the Block Manifest way: '
+      + 'i the inscription, t its type, n its transaction\'s place in the block, f that transaction\'s fee in sats, v its size in vB, j its place among the transaction\'s o inscriptions, '
+      + 'd the inscription a delegate shows (its type t from ord\'s own record); r is the block\'s median fee rate (sat/vB, for the colour of its sky). art: null means not known yet (an inscription ord\'s list did not name): the art view reads that block itself. Made by GitHub about every half hour.',
+    upTo: doc.upTo, newestKnown: tip, keeps: KEEP, blocks: artBlocks,
+    delegates: Object.fromEntries([...dgType].filter(([k]) => used.has(k))),
+    links: {artView: PORTAL + 'block-cube.html#art=<height>', blockManifest: PORTAL + 'block-manifest.html?block=<height>'}}));
   console.log('Wrote ' + blocks.length + ' of the last ' + KEEP + ' blocks (read ' + read + ' this run), up to ' + doc.upTo + ', newest known ' + tip);
 }
 main().catch(e => { console.error(e); process.exit(1); });
