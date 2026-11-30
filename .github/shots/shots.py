@@ -1,4 +1,4 @@
-# One-off, test only (piece 1: the facts card, every word kept, the strip with its arrows; branch vr-facts-step): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (piece 2: the console lower, growing down, whole names, a balanced last row; branch vr-console-fit): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -52,13 +52,13 @@ PANEL = """const panelAt = (az, el, d, w, h) => { const C = [0, 1.6, 0], ce = Ma
 HOMEAT = """(() => { """ + PANEL + """
   const cube = ART.info().headsetView === 'cube';
   if (!cube) { const H = 460, p = panelAt(0, -.7, .9, .56, H / 900 * .56); return at(p, .5, 336 / H); }
-  const K = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none').length, rows = Math.max(1, Math.ceil(K / 6)), H = 150 + rows * 120 + 26, p = panelAt(CUBEVR.facing([0, 1.6, 0]), -.7, .9, 1.3, H / 2000 * 1.3);
+  const K = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none').length, rows = Math.max(1, Math.ceil(K / 6)), H = 150 + rows * 120 + 26, p = panelAt(CUBEVR.facing([0, 1.6, 0]), Math.max(-1.15, Math.min(-.45, CUBEVR.baseEl([0, 1.6, 0]) - .04) - Math.atan(H / 2000 * 1.3 / 2 / .9)), .9, 1.3, H / 2000 * 1.3);
   return at(p, .5, (150 + (H - 176) / 2) / H); })()"""
 CONAT = """((px, py) => { """ + PANEL + """
-  const K = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none').length, rows = Math.max(1, Math.ceil(K / 6)), H = 150 + rows * 120 + 26, p = panelAt(CUBEVR.facing([0, 1.6, 0]), -.7, .9, 1.3, H / 2000 * 1.3);
+  const K = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none').length, rows = Math.max(1, Math.ceil(K / 6)), H = 150 + rows * 120 + 26, p = panelAt(CUBEVR.facing([0, 1.6, 0]), Math.max(-1.15, Math.min(-.45, CUBEVR.baseEl([0, 1.6, 0]) - .04) - Math.atan(H / 2000 * 1.3 / 2 / .9)), .9, 1.3, H / 2000 * 1.3);
   return at(p, px / 2000, py / H); })"""
 CHIPAT = """(name => { const L = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none'), i = L.findIndex(c => TYPES[c.i].name === name); if (i < 0) return null;
-  const row = Math.floor(i / 6), col = i % 6, px = (col < 3 ? 40 + col * 263 : 1180 + (col - 3) * 263) + 125, py = 150 + row * 120 + 52; return """ + CONAT + """(px, py); })"""
+  const n = L.length, rows = Math.max(1, Math.ceil(n / 6)), row = Math.floor(i / 6), m = row === rows - 1 ? n - row * 6 : 6, k = i - row * 6, nl = Math.ceil(m / 2), left = k < nl, j = left ? k : k - nl, cnt = left ? nl : m - nl, px = (left ? 40 : 1180) + (3 - cnt) * 263 / 2 + j * 263 + 125, py = 150 + row * 120 + 52; return """ + CONAT + """(px, py); })"""
 ARTNUM = """(() => { """ + PANEL + """ const H = 460, p = panelAt(0, -.7, .9, .56, H / 900 * .56); return at(p, .5, 120 / H); })()"""
 ROWAT = """(u => { const az = CUBEVR.facing([0, 1.6, 0]) + u * .165, el = .26, d = 2.4, ce = Math.cos(el); return [Math.sin(az) * ce * d, 1.6 + Math.sin(el) * d, -Math.cos(az) * ce * d]; })"""
 KEYAT = """(k => { """ + PANEL + """ const KEYS = ['1','2','3','4','5','6','7','8','9','←','0','GO'], i = KEYS.indexOf(k), cube = ART.info().headsetView === 'cube', p = panelAt(cube ? CUBEVR.facing([0, 1.6, 0]) : 0, -.02, 1.15, .62, .73);
@@ -78,7 +78,6 @@ async def chip(pg, name=None):
     at = await step('chipat', pg.evaluate(CHIPAT + f"('{n}')")); print('CHIP', n, json.dumps(at), flush=True)
     if at: await tapAt(pg, at)
     return n
-STRIPAT = """(k => { """ + PANEL + """ const az = CUBEVR.facing([0, 1.6, 0]) + .36, ph = .8, p = panelAt(az, .09 - ph / 2 / 1.5, 1.5, .95, ph); return at(p, k ? 950 / 1024 : 74 / 1024, 52 / 1024 * .95 / ph); })"""
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
@@ -93,24 +92,22 @@ async def main():
                 if i.get('placed') and i.get('reading') is None: break
             except Exception: pass
         await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
-        # the art view: tap the piece straight ahead, its facts
-        await pg.evaluate('X.aimAt([0, 1.75, -3]); X.tap()'); await pg.wait_for_timeout(2500)
-        print('ART PICKED', json.dumps(await step('a', pg.evaluate('ART.info().picked'))), flush=True); await shot(pg, 'p1-art-view-facts')
-        await pg.evaluate('X.aimAt([0, 1.75, -3]); X.tap()'); await pg.wait_for_timeout(1200)
-        await pg.evaluate('X.turn(0, 0)'); await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
+        await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
         await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
-        await tab(pg, 0); await chip(pg, 'bitmaps'); await outWait(pg, 'OUT bitmap'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, 'p2-bitmap-facts')
-        await tab(pg, 1); await chip(pg, 'BRC-20'); await outWait(pg, 'OUT brc20'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, 'p3-brc20-facts')
-        await tab(pg, 0); await chip(pg, 'images'); await outWait(pg, 'OUT image 1'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, 'p4-image-strip')
-        print('STRIP', await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True)
-        await tapAt(pg, await pg.evaluate(STRIPAT + '(1)')); await pg.wait_for_timeout(3000)
-        print('AFTER NEXT', json.dumps(await step('state', pg.evaluate(STATE))), await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True); await shot(pg, 'p5-after-next')
-        await tapAt(pg, await pg.evaluate(STRIPAT + '(0)')); await pg.wait_for_timeout(3000)
-        print('AFTER BACK', json.dumps(await step('state', pg.evaluate(STATE))), await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True)
-        await tapAt(pg, await pg.evaluate(STRIPAT + '(0)')); await pg.wait_for_timeout(3000)
-        print('BACK AGAIN (round to the last)', await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True); await shot(pg, 'p6-back-round-to-last')
-        await tab(pg, 0); await chip(pg, '3D models'); await outWait(pg, 'OUT cat'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(3500); await shot(pg, 'p7-cat-facts')
-        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(3000)
-        print('LEFT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
+        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'c1-front-cube-whole')
+        await pg.evaluate('X.turn(0, -0.35)'); await pg.wait_for_timeout(2000); await shot(pg, 'c2-front-looking-down')
+        for k, nm in [(1, 'tokens'), (2, 'transactions'), (0, 'inscriptions')]:
+            await pg.evaluate('X.turn(0, -0.35)'); await pg.wait_for_timeout(800); await tapAt(pg, await pg.evaluate(CONAT + f'({610 + k * 390}, 71)')); await pg.wait_for_timeout(2500)
+            await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(1500); await shot(pg, f'c3{k}-front-{nm}-tab')
+            await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(1500); await shot(pg, f'c4{k}-console-{nm}-tab')
+            if k == 2:   # a type on the short last row (right side, set in the middle)
+                for nmc in ['regular', 'coinbase']:
+                    at = await step('chipat', pg.evaluate(CHIPAT + f"('{nmc}')")); print('CHIP', nmc, json.dumps(at), flush=True)
+                    await tapAt(pg, at); await pg.wait_for_timeout(2500)
+                    print('PIN', nmc, await step('pin', pg.evaluate('pinK != null ? TYPES[pinK].name : null')), json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
+                await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'c5-coinbase-out')
+        await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(1000); await tapAt(pg, await pg.evaluate(HOMEAT)); await pg.wait_for_timeout(3000)
+        print('HOUSE', await step('v', pg.evaluate('ART.info().headsetView')), flush=True)
+        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(2000)
         await c.close(); await b.close()
 asyncio.run(main())
