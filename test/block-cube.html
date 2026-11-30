@@ -13352,7 +13352,9 @@ const FEED = (() => {
    dark 18+ card; one that could not be checked stays a NOT CHECKED card; in Family mode each waits as a card until the person taps it
    and chooses to show it. Nothing is left out: such a piece keeps its place.
    HOW IT IS LAID OUT: on a sphere round you, five rows (one at eye height, two above, two below, the same either way) and sixteen
-   columns round, filled column by column, each block in columns of its own (a thin line and its number where it starts). It opens at
+   columns round, filled column by column, always five high, laid like bricks (every other row half a column along), the pieces of one block running on into the next (bitmap22: "the block
+   number can sit inside information - I just want full 5 stacks always till we hit the end (first inscription)": a piece's block is in
+   its facts, and the box says the block in front). It goes back to the first inscription (block 767,430: there are none before it). It opens at
    the newest picture or model (or, from swipe mode or the block box, at that block), and goes on round you: turn right to go back in
    time, block after block, left to come forward. Blocks with no pictures or 3D models are passed by. Which of the last day's blocks
    have art is known at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch);
@@ -13491,44 +13493,54 @@ const ART = (() => {
   }
 
   /* ---- the layout: one stream of art, block after block, on a sphere round you: five rows, sixteen columns round ---- */
-  const lookC = () => Math.round((A.yaw + A.spin) / DA);
-  function colsOf(seg) {   // a block's own columns: five pieces each, top to bottom; its last column centred up and down
-    const out = []; for (let i = 0; i < seg.P.length; i += ROWS) { const ps = seg.P.slice(i, i + ROWS), m = ps.length; ps.forEach((p, r) => { p.el = m < ROWS ? EL[0] - (r + (ROWS - m) / 2) * (EL[0] - EL[1]) : EL[r]; }); out.push({h: seg.h, ps, first: !i}); }
-    return out;
+  const lookC = () => Math.round((A.yaw + A.spin) / DA), FIRST = 767430;   // (FIRST: the block of the first inscription; ord reads none before it)
+  // every piece has its place in the stream, n: 0, 1, 2... going back in time from where it started, -1, -2... coming forward; its
+  // column is n / 5 (rounded down) and its row what is left over, so every column is five high, except at an end still being read
+  function putAt(p, n) {
+    const c = Math.floor(n / ROWS), r = n - c * ROWS; let col = A.cols.get(c); if (!col) A.cols.set(c, col = {ps: []});
+    p.n = n; p.c = c; p.r = r; p.el = EL[r]; col.ps.push(p); col.ps.sort((a, b) => a.r - b.r); A.byN.set(n, p); A.P.push(p);
+    if (c < A.cL) A.cL = c; if (c > A.cR) A.cR = c;
   }
-  function firstIn(C) { A.spin = Math.min(1.5, (C.length - 1) / 2) * DA - A.yaw; A.ready = true; if (A.said && /^(READING|FINDING)/.test(A.said[0])) say(''); }   // (the first block: its start in front of you)
+  function firstIn() { const k = A.cR - A.cL + 1; A.spin = (A.cL + Math.min(1.5, (k - 1) / 2)) * DA - A.yaw; A.ready = true; if (A.said && /^(READING|FINDING)/.test(A.said[0])) say(''); }   // (the first art: its start in front of you)
   function putRight(seg) {   // an older block, on at the right
-    const was = A.cR < A.cL, C = colsOf(seg); A.heats.set(seg.h, seg.heat);
-    for (const col of C) { const c = ++A.cR; if (was && c < A.cL) A.cL = c; A.cols.set(c, col); for (const p of col.ps) { p.c = c; p.n = A.nR++; A.byN.set(p.n, p); A.P.push(p); } }
-    if (was) firstIn(C);
+    const was = !A.P.length; A.heats.set(seg.h, seg.heat); if (was) { A.cL = 0; A.cR = -1; }
+    for (const p of seg.P) putAt(p, A.nR++);
+    if (was) firstIn();
   }
   function putLeft(seg) {   // a newer block, on at the left
-    const C = colsOf(seg); A.heats.set(seg.h, seg.heat);
-    for (let k = C.length - 1; k >= 0; k--) { const col = C[k], c = --A.cL; A.cols.set(c, col); for (let r = col.ps.length - 1; r >= 0; r--) { const p = col.ps[r]; p.c = c; p.n = A.nL--; A.byN.set(p.n, p); A.P.push(p); } }
+    A.heats.set(seg.h, seg.heat); for (let k = seg.P.length - 1; k >= 0; k--) putAt(seg.P[k], A.nL--);
   }
   function reset() {
     for (const p of A.P) letGo(p); A.P = []; A.cols = new Map(); A.byN = new Map(); A.cL = 0; A.cR = -1; A.nR = 0; A.nL = -1; A.bigs = [];
-    A.busyR = A.busyL = false; A.readR = A.readL = A.failR = A.failL = null; A.front = A.sel = null; A.go = false; A.err = null;
+    A.busyR = A.busyL = false; A.readR = A.readL = A.failR = A.failL = null; A.front = A.sel = null; A.go = false; A.err = null; A.oldest = false;
   }
+  // (bitmap22: "these columns will be 360 degrees around the person, so when turning there's always images") the sixteen columns round
+  // you are always sixteen of the stream's, together: the ones either side of where you look, and at an end of it the first or last
+  // sixteen, so the ring is full all the way round (sixteen columns make the whole turn: a column sixteen on stands in the same place)
+  function win() { const c0 = lookC(); let w0 = Math.max(A.cL, Math.min(c0 - COLS / 2 + 1, A.cR - COLS + 1)); return [w0, Math.min(A.cR, w0 + COLS - 1)]; }
+  const ahead = () => { const [w0] = win(), c0 = lookC(); return w0 + (((c0 - w0) % COLS) + COLS) % COLS; };   // (the column in front of you)
+  // (bitmap22: "make it so it's like how housing bricks stack") laid like a brick wall: the second and fourth rows half a column along,
+  // so no two joins line up (the ring stays full: half a column on is still one of the sixteen places, a half turn round)
+  const azOf = (p, c) => (c + (p.r % 2 ? .5 : 0)) * DA - A.spin;
   function slots() {
-    const out = []; if (A.cR < A.cL) return out; const c0 = lookC();
-    for (let c = Math.max(A.cL, c0 - COLS / 2 + 1); c <= Math.min(A.cR, c0 + COLS / 2); c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) out.push({p, c, az: c * DA - A.spin, el: p.el}); }
+    const out = []; if (A.cR < A.cL) return out; const [w0, w1] = win();
+    for (let c = w0; c <= w1; c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) out.push({p, c, az: azOf(p, c), el: p.el}); }
     return out;
   }
   // the next block with art, as you near an end: from the list at once (ten columns ahead), else read here (only when you are within four)
   function grow() {
     if (!A.on || !A.go) return; const c0 = lookC(), now = performance.now();
-    if (!A.busyR && A.oldH > 0 && A.cR - c0 < COLS / 2 + 2 && !(A.failR && now - A.failR.t < 15000)) side(1);
+    if (!A.busyR && A.oldH > FIRST && (A.cR - c0 < COLS / 2 + 2 || A.cR - A.cL + 1 < COLS) && !(A.failR && now - A.failR.t < 15000)) side(1);
     if (!A.busyL && !A.newest && c0 - A.cL < COLS / 2 + 2 && !(A.failL && now - A.failL.t < 15000)) side(-1);
   }
   async function side(d) {   // d 1: back in time (on at the right); -1: forward (on at the left)
     const my = A.ask, R = d > 0; R ? A.busyR = true : A.busyL = true;
     try {
-      for (let h = R ? A.oldH - 1 : A.newH + 1; R ? h >= 0 : h <= tipH; h += R ? -1 : 1) {
+      for (let h = R ? A.oldH - 1 : A.newH + 1; R ? h >= FIRST : h <= tipH; h += R ? -1 : 1) {
         if (my !== A.ask || !A.on) return;
         const gap = R ? A.cR - lookC() : lookC() - A.cL, L = await artList(), e = L && L.get(h); if (my !== A.ask) return;
         if (e && Array.isArray(e.art) && !e.art.some(a => a && (PIC.test(a.t) || MODEL.test(a.t)))) { R ? A.oldH = h : A.newH = h; continue; }   // (the list knows it has no art: passed by, unread)
-        if (!(e && Array.isArray(e.art)) && gap >= 4 && A.cR >= A.cL) return;   // (one the list does not know is read only when you are near)
+        if (!(e && Array.isArray(e.art)) && gap >= 4 && A.cR - A.cL + 1 >= COLS) return;   // (one the list does not know is read only when you are near, or the ring is not full yet)
         if (!(e && Array.isArray(e.art))) { R ? A.readR = h : A.readL = h; if (A.cR < A.cL) say('READING BLOCK ' + fmt(h)); }
         const seg = await blockArt(h, e); if (my !== A.ask || !A.on) return;
         R ? A.readR = null : A.readL = null;
@@ -13536,7 +13548,7 @@ const ART = (() => {
         R ? (A.oldH = h, A.failR = null) : (A.newH = h, A.failL = null);
         if (seg.P.length) { R ? putRight(seg) : putLeft(seg); return; }
       }
-      if (!R) A.newest = true; else if (A.cR < A.cL) say('NOTHING TO VIEW');
+      if (!R) A.newest = true; else { A.oldest = true; if (!A.P.length) say('NOTHING TO VIEW'); }   // (back to the first inscription: the end)
     } finally { if (my === A.ask) { R ? (A.busyR = false, A.readR = null) : (A.busyL = false, A.readL = null); } }
   }
 
@@ -13706,7 +13718,7 @@ o=vec4(c,1.);}`;
     trim();
     if (best && bd < Math.cos(DA * .62)) best = null; A.front = best; pump();   // (the piece nearest the middle of the view, when one is near it)
     // the block in front of you: the box says its number, and the sky takes its fees' colour
-    if (A.cR >= A.cL) { const col = A.cols.get(Math.max(A.cL, Math.min(A.cR, lookC()))); if (col && col.h !== A.h) { A.h = col.h; A.heatT = A.heats.has(A.h) ? A.heats.get(A.h) : A.heatT; $i.placeholder = fmt(A.h); } }
+    if (A.P.length) { const col = A.cols.get(Math.max(A.cL, Math.min(A.cR, ahead()))), q = col && (col.ps.find(p => p.r === 2) || col.ps[0]); if (q && q.h !== A.h) { A.h = q.h; A.heatT = A.heats.has(A.h) ? A.heats.get(A.h) : A.heatT; $i.placeholder = fmt(A.h); } }
     A.heat += (A.heatT - A.heat) * Math.min(1, dt * 2);
     grow();
     for (const v of views) {
@@ -13722,13 +13734,10 @@ o=vec4(c,1.);}`;
       const quad = (P, X, Y, w, h, k, col, tex, rr) => { gl.uniform3fv(U.P, P); gl.uniform3fv(U.X, X.map(e => e * w)); gl.uniform3fv(U.Y, Y.map(e => e * h)); gl.uniform1i(U.K, k); gl.uniform4fv(U.C, col); gl.uniform2f(U.S, w, h); gl.uniform1f(U.Rr, rr == null ? .03 : rr); gl.bindTexture(gl.TEXTURE_2D, tex || GL.white); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
       // the floor's rings, under you (a headset's floor, else 1.6 m below the eye)
       { const fy = v.floor != null ? v.floor : C[1] - 1.6, fc = feeCol(); for (const [rad, a] of [[1.1, .5], [1.6, .22], [2.4, .1]]) quad([C[0], fy, C[2]], [1, 0, 0], [0, 0, -1], rad * 2, rad * 2, 2, [...fc, a], null, rad); }
-      // where each block starts: a thin line, and its number above its first column; at an end, the block being read there
-      if (A.cR >= A.cL) { const c0 = lookC();
-        for (let c = Math.max(A.cL, c0 - COLS / 2 + 1); c <= Math.min(A.cR, c0 + COLS / 2); c++) { const col = A.cols.get(c); if (!col || !col.first) continue;
-          const L = place({az: (c - .5) * DA - A.spin, el: 0}, C), T = place({az: c * DA - A.spin, el: Math.max(...col.ps.map(p => p.el)) + .25}, C);
-          quad(L.P, L.X, L.Y, .05, 2.6, 4, [.97, .58, .1, .85], null, 0); quad(T.P, T.X, T.Y, .8, .125, 0, [1, 1, 1, .9], textTex(fmt(col.h)), 0); }
-        for (const [c, rd, fl] of [[A.cR + 1, A.readR, A.failR], [A.cL - 1, A.readL, A.failL]]) { const w = rd != null ? 'READING BLOCK ' + fmt(rd) : fl ? 'BLOCK ' + fmt(fl.h) + ' NOT READ YET' : null; if (!w || Math.abs(c - c0) > COLS / 2) continue;
-          const L = place({az: c * DA - A.spin, el: 0}, C); quad(L.P, L.X, L.Y, 1.1, .17, 0, [1, 1, 1, .9], textTex(w), 0); } }
+      // at an end of the stream, below the ring: the block being read there
+      if (A.P.length) {
+        for (const [c, rd, fl] of [[A.cR + .5, A.readR, A.failR], [A.cL - .5, A.readL, A.failL]]) { const w = rd != null ? 'READING BLOCK ' + fmt(rd) : fl ? 'BLOCK ' + fmt(fl.h) + ' NOT READ YET' : null; if (!w) continue;
+          const L = place({az: c * DA - A.spin, el: -.98}, C); quad(L.P, L.X, L.Y, 1.1, .17, 0, [1, 1, 1, .9], textTex(w), 0); } }
       gl.enable(gl.DEPTH_TEST);
       // the pieces: their glow first (behind), then the pictures and cards; the models after, with depth
       const drawn = [];
@@ -13890,18 +13899,18 @@ o=vec4(c,1.);}`;
   function say(a, b) { $y.innerHTML = a ? vwEsc(a) + (b ? '<small>' + vwEsc(b) + '</small>' : '') : ''; $y.classList.toggle('on', !!a); A.said = a ? [a, b || ''] : null; if (A.xr) A.xr.say = A.said; }
   async function start(h) {   // h: a block (null: the newest art)
     const my = ++A.ask; unpick();
-    if (h == null) { reset(); A.ready = false; A.oldH = (tipH >= 0 ? tipH : 0) + 1; A.newH = A.oldH - 1; A.newest = true; A.go = true; say('FINDING THE NEWEST ART'); return; }
+    if (h == null) { reset(); A.ready = false; A.oldH = (tipH >= 0 ? tipH : FIRST) + 1; A.newH = A.oldH - 1; A.newest = true; A.go = true; say('FINDING THE NEWEST ART'); return; }
     h = Math.round(+h); if (!(h >= 0) || (tipH >= 0 && h > tipH)) return;
-    const had = A.cR >= A.cL; say('READING BLOCK ' + fmt(h)); A.ready = false;   // (said over what is showing too, until the block is read)
+    const had = A.P.length > 0; say('READING BLOCK ' + fmt(h)); A.ready = false;   // (said over what is showing too, until the block is read)
     const L = await artList(); if (my !== A.ask || !A.on) return;
-    const seg = await blockArt(h, L && L.get(h)); if (my !== A.ask || !A.on) return;
+    const seg = h < FIRST ? {h, heat: 1, P: []} : await blockArt(h, L && L.get(h)); if (my !== A.ask || !A.on) return;   // (before the first inscription there is none)
     A.ready = true;
     if (!seg) { A.err = 'block ' + fmt(h) + ' could not be read just now'; return say('BLOCK ' + fmt(h) + ' COULD NOT BE READ'); }
     if (!seg.P.length) {   // (nothing to view: said so, and what was showing stays; with nothing showing, the word stays)
       A.err = null; say('NOTHING TO VIEW IN BLOCK ' + fmt(h)); if (!had) { A.h = h; $i.placeholder = fmt(h); return; }
       clearTimeout(A.sayT); A.sayT = setTimeout(() => { if (A.said && /^NOTHING/.test(A.said[0])) say(''); }, 2600); return;
     }
-    reset(); say(''); A.oldH = A.newH = h; A.newest = tipH >= 0 && h >= tipH; A.h = -1; A.heat = A.heatT = seg.heat; putRight(seg); A.go = true;
+    reset(); say(''); A.oldH = A.newH = h; A.newest = tipH >= 0 && h >= tipH; A.oldest = h <= FIRST; A.h = -1; A.heat = A.heatT = seg.heat; putRight(seg); A.go = true;
   }
   $b.addEventListener('submit', e => {
     e.preventDefault(); const v = parseInt(String($i.value).replace(/[^0-9]/g, ''), 10); $i.blur(); if (!(v >= 0)) return;
@@ -14018,14 +14027,14 @@ o=vec4(c,1.);}`;
   // all the same, so pieces are read and an agent's answer is true
   setInterval(() => { if (A.on && !A.xr && window.__agentOn && performance.now() - (A.drawn || 0) > 250) try { drawOnce(); } catch (e) {} }, 120);
   // turn to a piece (an agent's pick: the person at the screen sees what was picked, in front of them)
-  function face(p) { if (A.xr || !p) return; A.spin = p.c * DA - A.yaw; if (!A.moOn) A.pitch = p.el; }
+  function face(p) { if (A.xr || !p) return; A.spin = (p.c + (p.r % 2 ? .5 : 0)) * DA - A.yaw; if (!A.moOn) A.pitch = p.el; }
   // for an AI agent (the kit's artView): what a person sees, in words
   const why = p => gaveUp(p) ? (p.err === 'noshape' ? 'a 3D file with no shape' : p.err === 'big' ? 'too big to open here' : 'its file could not be read or opened just now (tried five times)') : p.err ? 'still being read' : p.v === 'adult' ? 'hidden: it may be adult (18+)' : p.v === 'unchecked' && !shows(p) ? 'not checked: it waits for a person to choose' : p.v === 'ok' && !shows(p) ? 'Family mode: it waits for a person to choose' : !p.got ? 'still being read' : null;
   function info() {
     const S = A.on ? slots() : [], one = p => ({n: p.n, block: p.h, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined}), B = [];
-    for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col && col.first) B.push(col.h); }
+    for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) if (B[B.length - 1] !== p.h) B.push(p.h); }
     return {open: A.on, block: A.on && A.h >= 0 ? A.h : null, reading: A.on ? (A.readR != null ? A.readR : A.readL != null ? A.readL : null) : null, notReadYet: A.on ? [A.failL, A.failR].filter(Boolean).map(f => f.h) : undefined, error: A.on && A.err || undefined, said: A.on && A.said ? A.said.filter(Boolean).join(': ') : undefined,
-      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, blocks: B, newestReached: A.on ? A.newest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
+      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, blocks: B, newestReached: A.on ? A.newest : null, firstInscriptionReached: A.on ? !!A.oldest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
       ahead: A.front ? one(A.front) : null, placed: S.map(s => one(s.p)),
       picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
@@ -21153,7 +21162,7 @@ window.AgentKit = window.AgentKit || (() => {
         await wait(600); await until(() => { const c = FEED.state().card; return !c || c.shows !== 'still being read'; }, 5000);   // (28 Nov 2026: the card says what it shows once its file type is known; a slow one is given as "still being read")
         if (facts === true) { if (!FEED.factsOn()) FEED.facts(); } else if (facts === false) FEED.closeFacts();
         return FEED.state(); }},
-    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream: each block’s art in columns of its own, in the block’s own order (a thin line and its number where each block starts), the newest on the left, turn right to go back in time. Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, blocks[], newestReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
+    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
       run: async ({open, block, pick, facts}) => {
         if (open === false || open === 'false') { ART.close(); await wait(400); return ART.info(); }
         if (tipH < 0) return {ok: false, error: 'the newest block is not known yet'};
