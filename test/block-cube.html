@@ -971,7 +971,7 @@ const centerOf = t => [((t.x + t.a / 2) / R - .5) * S, (t.y + t.h / 2) / R * S, 
 
 /* ---------- WebGL ---------- */
 const cv = document.getElementById('c');
-const gl = cv.getContext('webgl2', {antialias: false, alpha: true});
+const gl = cv.getContext('webgl2', {antialias: false, alpha: true, xrCompatible: true});   // (xrCompatible, 30 Nov 2026: the cube in VR and AR, from the art view)
 if (!gl) { window.__bcNoGL = 1; throw new Error('WebGL2 could not start'); }   // (the start guard over the page says so, with a reload button)
 function sh(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -1077,7 +1077,7 @@ pos.y+=floor(iC.y/${LAYER})*${LIFT}*uOpen;
 vec3 s=iS*sc;vFl=fl;vSl=uSel<0?0.:gl_InstanceID==uSel?1.:-1.;
 vec3 w=pos+aP*s,nn=aN;if(uMir>.5){w.y=-w.y;nn.y=-nn.y;}
 vN=nn;vQ=aP*s;vS=s;vK=iK.rgb;float sd=iA.w>20.5?-1.:iA.w>10.5?1.:0.;vA=iA;vA.w-=sd>0.?10.:sd<0.?20.:0.;vSd=sd;vG=iG;vTw=-1.;if(iG>9.5&&iG<10.5)vG=2.5;if(iG>8.5&&iG<9.5){vG=2.5;float pt=mod(uNow,15.);vK*=.4+.6*(pt<5.?pow(sin(3.14159*pt/5.),2.):0.);}if(iG>2.5&&iG<3.5){vG=.3;if(vA.w<.5){float hq=fract(sin(dot(iC,vec3(12.9898,78.233,37.719)))*43758.5453),hr=fract(hq*7.13+.37);vTw=pow(max(sin(uNow*(.38+.3*hr)+hq*6.2832),0.),30.)*smoothstep(.2,.6,sin(uNow*(.11+.06*hq)+hr*6.2832));}}else if(iG>3.5&&iG<4.5){vG=.3;vTw=-2.;}else if(iG>4.5&&iG<7.5){vTw=2.-iG;vG=0.;}vW=w;gl_Position=uVP*vec4(w,1.);}`,
-  V + `in vec3 vN;in vec3 vQ;in vec3 vS;in vec3 vK;in vec3 vW;in float vFl;in float vSl;in float vG;in vec4 vA;in float vAo;in float vSd;in float vTw;uniform sampler2D uArt;uniform sampler2D uArt2;uniform sampler2D uArt3;uniform vec3 uE;uniform float uMir,uXr,uGa,uRf,uAmb;out vec4 o;
+  V + `in vec3 vN;in vec3 vQ;in vec3 vS;in vec3 vK;in vec3 vW;in float vFl;in float vSl;in float vG;in vec4 vA;in float vAo;in float vSd;in float vTw;uniform sampler2D uArt;uniform sampler2D uArt2;uniform sampler2D uArt3;uniform float uOp;uniform vec3 uE;uniform float uMir,uXr,uGa,uRf,uAmb;out vec4 o;
 ${CML}
 // (22 Nov 2026) the halls' bookcases and signs. A board's grain runs along its longest side, each board its own; the light under
 // each shelf's front edge (and under the top board) falls on the shelf below, its back and its sides; a sign is its own light.
@@ -1128,7 +1128,7 @@ c*=1.35;c=c*(1.+c/6.)/(1.+c);
 vec3 oc=pow(clamp(c,0.,1.),vec3(.4545));
 // (20 Nov 2026) right up close, a picture on a box shows in its own true colours: unlit, no fog, no colour curve
 if(ar&&uMir<.5&&vSl>-.5){vec3 tv=uE-vW;float tc=(1.-smoothstep(1.6,3.6,length(tv)/max(vS.x,max(vS.y,vS.z))))*smoothstep(.25,.6,dot(n,normalize(tv)));oc=mix(oc,aS,tc);}
-o=vec4(oc,al);}`);
+o=vec4(oc,uOp>.5?1.:al);}`);
 const lnP = prog(V + `layout(location=0) in vec3 aP;uniform mat4 uVP;uniform float uY;void main(){vec3 p=aP;p.y*=uY;gl_Position=uVP*vec4(p,1.);}`,
   V + `uniform vec4 uC;out vec4 o;void main(){o=uC;}`);
 // floor: orange grid; a ring sweeps out across it when a new block is found (uPulse = seconds since)
@@ -4148,7 +4148,11 @@ function pick(px, py) {
   const f = nrm(sub([0, view.ty, 0], view.eye)), r = nrm(crs(f, [0, 1, 0])), u = crs(r, f), th = Math.tan(view.fov / 2);
   const x = (2 * px / innerWidth - 1 - view.shX) * th * view.asp, y = (1 - 2 * py / innerHeight - view.shY) * th;
   const dr = nrm([f[0] + r[0] * x + u[0] * y, f[1] + r[1] * x + u[1] * y, f[2] + r[2] * x + u[2] * y]);
-  const e = view.eye, tn = now(), oa = openAmt(tn);
+  select(pickRay(view.eye, dr));
+}
+// the parcel a ray meets first (from e, along dr, in the cube's own world), or none
+function pickRay(e, dr) {
+  const tn = now(), oa = openAmt(tn);
   let best = null, bt = 1e9;
   // with X-RAY on (or a parcel type lit up), a tap goes to the solid boxes first, then the glass ones
   for (const list of nGh ? [inst, ghosts] : [shown]) {
@@ -4167,7 +4171,7 @@ function pick(px, py) {
     if (k === 3 && t0 <= t1 && t0 > 0 && t0 < bt) { bt = t0; best = t; }
   }
   }
-  select(best);
+  return best;
 }
 function hx(s) { const a = new Uint8Array(s.length >> 1); for (let i = 0; i < a.length; i++) a[i] = parseInt(s.substr(i * 2, 2), 16); return a; }
 // txid worked out from ord's raw transaction (double SHA-256 of the non-witness bytes)
@@ -6140,74 +6144,7 @@ function drawFrame() {
   if (noteMsg && tn > noteMsg.until) { noteMsg = null; head(); }
   const si = sel ? inst.indexOf(sel) : -1;
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.ms); gl.viewport(0, 0, W, H);
-  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
-  gl.useProgram(bgP.p); gl.uniform1f(bgP.u.uSkyM, SET.sky); gl.uniform1f(bgP.u.uCalm, SET.calm ? 1 : 0); gl.uniform2f(bgP.u.uR, W, H); gl.uniform1f(bgP.u.uNow, tn); gl.uniform1f(bgP.u.uD, dpr); gl.uniform1f(bgP.u.uHt, heatS); goldS += ((room ? room.at && room.at.h === 0 : cur && cur.height === 0) ? 1 - goldS : -goldS) * .04; gl.uniform1f(bgP.u.uGold, goldS);
-  gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  if (sprites.length) {
-    const f = nrm(sub([0, ty, 0], eye)), rt3 = nrm(crs(f, [0, 1, 0])), up3 = crs(rt3, f), sd = spriteData(tn, VP, rt3, up3, uiRects().concat([cubeR]));
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-    gl.useProgram(txP.p); gl.uniformMatrix4fv(txP.u.uVP, false, VP); gl.uniform3fv(txP.u.uRt, rt3); gl.uniform3fv(txP.u.uUp, up3);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atTex); gl.uniform1i(txP.u.T, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, txBuf); gl.bufferData(gl.ARRAY_BUFFER, sd, gl.DYNAMIC_DRAW);
-    gl.bindVertexArray(txVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, sprites.length);
-    gl.disable(gl.BLEND);
-  }
-  const boxes = (mir, xr) => {
-    gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, VP); gl.uniform3fv(parP.u.uE, eye);
-    gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, oa); gl.uniform1f(parP.u.uMir, mir); gl.uniform1f(parP.u.uRf, rfNow); gl.uniform1f(parP.u.uXr, xr ? 1 : 0); gl.uniform1f(parP.u.uGa, foc || hk != null ? 0.42 : lens === 'ord' ? 1 : 0.85);
-    gl.uniform1i(parP.u.uSel, xr ? (sel ? ghosts.indexOf(sel) : -1) : si);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1i(parP.u.uArt, 2); gl.activeTexture(gl.TEXTURE0);
-    gl.bindVertexArray(xr ? ghVAO : parVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, xr ? nGh : nInst);
-  };
-  // reflection in the glass floor: how shiny depends on the season
-  const LW = lifeWeights(heatS), rfNow = [2.1, 2.3, 0.6, 0.7, 1, 1.1, 1.5].reduce((a, r, k) => a + r * LW[k], 0);
-  gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
-  if (nInst && !SET.calm) { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.frontFace(gl.CW); boxes(1); gl.frontFace(gl.CCW); gl.disable(gl.BLEND); }
-  // fish swim under the water, so they are drawn before its surface
-  if (LW[1] > 0.01) { gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); lifeDraw(VP, eye, tn, LW, true); }
-  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-  // the floor's season (two passes: its colour, then how much it glows), then the orange grid on top
-  const fdt = Math.min(0.1, Math.max(0, tn - (lastFT || tn))); lastFT = tn;
-  heatS += (heatT - heatS) * Math.min(1, fdt * 0.6);
-  shA += ((nInst ? 1 : 0) - shA) * Math.min(1, fdt * 2.5);   // the cube's shadow fades in with its parcels
-  themeS += (themeT - themeS) * Math.min(1, fdt * 2);
-  let flash = 0; const storm = Math.max(0, 1 - Math.abs(heatS - 5) * 1.4);
-  if (storm > 0) {
-    if (tn > flashNext) { flashS = tn; flashNext = tn + 1.2 + Math.random() * 4; }
-    const fa = tn - flashS; flash = storm * Math.exp(-fa * 6) * (fa < 0.25 ? 0.7 + 0.3 * Math.sin(fa * 90) : 1);
-  }
-  gl.enable(gl.BLEND); gl.useProgram(mtP.p); gl.uniformMatrix4fv(mtP.u.uVP, false, VP);
-  gl.uniform1f(mtP.u.uNow, tn); gl.uniform1f(mtP.u.uHeat, heatS); gl.uniform1f(mtP.u.uFlash, SET.calm ? 0 : flash); gl.uniform1f(mtP.u.uCalm, SET.calm ? 1 : 0); cptBind();
-  gl.bindVertexArray(flVAO);
-  gl.colorMask(true, true, true, false); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(mtP.u.uPass, 0); gl.drawArrays(gl.TRIANGLES, 0, 6);
-  gl.colorMask(false, false, false, true); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(mtP.u.uPass, 1); gl.drawArrays(gl.TRIANGLES, 0, 6);
-  gl.colorMask(true, true, true, true);
-  gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.useProgram(flP.p); gl.uniformMatrix4fv(flP.u.uVP, false, VP); gl.uniform1f(flP.u.uNow, tn); gl.uniform1f(flP.u.uPulse, tn - pulseT); gl.uniform3f(flP.u.uGC, 1 + (0.69 - 1) * themeS, 0.52 + (0.3 - 0.52) * themeS, 0.1 + (1 - 0.1) * themeS);
-  gl.uniform1f(flP.u.uSh, 0); gl.bindVertexArray(flVAO); gl.drawArrays(gl.TRIANGLES, 0, 6);
-  // soft shadows: the cube's own, then the plants and creatures
-  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
-  if (shA > 0.01) { gl.uniform1f(flP.u.uSh, shA); gl.drawArrays(gl.TRIANGLES, 0, 6); }
-  lifeShadows(VP, eye, tn, LW);
-  gl.disable(gl.BLEND);
-  // the cube
-  gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
-  if (nInst) boxes(0);
-  // the living world around the cube, then its glowing specks
-  gl.disable(gl.CULL_FACE); lifeDraw(VP, eye, tn, LW, false);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); lifeDust(VP, tn, LW, H); gl.depthMask(true); gl.disable(gl.BLEND);
-  gl.enable(gl.CULL_FACE);
-  if (nGh) {
-    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false);
-    boxes(0, true);
-    gl.depthMask(true); gl.disable(gl.BLEND);
-  }
-  gl.disable(gl.CULL_FACE);
-  gl.enable(gl.BLEND); gl.depthMask(false);
-  gl.useProgram(lnP.p); gl.uniformMatrix4fv(lnP.u.uVP, false, VP); gl.uniform1f(lnP.u.uY, 1 + oa * 0.49);
-  gl.uniform4f(lnP.u.uC, 1 + (0.85 - 1) * themeS, 0.6 + (0.55 - 0.6) * themeS, 0.15 + (1 - 0.15) * themeS, 0.5 + 0.2 * themeS);
-  gl.bindVertexArray(lnVAO); gl.drawArrays(gl.LINES, 0, 24);
-  gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+  cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR});
   }
   if (room) cmMask(W, H); else cm.holes = 0;
   // resolve, then glow
@@ -6233,6 +6170,148 @@ function drawFrame() {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, RT.st);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
+// (30 Nov 2026) the cube, its floor, its sky and its living world, drawn into whatever is bound: the screen's frame draws it once,
+// a headset (the art view's VR and AR, CUBEVR) once for each eye. vr: no screen-only things (the floating txid labels); ar: no
+// sky or floor (your own room), the parcels solid; sky: a headset's dome directions
+function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky}) {
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  if (!ar) { gl.useProgram(bgP.p); gl.uniform1f(bgP.u.uSkyM, SET.sky); gl.uniform1f(bgP.u.uCalm, SET.calm ? 1 : 0); gl.uniform2f(bgP.u.uR, W, H); gl.uniform1f(bgP.u.uNow, tn); gl.uniform1f(bgP.u.uD, dpr); gl.uniform1f(bgP.u.uHt, heatS); goldS += ((room ? room.at && room.at.h === 0 : cur && cur.height === 0) ? 1 - goldS : -goldS) * .04; gl.uniform1f(bgP.u.uGold, goldS);
+  if (sky) { gl.uniform1f(bgP.u.uSky, 1); gl.uniform3fv(bgP.u.uF, sky.F); gl.uniform3fv(bgP.u.uX, sky.X); gl.uniform3fv(bgP.u.uY, sky.Y); }   // (a headset: the sky as a dome over you, as in the halls)
+  gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); if (sky) gl.uniform1f(bgP.u.uSky, 0); }
+  if (sprites.length && !vr) {
+    const f = nrm(sub([0, ty, 0], eye)), rt3 = nrm(crs(f, [0, 1, 0])), up3 = crs(rt3, f), sd = spriteData(tn, VP, rt3, up3, uiRects().concat([cubeR]));
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(txP.p); gl.uniformMatrix4fv(txP.u.uVP, false, VP); gl.uniform3fv(txP.u.uRt, rt3); gl.uniform3fv(txP.u.uUp, up3);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atTex); gl.uniform1i(txP.u.T, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, txBuf); gl.bufferData(gl.ARRAY_BUFFER, sd, gl.DYNAMIC_DRAW);
+    gl.bindVertexArray(txVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, sprites.length);
+    gl.disable(gl.BLEND);
+  }
+  const boxes = (mir, xr) => {
+    gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, VP); gl.uniform3fv(parP.u.uE, eye);
+    gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, oa); gl.uniform1f(parP.u.uMir, mir); gl.uniform1f(parP.u.uRf, rfNow); gl.uniform1f(parP.u.uXr, xr ? 1 : 0); gl.uniform1f(parP.u.uGa, foc || hk != null ? 0.42 : lens === 'ord' ? 1 : 0.85);
+    gl.uniform1i(parP.u.uSel, xr ? (sel ? ghosts.indexOf(sel) : -1) : si); gl.uniform1f(parP.u.uOp, ar && !xr && !mir ? 1 : 0);   // (in AR the parcels are solid: what they keep for the glow would let the room show through)
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1i(parP.u.uArt, 2); gl.activeTexture(gl.TEXTURE0);
+    gl.bindVertexArray(xr ? ghVAO : parVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, xr ? nGh : nInst);
+  };
+  // reflection in the glass floor: how shiny depends on the season
+  const LW = lifeWeights(heatS), rfNow = [2.1, 2.3, 0.6, 0.7, 1, 1.1, 1.5].reduce((a, r, k) => a + r * LW[k], 0);
+  gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
+  if (nInst && !SET.calm && !ar) { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.frontFace(gl.CW); boxes(1); gl.frontFace(gl.CCW); gl.disable(gl.BLEND); }
+  // fish swim under the water, so they are drawn before its surface
+  if (LW[1] > 0.01 && !ar) { gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); lifeDraw(VP, eye, tn, LW, true); }
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  // the floor's season (two passes: its colour, then how much it glows), then the orange grid on top
+  const fdt = Math.min(0.1, Math.max(0, tn - (lastFT || tn))); lastFT = tn;
+  heatS += (heatT - heatS) * Math.min(1, fdt * 0.6);
+  shA += ((nInst ? 1 : 0) - shA) * Math.min(1, fdt * 2.5);   // the cube's shadow fades in with its parcels
+  themeS += (themeT - themeS) * Math.min(1, fdt * 2);
+  let flash = 0; const storm = Math.max(0, 1 - Math.abs(heatS - 5) * 1.4);
+  if (storm > 0) {
+    if (tn > flashNext) { flashS = tn; flashNext = tn + 1.2 + Math.random() * 4; }
+    const fa = tn - flashS; flash = storm * Math.exp(-fa * 6) * (fa < 0.25 ? 0.7 + 0.3 * Math.sin(fa * 90) : 1);
+  }
+  if (!ar) {   // (in AR, your own floor)
+  gl.enable(gl.BLEND); gl.useProgram(mtP.p); gl.uniformMatrix4fv(mtP.u.uVP, false, VP);
+  gl.uniform1f(mtP.u.uNow, tn); gl.uniform1f(mtP.u.uHeat, heatS); gl.uniform1f(mtP.u.uFlash, SET.calm ? 0 : flash); gl.uniform1f(mtP.u.uCalm, SET.calm ? 1 : 0); cptBind();
+  gl.bindVertexArray(flVAO);
+  gl.colorMask(true, true, true, false); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(mtP.u.uPass, 0); gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.colorMask(false, false, false, true); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(mtP.u.uPass, 1); gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.colorMask(true, true, true, true);
+  gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(flP.p); gl.uniformMatrix4fv(flP.u.uVP, false, VP); gl.uniform1f(flP.u.uNow, tn); gl.uniform1f(flP.u.uPulse, tn - pulseT); gl.uniform3f(flP.u.uGC, 1 + (0.69 - 1) * themeS, 0.52 + (0.3 - 0.52) * themeS, 0.1 + (1 - 0.1) * themeS);
+  gl.uniform1f(flP.u.uSh, 0); gl.bindVertexArray(flVAO); gl.drawArrays(gl.TRIANGLES, 0, 6);
+  // soft shadows: the cube's own, then the plants and creatures
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+  if (shA > 0.01) { gl.uniform1f(flP.u.uSh, shA); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+  lifeShadows(VP, eye, tn, LW);
+  gl.disable(gl.BLEND); }
+  // the cube
+  gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
+  if (nInst) boxes(0);
+  // the living world around the cube, then its glowing specks
+  gl.disable(gl.CULL_FACE); lifeDraw(VP, eye, tn, LW, false);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); lifeDust(VP, tn, LW, H); gl.depthMask(true); gl.disable(gl.BLEND);
+  gl.enable(gl.CULL_FACE);
+  if (nGh) {
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false);
+    boxes(0, true);
+    gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+  gl.disable(gl.CULL_FACE);
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  gl.useProgram(lnP.p); gl.uniformMatrix4fv(lnP.u.uVP, false, VP); gl.uniform1f(lnP.u.uY, 1 + oa * 0.49);
+  gl.uniform4f(lnP.u.uC, 1 + (0.85 - 1) * themeS, 0.6 + (0.55 - 0.6) * themeS, 0.15 + (1 - 0.15) * themeS, 0.5 + 0.2 * themeS);
+  gl.bindVertexArray(lnVAO); gl.drawArrays(gl.LINES, 0, 24);
+  gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+}
+// (30 Nov 2026, bitmap22: "make the front page 3D cube in VR as well - in VR/AR mode we could have the pulse button to swap modes - the
+// front page 3D cube would work pretty much the same but in vr with the abilities of drag, tap") THE CUBE IN A HEADSET. In the art
+// view's VR or AR, the glowing house button floating in front of you swaps to the cube and back, in the same session. The cube stands
+// on the floor in front of you, about your height, drawn by the cube's own drawing (cubeScene) for each eye: its parcels, their
+// colours and pictures, its floor's season and the sky's moving lights; in AR it stands in your own room. Not drawn in a headset:
+// the screen's soft glow and its floating txid labels. Pull (or a thumbstick) to turn it; a tap on a parcel opens its card on screen
+// (for when you leave) and its facts on a panel in the air. The art view's panels (the house button, the block plate, its keypad,
+// the facts) are drawn here too, from their own pictures.
+const CUBEVR = (() => {
+  const st = {layer: null, sess: null, yaw: 0, T: [0, 0, -2.4], sc: .14, tex: new Map()};
+  let Q = null;
+  const VS = `#version 300 es
+in vec2 c;uniform mat4 VP;uniform vec3 P,X,Y;out vec2 uv;void main(){uv=c+.5;gl_Position=VP*vec4(P+X*c.x+Y*c.y,1.);}`;
+  const FS = `#version 300 es
+precision highp float;in vec2 uv;uniform sampler2D T;uniform int K;uniform vec4 C;uniform vec2 S;uniform float Rr;out vec4 o;
+float rr(vec2 p,vec2 h,float r){vec2 q=abs(p)-h+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+void main(){vec2 p=(uv-.5)*S;float r=min(Rr,min(S.x,S.y)*.5),d=rr(p,S*.5,r),aa=fwidth(d)*1.2;
+if(K==3){vec4 t=texture(T,vec2(uv.x,1.-uv.y));float a=1.-smoothstep(-aa,aa,d);o=vec4(mix(vec3(.05,.04,.04),t.rgb,t.a),a*C.a);}
+else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.75,uv.y);o=vec4(C.rgb,a*C.a);}}`;
+  function quadInit() {
+    if (Q) return Q; const p = prog(VS, FS), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5, -.5, .5, -.5, -.5, .5, .5, .5]), gl.STATIC_DRAW);
+    const L = gl.getAttribLocation(p.p, 'c'); gl.enableVertexAttribArray(L); gl.vertexAttribPointer(L, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
+    return Q = {p, vao};
+  }
+  // a panel's picture (the art view made it on a canvas), as a texture here; let go when the panel is
+  function texOf(cv) {
+    let t = st.tex.get(cv); if (t) return t;
+    t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    st.tex.set(cv, t); return t;
+  }
+  // where the cube stands: on the floor, 2.4 m in front of where you were looking, about your height (its side 1.4 m)
+  function layer(s, ar) { if (st.sess !== s || !st.layer) { st.sess = s; st.layer = new XRWebGLLayer(s, gl, {alpha: !!ar}); } return st.layer; }
+  function place(C, az, floorY) { st.T = [C[0] + Math.sin(az) * 2.4, floorY, C[2] - Math.cos(az) * 2.4]; st.yaw = -az; }
+  const model = () => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), k = st.sc, T = st.T; return [c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, T[0], T[1], T[2], 1]; };
+  const toCube = p => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), d = [p[0] - st.T[0], p[1] - st.T[1], p[2] - st.T[2]]; return [(c * d[0] - s * d[2]) / st.sc, d[1] / st.sc, (s * d[0] + c * d[2]) / st.sc]; };
+  const dirToCube = v => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw); return [c * v[0] - s * v[2], v[1], s * v[0] + c * v[2]]; };
+  // the parcel a ray (in the room) meets, or none
+  function pickRoom(o, d) { const e = toCube(o), dr = nrm(dirToCube(d)); return pickRay(e, dr); }
+  // one frame for each eye: the cube's own drawing, then the panels and the controller rays
+  function draw(views, panels, rays, ar) {
+    const L = st.layer; if (!L) return; const tn = now(), oa = openAmt(tn), si = sel ? inst.indexOf(sel) : -1, M = model();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, ar ? 0 : 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST);
+    for (const v of views) {
+      const [x, y, w, h] = v.vp; gl.viewport(x, y, w, h); gl.scissor(x, y, w, h);
+      const PV = mul(v.Pm, v.V), VP = mul(PV, M), P = v.Pm, VM = mul(v.V, M);
+      // the sky's directions for this eye, in the cube's own world (the dome over you, as in the halls)
+      const R = [0, 1, 2].map(a => [VM[a * 4] / st.sc, VM[a * 4 + 1] / st.sc, VM[a * 4 + 2] / st.sc]), tr = q => [0, 1, 2].map(a => R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]);
+      const sky = ar ? null : {F: tr([P[8] / P[0], P[9] / P[5], -1]), X: tr([1 / P[0], 0, 0]), Y: tr([0, 1 / P[5], 0])};
+      cubeScene({VP, eye: toCube(v.eye), ty: 0, tn, oa, si, W: w, H: h, dpr: 1, cubeR: null, vr: true, ar, sky});
+      // the panels, facing you, over everything; the rays from your hands
+      const q = quadInit(); gl.useProgram(q.p.p); gl.bindVertexArray(q.vao); gl.uniformMatrix4fv(q.p.u.VP, false, PV); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(q.p.u.T, 0);
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+      const quad = (P3, X3, Y3, pw, ph, k, col, tex, r) => { gl.uniform3fv(q.p.u.P, P3); gl.uniform3fv(q.p.u.X, X3.map(e => e * pw)); gl.uniform3fv(q.p.u.Y, Y3.map(e => e * ph)); gl.uniform1i(q.p.u.K, k); gl.uniform4fv(q.p.u.C, col); gl.uniform2f(q.p.u.S, pw, ph); gl.uniform1f(q.p.u.Rr, r); if (tex) gl.bindTexture(gl.TEXTURE_2D, tex); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+      for (const pn of panels) if (pn.tex && pn.tex.cv) quad(pn.P, pn.X, pn.Y, pn.w, pn.h, 3, [1, 1, 1, pn.a == null ? .97 : pn.a], texOf(pn.tex.cv), pn.round ? Math.min(pn.w, pn.h) / 2 : .04);
+      for (const r of rays || []) quad(r.P, r.X, r.Y, .006, r.len, 4, [1, .8, .55, .5], null, 0);
+      gl.disable(gl.BLEND); gl.bindVertexArray(null);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    // pictures of panels no longer up: let go
+    const live = new Set(panels.map(pn => pn.tex && pn.tex.cv).filter(Boolean)); for (const [cv, t] of st.tex) if (!live.has(cv)) { gl.deleteTexture(t); st.tex.delete(cv); }
+  }
+  function end() { for (const t of st.tex.values()) gl.deleteTexture(t); st.tex.clear(); st.layer = null; st.sess = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  return {layer, place, draw, pickRoom, end, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; }};
+})();
 
 /* ---------- walk-in room: the block's parcels set out on library shelves, walked through in first person ---------- */
 // One room per block (1 unit = 1 metre). INSCRIPTIONS, TOKENS and TRANSACTIONS each start a new bookcase, every chip starts a
@@ -13775,7 +13854,7 @@ o=vec4(c,1.);}`;
       }
       // a headset: the facts panel and the keypad, in the scene
       if (A.xr && A.xr.panels.length) { gl.useProgram(GL.q.p); gl.bindVertexArray(GL.qv); gl.uniformMatrix4fv(U.VP, false, mul(v.Pm, v.V)); gl.disable(gl.DEPTH_TEST);
-        for (const pn of A.xr.panels) quad(pn.P, pn.X, pn.Y, pn.w, pn.h, 3, [1, 1, 1, .97], pn.tex, .04); gl.enable(gl.DEPTH_TEST); }
+        for (const pn of A.xr.panels) quad(pn.P, pn.X, pn.Y, pn.w, pn.h, 3, [1, 1, 1, pn.a == null ? .97 : pn.a], pn.tex, pn.round ? Math.min(pn.w, pn.h) / 2 : .04); gl.enable(gl.DEPTH_TEST); }
       if (A.xr && A.xr.rays) { gl.useProgram(GL.q.p); gl.bindVertexArray(GL.qv); for (const r of A.xr.rays) quad(r.P, r.X, r.Y, .006, r.len, 4, [1, .8, .55, .5], null, 0); }
       gl.bindVertexArray(null);
     }
@@ -13932,23 +14011,27 @@ o=vec4(c,1.);}`;
     if (A.xr || !glInit()) return;
     let s = null; try { s = await navigator.xr.requestSession(mode, {optionalFeatures: ['local-floor', 'hand-tracking']}); } catch (e) { return say('THIS DEVICE SAID NO', ''); }
     try { await gl.makeXRCompatible(); } catch (e) {}
-    s.updateRenderState({baseLayer: new XRWebGLLayer(s, gl, {alpha: mode === 'immersive-ar'})});
+    const artLayer = new XRWebGLLayer(s, gl, {alpha: mode === 'immersive-ar'}); s.updateRenderState({baseLayer: artLayer});
     let ref = null, floor = true; try { ref = await s.requestReferenceSpace('local-floor'); } catch (e) { floor = false; ref = await s.requestReferenceSpace('local'); }
-    A.xr = {s, ref, floor, ar: mode === 'immersive-ar', C: null, panels: [], rays: [], hold: null, yawAcc: 0, lastYaw: null, say: A.said};
+    A.xr = {s, ref, floor, ar: mode === 'immersive-ar', C: null, panels: [], rays: [], hold: null, yawAcc: 0, lastYaw: null, say: A.said, artLayer, mode: 'art'};
     cancelAnimationFrame(A.raf); A.raf = 0; unpick();
-    s.addEventListener('end', () => { const X = A.xr; A.xr = null; if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.plateTex) gl.deleteTexture(X.plateTex); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
+    s.addEventListener('end', () => { const X = A.xr; A.xr = null; try { CUBEVR.end(); } catch (e) {}
+      if (X && X.homeTex) for (const t of Object.values(X.homeTex)) gl.deleteTexture(t);
+      if (X && X.mode === 'cube') { close(); try { if (FEED.on()) FEED.close(false); } catch (e) {} return; }   // (out of the headset at the cube: the cube on screen, its card up)
+      if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.plateTex) gl.deleteTexture(X.plateTex); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
     s.addEventListener('selectstart', e => xrSel(e, 'start')); s.addEventListener('selectend', e => xrSel(e, 'end')); s.addEventListener('select', e => xrSel(e, 'tap'));
     s.requestAnimationFrame(xrFrame);
   }
   const rayOf = (fr, src) => { const P = fr.getPose(src.targetRaySpace, A.xr.ref); if (!P) return null; const m = P.transform.matrix; return {o: [m[12], m[13], m[14]], d: [-m[8], -m[9], -m[10]]}; };
   function xrSel(e, how) {
     const X = A.xr; if (!X || !X.C) return; const R = rayOf(e.frame, e.inputSource); if (!R) return;
-    if (how === 'start') { X.hold = {src: e.inputSource, az: Math.atan2(R.d[0], -R.d[2]), spin0: A.spin, moved: false}; return; }
+    if (how === 'start') { X.hold = {src: e.inputSource, az: Math.atan2(R.d[0], -R.d[2]), spin0: A.spin, yaw0: X.mode === 'cube' ? CUBEVR.yaw : 0, moved: false}; return; }
     if (how === 'end') { X.hold = null; return; }
     if (X.hold && X.hold.moved) return;   // (a pull that turned the art round you, not a tap)
     // the keypad, the block plate, a facts panel, then a piece
-    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
+    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'home') return swap(); if (pn.kind === 'facts' && X.mode === 'cube') { X.selT = null; try { select(null); } catch (e) {} return unpick(); } if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
     if (plateHit(R)) return kpOpen();
+    if (X.mode === 'cube') { const t = CUBEVR.pickRoom(R.o, R.d); if (!t || t === X.selT) { X.selT = null; try { select(null); } catch (e) {} return unpick(); } X.selT = t; try { select(t); } catch (e) {} return cubeFacts(R); }
     const p = hit(R.o, R.d, X.C); if (!p || p === A.sel) return unpick(); pick(p);
   }
   function panelHit(pn, R) {
@@ -13959,7 +14042,7 @@ o=vec4(c,1.);}`;
   }
   // a panel in front of where you look, at a distance, facing you
   function panelAt(az, el, dist, w, h) { const C = A.xr.C, ce = Math.cos(el), P = [C[0] + Math.sin(az) * ce * dist, C[1] + Math.sin(el) * dist, C[2] - Math.cos(az) * ce * dist], X = [Math.cos(az), 0, Math.sin(az)], n = [-Math.sin(az) * ce, -Math.sin(el), Math.cos(az) * ce], Y = [n[1] * X[2] - n[2] * X[1], n[2] * X[0] - n[0] * X[2], n[0] * X[1] - n[1] * X[0]]; return {P, X, Y, w, h}; }
-  function canvasPanel(Wp, Hp, draw) { const c = document.createElement('canvas'); c.width = Wp; c.height = Hp; const x = c.getContext('2d'); x.fillStyle = 'rgba(12,9,7,.94)'; x.fillRect(0, 0, Wp, Hp); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, Wp - 4, Hp - 4); draw(x); return texFrom(c); }
+  function canvasPanel(Wp, Hp, draw) { const c = document.createElement('canvas'); c.width = Wp; c.height = Hp; const x = c.getContext('2d'); x.fillStyle = 'rgba(12,9,7,.94)'; x.fillRect(0, 0, Wp, Hp); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, Wp - 4, Hp - 4); draw(x); const t = texFrom(c); t.cv = c; return t; }   // (t.cv: the cube's drawing in a headset shows the same panel)
   function xrFacts(p) {
     const X = A.xr; dropPanels(q => q.kind === 'facts'); const R = rows(p), show = canShow(p);
     const tex = canvasPanel(1024, 140 + R.length * 64 + (show ? 110 : 40), x => {
@@ -13971,10 +14054,10 @@ o=vec4(c,1.);}`;
     X.panels.push(Object.assign(panelAt(az, Math.max(-.5, Math.min(.5, s ? s.el : 0)), 1.7, 1.1, h), {kind: 'facts', tex, p, btn: show ? [372 / 1024, (Hc - 84) / Hc, 652 / 1024, (Hc - 16) / Hc] : null}));
   }
   // the block plate at your feet, and its keypad
-  function plateHit(R) { const X = A.xr; if (!X || !X.C) return false; const fy = X.floorY, t = (fy + .02 - R.o[1]) / R.d[1]; if (!(t > 0)) return false; const q = [R.o[0] + R.d[0] * t - X.C[0], R.o[2] + R.d[2] * t - X.C[2]], az = X.look || 0; const fx = Math.sin(az), fz = -Math.cos(az); const along = q[0] * fx + q[1] * fz, side = q[0] * -fz + q[1] * fx; return along > .45 && along < 1.15 && Math.abs(side) < .45; }
+  function plateHit(R) { const X = A.xr; if (!X || !X.C) return false; const fy = X.floorY, t = (fy + .02 - R.o[1]) / R.d[1]; if (!(t > 0)) return false; const q = [R.o[0] + R.d[0] * t - X.C[0], R.o[2] + R.d[2] * t - X.C[2]], az = X.anch || 0; const fx = Math.sin(az), fz = -Math.cos(az); const along = q[0] * fx + q[1] * fz, side = q[0] * -fz + q[1] * fx; return along > .45 && along < 1.15 && Math.abs(side) < .45; }
   function kpOpen() {
     const X = A.xr; if (!X) return; dropPanels(q => q.kind === 'kp'); X.kp = '';
-    X.panels.push(Object.assign(panelAt(X.look || 0, -.35, 1.3, .7, .82), {kind: 'kp', tex: kpTex('')}));
+    X.panels.push(Object.assign(panelAt(X.anch || 0, -.35, 1.3, .7, .82), {kind: 'kp', tex: kpTex('')}));
   }
   const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '←', '0', 'GO'];
   function kpTex(v) { return canvasPanel(700, 820, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffb04a'; x.font = '700 44px ui-monospace,Menlo,monospace'; x.fillText(v ? '# ' + fmt(+v) : '# BLOCK', 350, 80);
@@ -13982,31 +14065,68 @@ o=vec4(c,1.);}`;
   function kpPress([u, v]) {
     const X = A.xr, col = Math.floor(u * 3), row = Math.floor((v * 820 - 150) / 160); if (row < 0 || row > 3 || col < 0 || col > 2) return;
     const k = KEYS[row * 3 + col], pn = X.panels.find(q => q.kind === 'kp'); if (!pn) return;
-    if (k === 'GO') { dropPanels(q => q.kind === 'kp'); if (X.kp) { if (+X.kp > tipH) say('BLOCK ' + fmt(+X.kp) + ' IS NOT MINED YET', 'the newest is ' + fmt(tipH)); else start(+X.kp); } return; }
+    if (k === 'GO') { dropPanels(q => q.kind === 'kp'); if (X.kp) { if (+X.kp > tipH) say('BLOCK ' + fmt(+X.kp) + ' IS NOT MINED YET', 'the newest is ' + fmt(tipH)); else { start(+X.kp); if (X.mode === 'cube') cubeTo(+X.kp); } } return; }
     X.kp = k === '←' ? X.kp.slice(0, -1) : (X.kp + k).replace(/^0+(?=\d)/, '').slice(0, 7); gl.deleteTexture(pn.tex); pn.tex = kpTex(X.kp);
   }
-  function plateTex() { const X = A.xr; if (X.plateTex && X.plateH === A.h) return X.plateTex; if (X.plateTex) gl.deleteTexture(X.plateTex); X.plateH = A.h; return X.plateTex = canvasPanel(700, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#9a8a72'; x.font = '600 30px ui-monospace,Menlo,monospace'; x.fillText('BLOCK', 350, 62); x.fillStyle = '#ffb04a'; x.font = '700 64px ui-monospace,Menlo,monospace'; x.fillText(A.h >= 0 ? fmt(A.h) : '…', 350, 130); }); }
+  function plateTex() { const X = A.xr, H = X.mode === 'cube' ? (cur ? cur.height : -1) : A.h; if (X.plateTex && X.plateH === H) return X.plateTex; if (X.plateTex) gl.deleteTexture(X.plateTex); X.plateH = H; return X.plateTex = canvasPanel(700, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#9a8a72'; x.font = '600 30px ui-monospace,Menlo,monospace'; x.fillText('BLOCK', 350, 62); x.fillStyle = '#ffb04a'; x.font = '700 64px ui-monospace,Menlo,monospace'; x.fillText(H >= 0 ? fmt(H) : '…', 350, 130); }); }
+  // (30 Nov 2026, bitmap22: "in VR/AR mode we could have the pulse button to swap modes") the house button, glowing in and out as on
+  // screen, low on your left: in the art, the cube's mark (to the cube); in the cube, the art's (back to the art)
+  const HOME = {cube: 'M10 2.6 16.4 6.2v7.6L10 17.4 3.6 13.8V6.2zM3.6 6.2 10 9.8l6.4-3.6M10 9.8v7.6', art: 'M2.6 5.4 6 4.6v8.3l-3.4-.9zM7.6 3.6h4.8v9.6H7.6zM17.4 5.4 14 4.6v8.3l3.4-.9zM3 15.6c4.3 1.9 9.7 1.9 14 0'};
+  function homePanel(t) {
+    const X = A.xr, k = X.mode === 'cube' ? 'art' : 'cube'; X.homeTex = X.homeTex || {};
+    if (!X.homeTex[k]) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+      x.beginPath(); x.arc(128, 128, 120, 0, 7); x.fillStyle = 'rgba(14,10,7,.94)'; x.fill(); x.lineWidth = 8; x.strokeStyle = '#f7931a'; x.stroke();
+      x.save(); x.translate(48, 48); x.scale(8, 8); x.lineWidth = 1.5; x.lineJoin = x.lineCap = 'round'; x.strokeStyle = '#ffd29a'; x.stroke(new Path2D(HOME[k])); x.restore();
+      const tx = texFrom(c); tx.cv = c; X.homeTex[k] = tx; }
+    const az = (X.anch || 0) - .42, a = calm() ? 1 : .78 + .22 * Math.sin(t / 1000 * 2.2);
+    return Object.assign(panelAt(az, -.5, 1.05, .2, .2), {kind: 'home', tex: X.homeTex[k], a, round: true});
+  }
+  async function cubeTo(h) { try { if (room) await roomExit(); if (h >= 0 && !(cur && cur.height === h)) go(h); } catch (e) {} }   // (the cube shows the block; out of a hall first)
+  function swap() {
+    const X = A.xr; if (!X || typeof CUBEVR === 'undefined') return; const s = X.s;
+    dropPanels(q => q.kind === 'facts' || q.kind === 'kp'); unpick(); X.selT = null;
+    if (X.mode !== 'cube') {
+      try { s.updateRenderState({baseLayer: CUBEVR.layer(s, X.ar)}); } catch (e) { return; }
+      X.mode = 'cube'; CUBEVR.place(X.C, X.look || 0, X.floorY); cubeTo(A.h);
+    } else { try { select(null); } catch (e) {} X.mode = 'art'; s.updateRenderState({baseLayer: X.artLayer}); }
+  }
+  function cubeFacts(R) {   // the card the screen now shows for the parcel, as a panel beside where you pointed
+    const X = A.xr; dropPanels(q => q.kind === 'facts'); const cn = document.getElementById('cn'), cr = document.getElementById('cr'), F = [];
+    if (cr) for (const r of cr.children) { const p = [...r.children].map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean); if (p.length) F.push(p.length > 1 ? [p[0], p.slice(1).join(' ')] : ['', p[0]]); }
+    const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', L = F.slice(0, 12), Hc = 140 + L.length * 64 + 40, cut = v => v.length > 46 ? v.slice(0, 20) + '…' + v.slice(-20) : v;
+    const tex = canvasPanel(1024, Hc, x => {
+      x.textBaseline = 'middle'; x.font = '700 30px ui-monospace,Menlo,monospace'; x.fillStyle = '#ffb04a'; x.fillText(cut(T.toUpperCase()), 44, 64);
+      L.forEach(([a, b], k) => { const y = 140 + k * 64; x.fillStyle = '#9a8a72'; x.font = '600 24px ui-monospace,Menlo,monospace'; x.textAlign = 'left'; x.fillText(cut(a.toUpperCase()).slice(0, 22), 44, y); x.fillStyle = '#f3ead8'; x.font = '600 26px ui-monospace,Menlo,monospace'; x.textAlign = 'right'; x.fillText(cut(b), 980, y); x.textAlign = 'left'; });
+    });
+    const az = Math.atan2(R.d[0], -R.d[2]), el = Math.max(-.4, Math.min(.4, Math.asin(Math.max(-1, Math.min(1, R.d[1])))));
+    X.panels.push(Object.assign(panelAt(az + .38, el, 1.5, 1.1, Hc / 1024 * 1.1), {kind: 'facts', tex, p: null, btn: null}));
+  }
   function xrFrame(t, fr) {
     const X = A.xr; if (!X) return; X.s.requestAnimationFrame(xrFrame);
     const pose = fr.getViewerPose(X.ref); if (!pose) return;
     const m = pose.transform.matrix, head = [m[12], m[13], m[14]], fw = [-m[8], -m[9], -m[10]];
     if (!X.C) { X.C = head.slice(); X.floorY = X.floor ? 0 : head[1] - 1.6; }
     // round and round: your turning, kept whole (never jumping back at the half turn); a held pull turns the art round you
+    // (the block plate and the house button stay where they are as you look about, and come round with you only when you turn well
+    // away from them: more than 40 degrees)
+    { const y = Math.atan2(fw[0], -fw[2]); if (X.anch == null) X.anch = y; else { let d = y - X.anch; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .7) X.anch += d - Math.sign(d) * .7; } }
     const yw = Math.atan2(fw[0], -fw[2]); if (X.lastYaw == null) X.yawAcc = yw; else { let d = yw - X.lastYaw; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; X.yawAcc += d; } X.lastYaw = yw; A.yaw = X.yawAcc; X.look = yw;
     X.rays = [];
     for (const src of X.s.inputSources) {
       const R = rayOf(fr, src); if (!R) continue;
       if (src.targetRayMode === 'tracked-pointer') { const az = Math.atan2(R.d[0], -R.d[2]), el = Math.asin(Math.max(-1, Math.min(1, R.d[1]))), X1 = [Math.cos(az), 0, Math.sin(az)]; X.rays.push({P: R.o.map((e, j) => e + R.d[j] * .6), X: X1, Y: R.d, len: 1.2}); }
-      if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; A.spin = X.hold.spin0 - d * 2.5; }
-      const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) A.spin += gp.axes[2] * 1.6 / 60;
+      if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; if (X.mode === 'cube') CUBEVR.yaw = X.hold.yaw0 - d * 2.5; else A.spin = X.hold.spin0 - d * 2.5; }
+      const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) { if (X.mode === 'cube') CUBEVR.turn(-gp.axes[2] * 1.6 / 60); else A.spin += gp.axes[2] * 1.6 / 60; }
     }
     // the block plate, on the floor in front of you; and a word while a block is read (or has no art), in front of you
-    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say');
+    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say' && q.kind !== 'home');
     if (X.say) { const key = X.say.join('|'); if (!X.sayP || X.sayP.key !== key) { if (X.sayP) gl.deleteTexture(X.sayP.tex); const [a, b] = X.say; X.sayP = {key, tex: canvasPanel(1024, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 40px ui-monospace,Menlo,monospace'; x.fillText(a, 512, b ? 78 : 100); if (b) { x.fillStyle = '#9a8a72'; x.font = '600 28px ui-monospace,Menlo,monospace'; x.fillText(b, 512, 138); } })}; }
       X.panels.push(Object.assign(panelAt(yw, -.08, 1.6, 1.1, .215), {kind: 'say', tex: X.sayP.tex})); }
     else if (X.sayP) { gl.deleteTexture(X.sayP.tex); X.sayP = null; }
-    { const az = X.look || 0, P = [X.C[0] + Math.sin(az) * .8, X.floorY + .01, X.C[2] - Math.cos(az) * .8]; X.panels.unshift({kind: 'plate', P, X: [Math.cos(az), 0, Math.sin(az)], Y: [Math.sin(az), 0, -Math.cos(az)], w: .7, h: .2, tex: plateTex()}); }
+    { const az = X.anch || 0, P = [X.C[0] + Math.sin(az) * .8, X.floorY + .01, X.C[2] - Math.cos(az) * .8]; X.panels.unshift({kind: 'plate', P, X: [Math.cos(az), 0, Math.sin(az)], Y: [Math.sin(az), 0, -Math.cos(az)], w: .7, h: .2, tex: plateTex()}); }
+    if (typeof CUBEVR !== 'undefined') X.panels.push(homePanel(t));
     const L = fr.session.renderState.baseLayer, views = pose.views.map((v, k) => { const vp = L.getViewport(v); return {fb: L.framebuffer, vp: [vp.x, vp.y, vp.width, vp.height], Pm: Array.from(v.projectionMatrix), V: Array.from(v.transform.inverse.matrix), eye: [v.transform.position.x, v.transform.position.y, v.transform.position.z], clear: k === 0, floor: X.floorY}; });
+    if (X.mode === 'cube') { try { CUBEVR.draw(views, X.panels, X.rays, X.ar); } catch (e) { frameErr(e); } return; }
     frameDraw(views, X.C, [yw, Math.asin(Math.max(-1, Math.min(1, fw[1])))], X.ar);
   }
 
