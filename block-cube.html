@@ -6289,7 +6289,7 @@ else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.7
   // information card beside it"; "Tap a model and see it in vr", "the model comes to life", "VR is the ultimate way to view models so
   // we make it cool") WHAT YOU TAP COMES OUT: the parcel flies out of the cube to just in front of you, about 40 cm across, drawn by
   // the cube's own parcel drawing (its colour, its picture), on a soft shadow, turning slowly (pull to turn it yourself). A 3D model's
-  // parcel then comes to life: the model itself takes its place, about 60 cm across, and one that moves by itself plays its moves,
+  // parcel then comes to life: the model itself takes its place, about 75 cm across, and one that moves by itself plays its moves,
   // drawn for each eye with the hall's own showcase light (MDL_SHADE: its full materials, the photo studio's lights turning with you,
   // its soft shadow under it). Only numbers and pictures are read from its file: nothing of it runs. Not drawn here: the soft halo
   // round what glows (its glow itself shows).
@@ -6347,10 +6347,34 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     const j = A ? {materials: A.mats, textures: A.tj, samplers: A.sj} : o.j || {}, gltf = A ? true : !!o.gltf, mats = j.materials || [], MM = new Map();
     for (const d of D) if (!MM.has(d.key)) MM.set(d.key, mdlMat(mats[d.key], gltf));
     D.sort((a, b) => (MM.get(a.key).mode === 2 || MM.get(a.key).tr > 0) - (MM.get(b.key).mode === 2 || MM.get(b.key).tr > 0));   // (see-through parts last)
-    const lo = A ? A.lo : o.T.lo, hi = A ? A.hi : o.T.hi, t = performance.now();
+    const B = A ? mBox(A) : null, lo = B ? B.lo : A ? A.lo : o.T.lo, hi = B ? B.hi : A ? A.hi : o.T.hi, t = performance.now();
     st.m = {A, j, gltf, own: !A, imgs: (A ? A.tx2 : o.imgs) || new Map(), cache: new Map(), D, MM, lo, hi, ctr: [0, 1, 2].map(a => (lo[a] + hi[a]) / 2), R: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 || 1,
       kind: 'model', P: at.P, from: at.from || at.P, born: t, spin: at.spin || 0, held: !!at.held, last: t, ai: 0, t0: t, pose: 0, shAt: -1e9, shOk: false, k: 0, W: null};
-    st.m.at = st.m.from.slice();
+    if (B && B.walk) st.m.walk = B.walk; st.m.at = st.m.from.slice();
+  }
+  // a moving model's size: how big it is in one pose (the middle of several moments), where most of it is: parts its maker sends far off
+  // to hide them, as some walks do, are left out (anything far past where most of its corners are), and so is the ground a walk covers
+  // (it walks on the spot in front of you, its shadow under it)
+  const med = v => { const w = v.slice().sort((x, y) => x - y); return w[w.length >> 1]; };
+  function mCore(A, n) {   // per axis: the middle of its corners, and how far most of them reach from it
+    const X = [[], [], []]; for (const G of A.groups.values()) { const st = Math.max(1, Math.floor(G.p.length / 3 / n)); for (let q = 0; q < G.p.length; q += 3 * st) for (let a = 0; a < 3; a++) X[a].push(G.p[q + a]); }
+    if (!X[0].length) return null;
+    return X.map(v => { const m = med(v), d = med(v.map(x => Math.abs(x - m))) || 1e-3, keep = v.filter(x => Math.abs(x - m) <= Math.max(8 * d, 1e-3)); let lo = Infinity, hi = -Infinity; for (const x of keep) { if (x < lo) lo = x; if (x > hi) hi = x; } return {m, lo, hi}; });
+  }
+  function mBox(A) {
+    try {
+      const an = A.anims[0], K = 8, H = [], Z = [], Y0 = [], Y1 = []; let c0 = null;
+      for (let s = 0; s < K; s++) { mdlAnimPose(A, 0, an.dur * s / K); const C = mCore(A, 2000); if (!C) return null; H.push((C[0].hi - C[0].lo) / 2); Z.push((C[2].hi - C[2].lo) / 2); Y0.push(C[1].lo); Y1.push(C[1].hi); if (!c0) c0 = [C[0].m, C[2].m]; }
+      mdlAnimPose(A, 0, 0); const hx = med(H), hz = med(Z), ylo = med(Y0), yhi = med(Y1), m = Math.max(hx, hz, (yhi - ylo) / 2) * .06;
+      const lo = [c0[0] - hx - m, ylo - m, c0[1] - hz - m], hi = [c0[0] + hx + m, yhi + m, c0[1] + hz + m];
+      return lo.concat(hi).every(Number.isFinite) && hi[0] > lo[0] && hi[1] > lo[1] ? {lo, hi, walk: {hx: hx + m, hz: hz + m, ylo, yhi, c: c0}} : null;
+    } catch (e) { return null; }
+  }
+  // where a moving model is now (the middle of most of it, on the ground plan): it stays on its spot while it walks
+  function mMid(m) {
+    const C = mCore(m.A, 600); if (!C) return; const W = m.walk;
+    W.c = [W.c[0] + (C[0].m - W.c[0]) * .35, W.c[1] + (C[2].m - W.c[1]) * .35];
+    m.ctr = [W.c[0], (W.ylo + W.yhi) / 2, W.c[1]]; m.lo = [W.c[0] - W.hx, m.lo[1], W.c[1] - W.hz]; m.hi = [W.c[0] + W.hx, m.hi[1], W.c[1] + W.hz];
   }
   function mFree() {
     const m = st.m; st.m = null; if (!m || m.kind !== 'model') return;
@@ -6378,14 +6402,14 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   // once a frame: where it is, how far it has come out, its turning, its moves, and the studio's lights from where you stand
   function mFrame(head) {
     const m = st.m; if (!m) return; const t = performance.now(), dt = Math.min(.1, (t - m.last) / 1000), still = calm(); m.last = t;
-    const u = still ? 1 : Math.min(1, (t - m.born) / 650), g = still ? 1 : Math.max(.02, pop(u)); m.k = (m.kind === 'parcel' ? .4 / m.big : .3 / m.R) * g;
+    const u = still ? 1 : Math.min(1, (t - m.born) / 650), g = still ? 1 : Math.max(.02, pop(u)); m.k = (m.kind === 'parcel' ? .4 / m.big : .38 / m.R) * g;
     const e = ease(u); m.at = [0, 1, 2].map(a => m.from[a] + (m.P[a] - m.from[a]) * e);
     if (!m.held && !still) m.spin += dt * .35;
     if (m.kind === 'parcel' && t - m.refill > 1000) { m.refill = t; oneFill(m.t); }   // (its picture's place in the cube's sheet can move as pictures come)
     if (m.A && t - m.pose >= 40) {   // (its moves, 25 pictures a second: each move for about 4 seconds, whole times over, then the next)
       const A = m.A, N = A.anims.length, span = a => a.dur * Math.max(1, Math.ceil(4 / a.dur)); m.pose = t;
       let tt = (t - m.t0) / 1000; if (N > 1 && tt >= span(A.anims[m.ai])) { m.ai = (m.ai + 1) % N; m.t0 = t; tt = 0; }
-      try { mdlAnimPose(A, m.ai, tt % A.anims[m.ai].dur); for (const d of m.D) { gl.bindBuffer(gl.ARRAY_BUFFER, d.b.p); gl.bufferData(gl.ARRAY_BUFFER, d.G.p, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, d.b.n); gl.bufferData(gl.ARRAY_BUFFER, d.G.nm, gl.DYNAMIC_DRAW); } } catch (er) { m.A = null; }
+      try { mdlAnimPose(A, m.ai, tt % A.anims[m.ai].dur); if (m.walk) mMid(m); for (const d of m.D) { gl.bindBuffer(gl.ARRAY_BUFFER, d.b.p); gl.bufferData(gl.ARRAY_BUFFER, d.G.p, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, d.b.n); gl.bufferData(gl.ARRAY_BUFFER, d.G.nm, gl.DYNAMIC_DRAW); } } catch (er) { m.A = null; }
     }
     if (m.kind === 'model' && (!m.shOk || (m.A && t - m.shAt > 500))) { m.shAt = t; mShadow(m); }
     // its front (glTF's +Z) toward you, turned as it turns
@@ -6423,7 +6447,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
   }
   // does a ray (in the room) meet the model? (a tap on it is not a tap on the cube behind it)
-  function mHit(o, d) { const m = st.m; if (!m) return false; const r = .3 * 1.05, q = [m.at[0] - o[0], m.at[1] - o[1], m.at[2] - o[2]], t = q[0] * d[0] + q[1] * d[1] + q[2] * d[2]; return t > 0 && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] - t * t < r * r; }
+  function mHit(o, d) { const m = st.m; if (!m) return false; const r = (m.kind === 'parcel' ? .3 : .38) * 1.05, q = [m.at[0] - o[0], m.at[1] - o[1], m.at[2] - o[2]], t = q[0] * d[0] + q[1] * d[1] + q[2] * d[2]; return t > 0 && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] - t * t < r * r; }
   // the parcel a ray (in the room) meets, or none
   function pickRoom(o, d) { const e = toCube(o), dr = nrm(dirToCube(d)); return pickRay(e, dr); }
   // one frame for each eye: the cube's own drawing, then the panels and the controller rays
@@ -14315,7 +14339,7 @@ o=vec4(c,1.);}`;
   // information card beside it") the parcel you tap flies out of the cube to just in front of you, a little to the left of where you
   // pointed, its facts to the right; a 3D model's then comes to life
   function cubeOut(t, R) {
-    const X = A.xr, H = X.head || X.C, az = Math.atan2(R.d[0], -R.d[2]) - .3, el = -.11, ce = Math.cos(el);
+    const X = A.xr, H = X.head || X.C, az = Math.atan2(R.d[0], -R.d[2]) - .34, el = -.11, ce = Math.cos(el);
     const P = [H[0] + Math.sin(az) * ce, H[1] + Math.sin(el), H[2] - Math.cos(az) * ce], from = R.o.map((e, a) => e + R.d[a] * 2.2);
     try { CUBEVR.out(t, {P, from}); } catch (e) {}
     cubeModel(t, false);
