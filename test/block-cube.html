@@ -3178,8 +3178,14 @@ const wRank = w => w.k === 'rune' ? w.s || 4 : w.k === 'alk' || w.k === 'cp' ? 1
 // (29 Nov 2026, bitmap22: "fix the hall link pictures") a hall opened straight from a link has no cube laid out yet, so its parcels had
 // no size here and every picture got the smallest square (32 px) for the ones further off. Their size is now worked out from the
 // transaction itself, as the cube's first layout does (the cube, once drawn, uses its own).
+// (30 Nov 2026, bitmap22: "review resolution of everything in vr mode") in a headset (artSharp 2, set by the cube there) the tiles are
+// twice as big, up to 1024 px: the cube stands 1.7 to 3.1 m away, its cells 2.2 cm, so a parcel of 16 cells (35 cm) needs about 290 of a
+// Quest 3's pixels (25 a degree) and one of 32 cells about 580; the screen's sizes left the bigger parcels of each size at half that
+let artSharp = 1;
 const artWant = (t, pic) => {
-  const D = t.d || (t.vsize ? dimsOf(t.vsize) : null), m = D ? Math.max(D[0], D[1], D[2]) : 1, s = m >= 12 ? 256 : m >= 6 ? 128 : m >= 3 ? 64 : 32; return s;   // pictures and word tiles alike
+  const D = t.d || (t.vsize ? dimsOf(t.vsize) : null), m = D ? Math.max(D[0], D[1], D[2]) : 1;
+  if (artSharp > 1) return m >= 32 ? 1024 : m >= 16 ? 512 : m >= 8 ? 256 : m >= 4 ? 128 : 64;
+  return m >= 12 ? 256 : m >= 6 ? 128 : m >= 3 ? 64 : 32;   // pictures and word tiles alike
 };
 // a parcel shows its picture, unless it stands on a token's shelf and has that token's own face (a new rune etched with a
 // picture shows its picture: it stands in RUNE ETCHINGS)
@@ -3192,16 +3198,21 @@ async function loadArt(B) {
   // if the sheet can't hold them all, make the last ones smaller (down to 16 px) before leaving any out
   const CS = 128, G = ATLAS / CS, cap = (G * G - 4) * (CS / 16) ** 2, units = n => (n / 16) * (n / 16);
   let total = items.reduce((a, x) => a + units(x.s), 0);
-  for (let size = 256; total > cap && size > 16; size /= 2) for (let i = items.length - 1; i >= 0 && total > cap; i--) if (items[i].s === size) { total -= units(size) - units(size / 2); items[i].s = size / 2; }
+  for (let size = 1024; total > cap && size > 16; size /= 2) for (let i = items.length - 1; i >= 0 && total > cap; i--) if (items[i].s === size) { total -= units(size) - units(size / 2); items[i].s = size / 2; }
   while (total > cap && items.length) total -= units(items.pop().s);
-  // places: big squares first, each size filling whole cells, so nothing overlaps. A 256 square takes a block of 2 x 2 whole cells;
-  // the smaller sizes fill the cells left free, in order (the 4 cells kept spare cover the part-filled last cell of each size)
-  const SZ = [256, 128, 64, 32, 16], bySize = SZ.map(n => items.filter(x => x.s === n)), used = new Uint8Array(G * G), H = G >> 1;
-  bySize[0].forEach((x, j) => { const bx = (j % H) * 2, by = Math.floor(j / H) * 2; x.x = bx * CS; x.y = by * CS; used[by * G + bx] = used[by * G + bx + 1] = used[(by + 1) * G + bx] = used[(by + 1) * G + bx + 1] = 1; });
+  // places: big squares first, biggest first, each in the first free block of its own size (a 1024 square takes 8 x 8 whole cells,
+  // 512 4 x 4, 256 2 x 2), so nothing overlaps; the smaller sizes fill the cells left free, in order (the 4 cells kept spare cover the
+  // part-filled last cell of each size)
+  const SZ = [1024, 512, 256, 128, 64, 32, 16], bySize = SZ.map(n => items.filter(x => x.s === n)), used = new Uint8Array(G * G), from = {};
+  const bigPut = (x, k) => { const N = G / k; for (let j = from[k] || 0; j < N * N; j++) { const bx = (j % N) * k, by = Math.floor(j / N) * k; let ok = true;
+      for (let yy = 0; yy < k && ok; yy++) for (let xx = 0; xx < k; xx++) if (used[(by + yy) * G + bx + xx]) { ok = false; break; }
+      if (!ok) continue; for (let yy = 0; yy < k; yy++) for (let xx = 0; xx < k; xx++) used[(by + yy) * G + bx + xx] = 1; x.x = bx * CS; x.y = by * CS; from[k] = j + 1; return true; }
+    return false; };
+  SZ.forEach((n, si) => { if (n > CS) for (const x of bySize[si]) if (!bigPut(x, n / CS)) x.skip = true; });   // (one that finds no room: left out)
   const free = []; for (let c = 0; c < G * G; c++) if (!used[c]) free.push(c);
   let cell = 0;
   bySize.forEach((list, si) => {
-    if (!si) return;
+    if (SZ[si] > CS) return;
     const n = SZ[si], per = CS / n, inCell = per * per;
     list.forEach((x, j) => { const c = free[cell + Math.floor(j / inCell)], k = j % inCell; x.x = (c % G) * CS + (k % per) * n; x.y = Math.floor(c / G) * CS + Math.floor(k / per) * n; });
     cell += Math.ceil(list.length / inCell);
@@ -3220,7 +3231,7 @@ async function loadArt(B) {
     clearTimeout(fixT); fixT = setTimeout(() => { if (live()) { mips(); rebuild(); } }, 500);
   };
   const put = (x, cvs, sm) => { gl.bindTexture(gl.TEXTURE_2D, artTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, x.x, x.y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); x.t.artR = [x.x / ATLAS, x.y / ATLAS, x.s / ATLAS]; x.t.artG = my; x.t.artS = sm ? 2 : 1; };   // (sm: a picture to be shown smooth, not as crisp pixels)
-  const picItems = items.filter(x => x.pic), wordItems = items.filter(x => !x.pic);
+  const picItems = items.filter(x => x.pic && !x.skip), wordItems = items.filter(x => !x.pic && !x.skip);
   let t0 = performance.now(), tr = t0, tm = t0;
   const mips = () => { gl.bindTexture(gl.TEXTURE_2D, artTex); gl.generateMipmap(gl.TEXTURE_2D); tm = performance.now(); };
   const breathe = async () => {   // after each short burst: let the screen draw; show what is painted so far a few times a second
@@ -6329,7 +6340,10 @@ else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.7
   function lower(s, ar) { if (PHONE || fbScale(s) <= 1.001) return false; st.fbK *= .9; if (st.layer) st.layer = mkLayer(s, ar); return true; }   // (frames late: a tenth less, down to the browser's own choice)
   let ANI = null; function aniso() { if (ANI === null) ANI = gl.getExtension('EXT_texture_filter_anisotropic') || false; if (ANI) gl.texParameterf(gl.TEXTURE_2D, ANI.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ANI.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1)); }
   // where the cube stands: on the floor, 2.4 m in front of where you were looking, about your height (its side 1.4 m)
-  function layer(s, ar) { if (st.sess !== s || !st.layer) { st.sess = s; st.layer = mkLayer(s, ar); } return st.layer; }
+  function layer(s, ar) { if (st.sess !== s || !st.layer) { st.sess = s; st.layer = mkLayer(s, ar); } sharpArt(true); return st.layer; }
+  // (30 Nov 2026, bitmap22: "review resolution of everything in vr mode") the cube's pictures and words in a headset: its sheet is made
+  // again with tiles twice as big (64 to 1024 px, see artWant), as the cube a metre or two away needs; back to the screen's on leaving
+  function sharpArt(on) { if (PHONE || (artSharp > 1) === on) return; artSharp = on ? 2 : 1; if (cur && cur.scan && cur.scan.ok) loadArt(cur); }
   function place(C, az, floorY) { st.T = [C[0] + Math.sin(az) * 2.4, floorY, C[2] - Math.cos(az) * 2.4]; st.yaw = -az; }
   const model = () => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), k = st.sc, T = st.T; return [c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, T[0], T[1], T[2], 1]; };
   const toCube = p => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), d = [p[0] - st.T[0], p[1] - st.T[1], p[2] - st.T[2]]; return [(c * d[0] - s * d[2]) / st.sc, d[1] / st.sc, (s * d[0] + c * d[2]) / st.sc]; };
@@ -6525,10 +6539,10 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     // pictures of panels no longer up: let go
     const live = new Set(panels.map(pn => pn.tex && pn.tex.cv).filter(Boolean)); for (const [cv, t] of st.tex) if (!live.has(cv)) { gl.deleteTexture(t); st.tex.delete(cv); }
   }
-  function end() { mFree(); for (const t of st.tex.values()) gl.deleteTexture(t); st.tex.clear(); st.layer = null; st.sess = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  function end() { sharpArt(false); mFree(); for (const t of st.tex.values()) gl.deleteTexture(t); st.tex.clear(); st.layer = null; st.sess = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   return {layer, place, draw, pickRoom, end, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
     facing: C => Math.atan2(st.T[0] - C[0], -(st.T[2] - C[2])),   // (which way the cube stands from you)
-    mkLayer, lower, fbScale,
+    mkLayer, lower, fbScale, phone: PHONE,
     baseEl: C => Math.atan2(st.T[1] - C[1], Math.max(.3, Math.hypot(st.T[0] - C[0], st.T[2] - C[2]) - S / 2 * st.sc)),   // (how far down you look to see the foot of the cube's near side)
     out: pPut, model: mPut, modelOn: () => !!st.m, modelHit: mHit, get spin() { return st.m ? st.m.spin : 0; }, set spin(v) { if (st.m) st.m.spin = v; }, hold(on) { if (st.m) st.m.held = !!on; },
     outInfo: () => st.m && {kind: st.m.kind, moving: !!st.m.A, size: +(st.m.k * (st.m.kind === 'parcel' ? st.m.big : st.m.R * 2)).toFixed(3), at: st.m.at.map(e => +e.toFixed(3)), shadow: !!st.m.shOk, parts: st.m.D ? st.m.D.length : 1}};
@@ -13927,16 +13941,19 @@ o=vec4(c,1.);}`;
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     if (px) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
-    else { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); }
+    else { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1)); }   // (sharp at an angle too)
     return t;
   }
-  // a picture, made into a texture at the size it is seen: 1024 for the piece in front of you, 384 for the rest (a phone keeps up)
+  // a picture, made into a texture at the size it is seen: 1024 for the piece in front of you, 384 for the rest on a phone (it keeps up),
+  // 512 in a headset (a piece 3 m away is about 400 of a Quest 3's pixels across); never made bigger than it is, but an SVG (lines and
+  // shapes) is drawn at the size it is seen, so a small one is as sharp as the rest (30 Nov 2026, bitmap22: "review resolution of
+  // everything in vr mode")
   function picTex(p, big) {
-    const want = big ? 1024 : 384; if (p.tex && p.texS >= want) return p.tex;
-    if (p.tex && !big) return p.tex;
-    const w = p.w, h = p.hgt, k = Math.min(1, want / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+    const want = big ? 1024 : A.xr && PK() > 1 ? 512 : 384; if (p.tex && p.texS >= want) return p.tex;
+    if (p.tex && !big && p.texS >= (A.xr && PK() > 1 ? 512 : 384)) return p.tex;
+    const sv = /svg/.test(p.ct || ''), w = p.w, h = p.hgt, k = sv ? want / Math.max(w, h) : Math.min(1, want / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
     let src = p.img;
-    if (k < 1 || !(p.img instanceof ImageBitmap)) { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const x = c.getContext('2d'); x.imageSmoothingEnabled = !p.px; x.imageSmoothingQuality = 'high'; x.drawImage(p.img, 0, 0, cw, ch); src = c; }
+    if (k !== 1 || !(p.img instanceof ImageBitmap)) { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const x = c.getContext('2d'); x.imageSmoothingEnabled = !p.px; x.imageSmoothingQuality = 'high'; x.drawImage(p.img, 0, 0, cw, ch); src = c; }
     if (p.tex) gl.deleteTexture(p.tex);
     p.tex = texFrom(src, false, p.px); p.texS = want;
     if (big) { A.bigs = (A.bigs || []).filter(q => q !== p && q.texS >= 1024); A.bigs.push(p); while (A.bigs.length > 6) { const q = A.bigs.shift(); if (q.tex) { gl.deleteTexture(q.tex); q.tex = null; q.texS = 0; } } }   // (at most six sharp at once: the others are made again, smaller, as they are drawn)
@@ -14268,7 +14285,11 @@ o=vec4(c,1.);}`;
   }
   // a panel in front of where you look, at a distance, facing you
   function panelAt(az, el, dist, w, h) { const C = A.xr.C, ce = Math.cos(el), P = [C[0] + Math.sin(az) * ce * dist, C[1] + Math.sin(el) * dist, C[2] - Math.cos(az) * ce * dist], X = [Math.cos(az), 0, Math.sin(az)], n = [-Math.sin(az) * ce, -Math.sin(el), Math.cos(az) * ce], Y = [n[1] * X[2] - n[2] * X[1], n[2] * X[0] - n[0] * X[2], n[0] * X[1] - n[1] * X[0]]; return {P, X, Y, w, h}; }
-  function canvasPanel(Wp, Hp, draw) { const c = document.createElement('canvas'); c.width = Wp; c.height = Hp; const x = c.getContext('2d'); x.fillStyle = 'rgba(12,9,7,.94)'; x.fillRect(0, 0, Wp, Hp); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, Wp - 4, Hp - 4); draw(x); const t = texFrom(c); t.cv = c; return t; }   // (t.cv: the cube's drawing in a headset shows the same panel)
+  // (30 Nov 2026, bitmap22: "review resolution of everything in vr mode") panels with words are drawn half as big again in a headset
+  // (the keypad, the facts, the word in front of you, the consoles), so each is sharper than the headset can show (a Quest 3: 25 pixels
+  // a degree); a phone keeps them as they were. Their drawing is in the same numbers as before (lw, lh: those numbers)
+  const PK = () => typeof CUBEVR !== 'undefined' && CUBEVR.phone ? 1 : 1.5;
+  function canvasPanel(Wp, Hp, draw) { const K = PK(), c = document.createElement('canvas'); c.width = Math.round(Wp * K); c.height = Math.round(Hp * K); c.lw = Wp; c.lh = Hp; const x = c.getContext('2d'); x.setTransform(K, 0, 0, K, 0, 0); x.fillStyle = 'rgba(12,9,7,.94)'; x.fillRect(0, 0, Wp, Hp); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, Wp - 4, Hp - 4); draw(x); const t = texFrom(c); t.cv = c; return t; }   // (t.cv: the cube's drawing in a headset shows the same panel)
   function xrFacts(p) {
     const X = A.xr; dropPanels(q => q.kind === 'facts'); const show = canShow(p), C = factsCard('FACTS', rows(p), {btn: show});
     const s = slots().find(s => s.p === A.sel), az = s ? s.az : 0, h = C.Hc / 1024 * 1.1;
@@ -14283,11 +14304,11 @@ o=vec4(c,1.);}`;
   const LAY = {row: .26, fw: .14, bAz: 1.12, bEl: .02, bD: 1.8, cEl: -.7, cD: .9, oAz: -.22, oEl: -.05, oD: 1, fAz: .36, fD: 1.5, fTop: .09, kEl: -.02, kD: 1.15};
   const ROOM_KINDS = new Set(['plate', 'say', 'home', 'blk', 'blkf', 'fw', 'board', 'con']);
   // a panel's picture kept in a slot (one picture per slot, made again only when what it shows changes); art: a texture of the art view's own
-  function slotCv(slot, key, w, h, draw, art) {
+  function slotCv(slot, key, w, h, draw, art, k) {
     const X = A.xr, S = X.slots || (X.slots = {}), o = S[slot];
     if (o && o.key === key) return o.t;
     if (o && o.t instanceof WebGLTexture) gl.deleteTexture(o.t);
-    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h);
+    const K = k ? PK() : 1, c = document.createElement('canvas'); c.width = Math.round(w * K); c.height = Math.round(h * K); c.lw = w; c.lh = h; const x = c.getContext('2d'); x.setTransform(K, 0, 0, K, 0, 0); draw(x, w, h);
     let t = {cv: c}; if (art) { t = texFrom(c); t.cv = c; } S[slot] = {key, t}; return t;
   }
   const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return v.map(e => e / l); };
@@ -14383,7 +14404,7 @@ o=vec4(c,1.);}`;
   function navInfo() { return NAV.map(id => { const e = document.getElementById(id); return {id, t: id === 'ln' && e ? e.textContent.trim() : '', on: !!(e && id !== 'ln' && e.classList.contains('on')), off: !e || e.disabled}; }); }
   function conCube(K) {
     const rows = Math.max(1, Math.ceil(K.chips.length / 6)), H = CTOP + rows * CROW + CBAR + 26;
-    const t = slotCv('con', JSON.stringify(K), CW, H, (x, W) => {
+    const t = slotCv('con', JSON.stringify(K), CW, H, (x, W) => {   // (drawn sharper in a headset: see PK)
       frame(x, W, H); x.textAlign = 'center'; x.textBaseline = 'middle';
       K.tabs.forEach((t, k) => { const x0 = 430 + k * 390; x.globalAlpha = t.none && !t.on ? .45 : 1; x.fillStyle = t.on ? 'rgba(247,147,26,.18)' : 'rgba(18,11,5,.6)'; x.fillRect(x0, 26, 360, 90); x.lineWidth = 4; x.strokeStyle = t.on ? 'rgba(247,147,26,.9)' : 'rgba(247,147,26,.3)'; x.strokeRect(x0, 26, 360, 90); x.fillStyle = t.on ? '#ffb04a' : '#a08b72'; x.font = '700 34px ' + MONO; x.fillText(t.name, x0 + 180, 71); x.globalAlpha = 1; });
       x.beginPath(); x.arc(W / 2, CTOP + rows * CROW / 2, Math.min(150, rows * CROW / 2 - 6), 0, 7); x.fillStyle = 'rgba(0,0,0,.45)'; x.fill(); x.lineWidth = 4; x.strokeStyle = 'rgba(247,147,26,.35)'; x.stroke();   // (the house button's socket)
@@ -14410,7 +14431,7 @@ o=vec4(c,1.);}`;
         else if (b.id === 'op') { const sp = b.on ? 15 : 11; for (const k of [-1, 0, 1]) { x.beginPath(); x.roundRect(cx - 36, cy + k * sp * 1.6 - 5, 72, 10, 5); x.fill(); } }   // (the layers: further apart when open)
         x.globalAlpha = 1; x.lineCap = 'butt';
       });
-    });
+    }, false, true);
     t.cv.conRows = rows; return t;
   }
   function conArt() {
@@ -14419,14 +14440,14 @@ o=vec4(c,1.);}`;
       x.fillStyle = 'rgba(247,147,26,.1)'; x.fillRect(180, 26, 540, 190); x.strokeStyle = 'rgba(247,147,26,.6)'; x.lineWidth = 4; x.strokeRect(180, 26, 540, 190);
       x.fillStyle = '#9a8a72'; x.font = '600 32px ' + MONO; x.fillText('B L O C K', W / 2, 70); x.fillStyle = '#ffb04a'; x.font = '800 84px ' + MONO; x.fillText(H >= 0 ? fmt(H) : '…', W / 2, 150);
       x.beginPath(); x.arc(W / 2, 336, 104, 0, 7); x.fillStyle = 'rgba(0,0,0,.45)'; x.fill(); x.lineWidth = 4; x.strokeStyle = 'rgba(247,147,26,.35)'; x.stroke();
-    }, true);
+    }, true, true);
   }
   // the console's place: low in front of you, tilted up to face you (in the art view it comes round with you when you turn well away)
   function conPanel(t) {
     const X = A.xr, cube = X.mode === 'cube', tex = cube ? conCube(Object.assign(kindsInfo(), {nav: navInfo()})) : conArt(), Wm = cube ? 1.3 : .56, Hm = tex.cv.height / tex.cv.width * Wm;
     const el = cube ? Math.max(-1.15, Math.min(-.45, CUBEVR.baseEl(X.C) - .04) - Math.atan(Hm / 2 / LAY.cD)) : LAY.cEl;   // (in the cube's room its top edge just under the foot of the cube, so it hides none of it; more rows go downwards)
-    const pn = Object.assign(panelAt(cube ? CUBEVR.facing(X.C) : X.anch || 0, el, LAY.cD, Wm, Hm), {kind: 'con', tex, H: tex.cv.height}), n = towardC(pn.P);   // (in the cube it stands in front of the cube, as the boards stand round it)
-    const rw = cube ? tex.cv.conRows * CROW : 0, hv = cube ? (CTOP + rw / 2) / tex.cv.height : 336 / 460, hs = cube ? Math.min(.17, rw / tex.cv.height * Hm * .9) : .12;   // (where the house button sits on it: in the middle of the types)
+    const pn = Object.assign(panelAt(cube ? CUBEVR.facing(X.C) : X.anch || 0, el, LAY.cD, Wm, Hm), {kind: 'con', tex, H: tex.cv.lh || tex.cv.height}), n = towardC(pn.P);   // (in the cube it stands in front of the cube, as the boards stand round it)
+    const LH = tex.cv.lh || tex.cv.height, rw = cube ? tex.cv.conRows * CROW : 0, hv = cube ? (CTOP + rw / 2) / LH : 336 / 460, hs = cube ? Math.min(.17, rw / LH * Hm * .9) : .12;   // (where the house button sits on it: in the middle of the types)
     X.con = {P: pn.P.map((e, a) => e + pn.Y[a] * (.5 - hv) * Hm + n[a] * .006), X: pn.X, Y: pn.Y, s: hs};
     return pn;
   }
@@ -14463,7 +14484,7 @@ o=vec4(c,1.);}`;
   const HOME = {cube: 'M10 2.6 16.4 6.2v7.6L10 17.4 3.6 13.8V6.2zM3.6 6.2 10 9.8l6.4-3.6M10 9.8v7.6', art: 'M2.6 5.4 6 4.6v8.3l-3.4-.9zM7.6 3.6h4.8v9.6H7.6zM17.4 5.4 14 4.6v8.3l3.4-.9zM3 15.6c4.3 1.9 9.7 1.9 14 0'};
   function homePanel(t) {
     const X = A.xr, k = X.mode === 'cube' ? 'art' : 'cube'; X.homeTex = X.homeTex || {};
-    if (!X.homeTex[k]) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    if (!X.homeTex[k]) { const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); x.scale(2, 2);   // (512 px: sharper than a headset shows it)
       x.beginPath(); x.arc(128, 128, 120, 0, 7); x.fillStyle = 'rgba(14,10,7,.94)'; x.fill(); x.lineWidth = 8; x.strokeStyle = '#f7931a'; x.stroke();
       x.save(); x.translate(48, 48); x.scale(8, 8); x.lineWidth = 1.5; x.lineJoin = x.lineCap = 'round'; x.strokeStyle = '#ffd29a'; x.stroke(new Path2D(HOME[k])); x.restore();
       const tx = texFrom(c); tx.cv = c; X.homeTex[k] = tx; }
