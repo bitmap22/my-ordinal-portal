@@ -1737,6 +1737,9 @@ function stampArt(key, mso, wsh) {
   return ct ? {ct, bytes: b.slice()} : null;
 }
 // what kind of picture some bytes are, from their first bytes (null if not a picture)
+// (30 Nov 2026) the inscription a delegate tag names: its transaction's 32 bytes (written backwards, as ord writes them) and then its
+// number in that transaction (little-endian, left out when 0), as ord reads the tag; null when the tag is not that shape
+const delId = v => { if (!v || v.length < 32 || v.length > 36) return null; let h = '', n = 0; for (let i = 31; i >= 0; i--) h += v[i].toString(16).padStart(2, '0'); for (let i = v.length - 1; i >= 32; i--) n = n * 256 + v[i]; return h + 'i' + n; };
 function sniffImg(b) {
   if (!b || b.length < 8) return null;
   const top = L1D.decode(b.subarray(0, 300));
@@ -1924,12 +1927,12 @@ async function scanBytes(X, h) {
             continue;
           }
           if (tag !== 'ord') continue;
-          let j = k + 3, ct = '', enc = false, par = false, del = false, pn = false; const body = [];
+          let j = k + 3, ct = '', enc = false, par = false, del = false, dg = null, pn = false; const body = [];
           while (j < P.length && P[j][0] !== 0x68) {
             const [op, d] = P[j];
             if (op === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) if (P[j][1]) body.push(P[j][1]); break; }
             const tg = d && d.length === 1 ? d[0] : op >= 0x51 && op <= 0x60 ? (pn = true, op - 0x50) : -1, v = P[j + 1] && P[j + 1][1];
-            if (tg === 1 && v) ct = U8D.decode(v).slice(0, 80); else if (tg === 3) par = true; else if (tg === 9) enc = true; else if (tg === 11) del = true;
+            if (tg === 1 && v) ct = U8D.decode(v).slice(0, 80); else if (tg === 3) par = true; else if (tg === 9) enc = true; else if (tg === 11) { del = true; dg = delId(v); }
             j += 2;
           }
           k = j;
@@ -1940,7 +1943,7 @@ async function scanBytes(X, h) {
           if (del) r.dele = true;
           if (/html/.test(ty) && !del && !r.word) r.word = {k: 'html', a: 'HTML', b: ''};
           if (!del && !r.word) { const fw = fileWord(ct); if (fw) r.word = fw; }   // (another kind of file: a logo for its kind, from its type alone)   // (an HTML page: its box says so, in matrix green; the page is never run)
-          r.ins.push({i: ei++, ct: ty || (del ? 'delegate (shows another inscription)' : 'unknown'), par, del});
+          r.ins.push({i: ei++, ct: ty || (del ? 'delegate (shows another inscription)' : 'unknown'), par, del, dg});   // (dg: the inscription a delegate shows, from its own tag)
           const bl = body.reduce((n, x) => n + x.length, 0);
           // the words, for painting: the first text-like inscription in the transaction
           if (!enc && !del && bl && !r.word && !/^image\//.test(ty) && (/^text\/(plain|markdown)/.test(ty) || /json/.test(ty))) {
@@ -12357,6 +12360,7 @@ const SHARE_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" st
 const DOOR_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 18V3h10v15M3 18h14"/><rect x="7.2" y="5.2" width="5.6" height="12.8" fill="currentColor" stroke="none" opacity=".35"/><circle cx="11.4" cy="11.6" r="1" fill="currentColor" stroke="none"/></svg>';
 // (29 Nov 2026) the gifts to Satoshi: a present, its ribbon down the middle and a bow on top
 const GIFT_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3.4" y="8.4" width="13.2" height="8.8" rx="1"/><path d="M2.6 5.6h14.8v2.8H2.6zM10 5.6v11.6"/><path d="M10 5.6C8.9 3 5.9 2.7 6 4.3c.1 1.1 4 1.3 4 1.3zM10 5.6c1.1-2.6 4.1-2.9 4-1.3-.1 1.1-4 1.3-4 1.3z"/></svg>';
+const ART_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.6 5.4 6 4.6v8.3l-3.4-.9z"/><rect x="7.6" y="3.6" width="4.8" height="9.6" rx=".8"/><path d="M17.4 5.4 14 4.6v8.3l3.4-.9z"/><path d="M3 15.6c4.3 1.9 9.7 1.9 14 0"/></svg>';   // (30 Nov 2026: the art view: pictures round you)
 const STAR_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.6l2.25 4.7 5.1.65-3.75 3.55.95 5.05L10 14.1l-4.55 2.45.95-5.05L2.65 7.95l5.1-.65z"/></svg>';
 const TICK_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 10.6 8.2 14.2 15.4 6.3"/></svg>';
 const FEED = (() => {
@@ -12394,7 +12398,7 @@ const FEED = (() => {
     '#fdhs{grid-area:h}#fdq{grid-area:q}#fdtw{grid-area:t}#fdbl{grid-area:b}#fdg{grid-area:g}#fdsh{grid-area:s}#fdst{grid-area:f}' +
     '#fdsh,#fdst{width:40px;height:40px;margin:0;padding:0;border-radius:20px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#f3ead8;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s,transform .15s,color .2s,border-color .2s}#fdsh svg,#fdst svg{width:19px;height:19px}#fdsh:hover,#fdst:hover{background:rgba(255,255,255,.13)}#fdsh:active,#fdst:active{transform:scale(.93)}#fdsh.ok{color:#7dffb0}#fdsh:disabled,#fdst:disabled{opacity:.3;cursor:default}' +
     '.fdch.fdbm{color:#f3ead8}.fdch.fdbm svg{width:14px;height:14px;color:var(--c);margin-left:-4px}@media (prefers-reduced-motion:no-preference){.fdch.fdbm svg{animation:fdbmP 2.6s ease-in-out infinite}}@keyframes fdbmP{0%,100%{opacity:.4;filter:none}50%{opacity:1;filter:drop-shadow(0 0 4px var(--c))}}' +
-    '.fdch.fdgf{color:#f0d99a}.fdch.fdgf svg{width:13px;height:13px;margin-left:-3px;color:#ffd36b}.fdch.fdfv{color:#e8cf6a}.fdch.fdfv svg{width:11px;height:11px;margin-left:-2px;color:#ffd84a}.fdch.fdfv svg path{fill:currentColor}#fdst.on{color:#ffd84a;border-color:rgba(255,216,74,.55);background:rgba(255,216,74,.12)}#fdst.on svg path{fill:currentColor}#fdq.sm{letter-spacing:0;font-size:10px}' +
+    '.fdch.fdar{color:#ffd29a}.fdch.fdar svg{width:14px;height:14px;margin-left:-4px;color:#ffb04a}.fdch.fdgf{color:#f0d99a}.fdch.fdgf svg{width:13px;height:13px;margin-left:-3px;color:#ffd36b}.fdch.fdfv{color:#e8cf6a}.fdch.fdfv svg{width:11px;height:11px;margin-left:-2px;color:#ffd84a}.fdch.fdfv svg path{fill:currentColor}#fdst.on{color:#ffd84a;border-color:rgba(255,216,74,.55);background:rgba(255,216,74,.12)}#fdst.on svg path{fill:currentColor}#fdq.sm{letter-spacing:0;font-size:10px}' +
     '.fdk{box-sizing:border-box;height:40px;min-width:0;display:flex;align-items:center;justify-content:center;border-radius:20px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:#f3ead8;letter-spacing:.04em;white-space:nowrap;font-variant-numeric:tabular-nums}' +
     '#fdbl{gap:3px;padding:0 12px;cursor:text;transition:border-color .2s,box-shadow .2s}#fdbl:focus-within{border-color:rgba(247,147,26,.85);box-shadow:0 0 0 3px rgba(247,147,26,.16)}#fdbl span{color:#8a7c68}' +
     '#fdi{flex:1;width:100%;min-width:0;height:100%;margin:0;padding:0;border:0;outline:0;background:none;color:#ffb04a;font:inherit;letter-spacing:.04em;text-align:center;font-variant-numeric:tabular-nums}#fdi::placeholder{color:#f3ead8;opacity:1}#fdi:focus::placeholder{color:#6d6152}' +
@@ -12856,6 +12860,11 @@ const FEED = (() => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'fdch'; b.setAttribute('aria-label', 'back to block ' + fmt(F.gal.back.h)); b.style.setProperty('--c', '#f7931a');
       b.innerHTML = ARW('M12.5 4.5 7 10l5.5 5.5') + 'BLOCK<small>' + fmt(F.gal.back.h) + '</small>'; b.onclick = () => ungallery(); $r.appendChild(b);
     } else {
+      { // (30 Nov 2026, bitmap22: "a vr/ar mode for swipe mode only") the art view: this block's pictures and 3D models, all round you
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'fdch fdar'; b.setAttribute('aria-label', 'the art view: this block\u2019s pictures and 3D models, all round you');
+        b.style.setProperty('--c', '#ffb04a'); b.style.setProperty('--c1', rgba('#ffb04a', .16)); b.style.setProperty('--c2', rgba('#ffb04a', .75));
+        b.innerHTML = ART_SVG + 'ART VIEW'; b.onclick = e => { if (e.detail) b.blur(); ART.open(F.h); }; $r.appendChild(b);
+      }
       const W = F.h >= 0 ? bwKnown(F.h) : null;
       if (W && W.built.length) {   // something is on this block's bitmap: its chip, its door glowing in and out (green when a 3D model is among them), as the hall's sign
         const b = document.createElement('button'); b.type = 'button'; b.className = 'fdch fdbm'; const c = W.models ? '#3bff8a' : '#ff3b5c', n = W.built.length;
@@ -13283,7 +13292,7 @@ const FEED = (() => {
   if (vv) { vv.addEventListener('resize', ride); vv.addEventListener('scroll', ride); } $i.addEventListener('focus', () => setTimeout(ride, 80)); $i.addEventListener('blur', ride);
   // keys: up and down, left and right; Home and End for the ends of a shelf; Enter or Space for the facts; Esc closes the facts, then a gallery, then the feed
   addEventListener('keydown', e => {
-    if (!F.on) return;
+    if (!F.on || window.__artOn) return;   // (30 Nov 2026: the art view, opened over the feed, has the keys)
     if (e.target === $i) { if (e.key === 'Escape') { $i.value = ''; $i.blur(); e.preventDefault(); e.stopImmediatePropagation(); } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key, C = F.cats[F.c], onBtn = !!(e.target && e.target.closest && e.target.closest('button,a,audio,input,select,textarea'));
@@ -13322,11 +13331,706 @@ const FEED = (() => {
     return Object.assign({parcel: it.t.idx, txid: it.t.id, withTile: !!(it.pair && !(K && K.alone)), inscription: it.id || null, type: MIME.test(ty) ? ty : null, shows: K && K.it === it ? showsOf(K) : 'still being read', link: linkOf(it), favourite: favIs(favOf(it)), facts,
       links: S.links.map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))}, Object.keys(U).length ? {untrusted: U} : {});
   }
-  return {open, close, on: () => F.on, load, restock, step: d => step(d), shelf: d => shelf(d), jump, to, favourites, favSet, built, gifts, facts, closeFacts, factsOn, gallery, ungallery,
+  const rest = on => { const K = F.cur; if (!K || K.dead) return; if (on) { if (K.live) { K.live = false; stop(K); } } else if (!K.live) { K.live = true; play(K); } };   // (30 Nov 2026: under the art view)
+  return {open, close, on: () => F.on, load, restock, rest, step: d => step(d), shelf: d => shelf(d), jump, to, favourites, favSet, built, gifts, facts, closeFacts, factsOn, gallery, ungallery,
     state: () => { const C = F.cats[F.c], it = C && C.items[F.i], K = F.cur, s = F.on ? $s.getBoundingClientRect() : null, P = K ? [...K.el.querySelectorAll('.fdm.in')].map(e => e.getBoundingClientRect()).filter(r => r.width > 0) : [], m = K && K.m && K.m.classList.contains('in') && P.length ? {left: Math.min(...P.map(r => r.left)), top: Math.min(...P.map(r => r.top)), width: Math.max(...P.map(r => r.right)) - Math.min(...P.map(r => r.left)), height: Math.max(...P.map(r => r.bottom)) - Math.min(...P.map(r => r.top))} : null;
       return {open: F.on, block: F.h, favourites: {saved: favs().length, max: FAV_MAX, savedByAgents: favs().filter(e => e.a).length, agentMax: FAV_AGENT, showing: !!(F.gal && F.gal.fav)}, builtOn: F.gal && F.gal.built != null ? F.gal.built + '.bitmap' : undefined, bitmap: bmSays(), gifts: F.gal && F.gal.gift ? {address: GEN_ADDR, read: F.gal.n, cards: F.cats[0] ? F.cats[0].items.length : 0, more: !!F.gal.more, total: giftsTotal()} : undefined, gallery: F.gal && !F.gal.fav && !F.gal.gift && F.gal.built == null ? {parent: F.gal.pid, read: F.cats[0] ? F.cats[0].items.length : 0, more: !!F.gal.more} : null, shelves: F.cats.map(c => ({name: c.name, count: c.items.length})), shelf: C ? C.name : null, at: C ? F.i + 1 : 0, of: C ? C.items.length : 0,
         card: it ? cardOf(C, it, K) : null, factsOpen: F.on && factsOn(),
         view: s ? {screen: [Math.round(s.width), Math.round(s.height)], shown: m ? [Math.round(m.left - s.left), Math.round(m.top - s.top), Math.round(m.width), Math.round(m.height)] : null} : null}; }};
+})();
+/* ---- (30 Nov 2026, bitmap22: "a vr/ar mode for swipe mode only ... we show images and models and nothing else so everything is just art
+   on chain - we keep it bare minimum with only block number selection option and only if they tap on an image or model do they see the
+   information"; "start at the latest image/model and just scroll along back through the blocks and ignore those without images/models - the
+   enter block number with nothing in should say nothing to view in this block and then you just enter another") THE ART VIEW: Bitcoin's
+   pictures and 3D models, and nothing else, all round you, block after block.
+   WHAT IS IN IT: every inscription in a block that is a picture or a 3D model, in the block's own order; a delegate that shows a picture
+   or a model counts too (the inscription it shows is read from its own tag, so a collection of a thousand delegates is asked about once).
+   Nothing else: no tokens, payments, words, sounds, films or web pages. Pictures come from the block's own bytes where the reader kept
+   them, else from ordinals.com's file (asked only as they come into view, a few at a time); 3D models (glTF, GLB, STL, OBJ) are drawn
+   here from their own files: a model file is only read, nothing in it runs, so no one's code is ever run.
+   SAFE AS EVERYWHERE ELSE: every picture, and every picture inside a model, passes the Family Guard first. One that may be adult stays a
+   dark 18+ card; one that could not be checked stays a NOT CHECKED card; in Family mode each waits as a card until the person taps it
+   and chooses to show it. Nothing is left out: such a piece keeps its place.
+   HOW IT IS LAID OUT: on a sphere round you, five rows (one at eye height, two above, two below, the same either way) and sixteen
+   columns round, filled column by column, each block in columns of its own (a thin line and its number where it starts). It opens at
+   the newest picture or model (or, from swipe mode or the block box, at that block), and goes on round you: turn right to go back in
+   time, block after block, left to come forward. Blocks with no pictures or 3D models are passed by. Which of the last day's blocks
+   have art is known at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch);
+   older blocks, or ones the list does not know yet, are read here one at a time as you near the end, a word there saying which. A
+   block typed in that has nothing says NOTHING TO VIEW IN BLOCK N, and what was showing stays.
+   HOW YOU LOOK ROUND: on a phone or a tablet, by moving it (its motion sensors; on an iPhone the page asks first); by dragging, anywhere;
+   in a headset (Quest, Vision Pro: VR) or on an Android phone or a Quest (AR, in your own room) with the VR and AR buttons, which show
+   only where the browser can do them. There, pull to turn the art round you (or a thumbstick), and the block plate at your feet opens
+   a keypad. A tap (or a pinch, or a trigger) on a piece shows its facts; again, or anywhere else, puts them away. The only other control
+   is the block number. © 2026 bitmap22. All rights reserved. ---- */
+const ART = (() => {
+  const MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace', ROWS = 5, COLS = 16, DA = 2 * Math.PI / COLS, EL = [36, 18, 0, -18, -36].map(d => d * Math.PI / 180), R0 = 3, BOX = .83;
+  const st = document.createElement('style');
+  st.textContent =
+    '#ar{position:fixed;inset:0;z-index:58;display:none;background:#030305;color:#f3ead8;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none;font:700 11px/1 ' + MONO + ';--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}' +
+    '#ar.on{display:block}#ar canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}#ar canvas:active{cursor:grabbing}' +
+    // the bar: back to the feed on the left, the block in the middle, VR and AR on the right (where the browser can do them)
+    '#arb{position:absolute;left:0;right:0;bottom:0;z-index:2;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:10px calc(12px + var(--sr)) calc(10px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(rgba(3,3,5,0),rgba(3,3,5,.82) 42%)}' +
+    '#arb .ab{width:40px;height:40px;margin:0;padding:0;border-radius:20px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#f3ead8;font:inherit;letter-spacing:.06em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}' +
+    '#arb .ab:hover{background:rgba(255,255,255,.12)}#arb .ab svg{width:18px;height:18px}#arb .xr{width:36px;height:36px;border-radius:18px;font-size:10.5px;letter-spacing:.04em;border-color:rgba(247,147,26,.45);color:#ffd29a}#arv{display:flex;justify-content:flex-end;gap:6px}' +
+    '#arm{justify-self:center;display:flex;gap:8px;width:clamp(124px,52vw,240px)}#arm label{flex:1;min-width:0;box-sizing:border-box;height:40px;display:flex;align-items:center;gap:3px;padding:0 10px;border-radius:20px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);cursor:text}' +
+    '#arm label:focus-within{border-color:rgba(247,147,26,.85);box-shadow:0 0 0 3px rgba(247,147,26,.16)}#arm span{color:#8a7c68}#ari{flex:1;width:100%;min-width:0;margin:0;padding:0;border:0;outline:0;background:none;color:#ffb04a;font:inherit;letter-spacing:.04em;text-align:center;font-variant-numeric:tabular-nums}' +
+    '#ari::placeholder{color:#f3ead8;opacity:1}@media (max-width:339px){#arm span{display:none}#ari{letter-spacing:0;font-size:10px}}#arg{flex:none;width:40px;height:40px;margin:0;padding:0;border-radius:20px;border:1px solid rgba(247,147,26,.55);background:rgba(247,147,26,.16);color:#ffd29a;font:inherit;letter-spacing:.06em;cursor:pointer}' +
+    // a word while a block is read (or has no art), and a piece's facts
+    '#ary{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);max-width:calc(100% - 40px);text-align:center;font:700 12px/1.6 ' + MONO + ';letter-spacing:.18em;color:#ffd29a;pointer-events:none;opacity:0;transition:opacity .3s;padding:10px 16px;border-radius:14px;background:rgba(8,6,5,.84)}#ary.on{opacity:1}#ary small{display:block;margin-top:6px;font-weight:600;letter-spacing:.06em;color:#9a8a72}' +
+    '#arf{position:absolute;left:50%;bottom:calc(68px + var(--sb));z-index:3;box-sizing:border-box;width:min(520px,calc(100% - 20px - var(--sl) - var(--sr)));max-height:calc(100% - 100px - var(--sb));overflow:auto;padding:16px 18px;border-radius:18px;border:1px solid rgba(255,255,255,.1);background:rgba(12,9,7,.92);' +
+    'box-shadow:0 28px 90px rgba(0,0,0,.62);transform:translate(-50%,12px);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}#arf.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}' +
+    '#arf .r{display:flex;justify-content:space-between;align-items:baseline;gap:18px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)}#arf .r span{flex:none;font:600 10.5px/1.45 ' + MONO + ';letter-spacing:.14em;text-transform:uppercase;color:#9a8a72}' +
+    '#arf .r b{min-width:0;font:600 12.5px/1.45 ' + MONO + ';color:#f3ead8;text-align:right;overflow-wrap:anywhere}#arf .l{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}' +
+    '#arf .l a,#arf .l button{display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:17px;border:1px solid rgba(247,147,26,.45);background:rgba(247,147,26,.08);color:#ffd29a;font:700 11px/1 ' + MONO + ';letter-spacing:.08em;text-decoration:none;cursor:pointer}' +
+    '#ar button:focus-visible,#ar a:focus-visible{outline:2px solid #ffb04a;outline-offset:2px}';
+  document.head.appendChild(st);
+  const box = document.createElement('div'); box.id = 'ar'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'the art in a block, all round you');
+  const SVG = d => '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  box.innerHTML = '<canvas id="arc" aria-label="the art: drag, or move your phone, to look round; tap a piece for its facts"></canvas><div id="ary" role="status"></div><div id="arf" role="dialog" aria-label="facts"></div>' +
+    '<form id="arb" autocomplete="off"><div><button type="button" class="ab" id="arx" aria-label="back to the feed">' + SVG('<path d="M12.5 4.5 7 10l5.5 5.5"/>') + '</button></div>' +
+    '<div id="arm"><label><span aria-hidden="true">#</span><input id="ari" inputmode="numeric" enterkeyhint="go" spellcheck="false" placeholder="block" aria-label="a block number"></label><button type="submit" id="arg" aria-label="show this block">GO</button></div>' +
+    '<div id="arv"></div></form>';
+  document.body.appendChild(box);
+  const $c = box.querySelector('#arc'), $y = box.querySelector('#ary'), $f = box.querySelector('#arf'), $b = box.querySelector('#arb'), $i = box.querySelector('#ari'), $v = box.querySelector('#arv');
+  const A = {heat: 1, heatT: 1, heats: new Map(), cols: new Map(), byN: new Map(), cL: 0, cR: -1, nR: 0, nL: -1, oldH: -1, newH: -1, newest: true, go: false, busyR: false, busyL: false, readR: null, readL: null, failR: null, failL: null, front: null, on: false, h: -1, P: [], ask: 0, yaw: 0, pitch: 0, dyaw: 0, mo: null, moOn: false, drag: null, sel: null, xr: null, spin: 0, kp: null, t0: 0, raf: 0, showOk: new Set()};
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let gl = null, GL = null;
+
+  /* ---- what is art in a block: its pictures and 3D models (and the delegates that show one), in the block's own order ---- */
+  const PIC = /^image\//, MODEL = /^model\/(gltf(-binary|\+json)|stl|obj)\b/;
+  async function gather(B) {
+    const out = [], dels = new Map();
+    for (const t of B.txs) {
+      const ids = t.ordIds; if (!ids || !t.ins) continue;
+      ids.forEach((id, j) => {
+        const r = t.ins[j]; if (!r) return;
+        const ct = String(r.ct || '').split(';')[0].trim().toLowerCase();
+        if (r.del && r.dg) { const p = {t, id, j, of: ids.length, ct: '', kind: null, dg: r.dg}; out.push(p); if (!dels.has(r.dg)) dels.set(r.dg, []); dels.get(r.dg).push(p); }   // (a delegate shows what it names, whatever its own tag says)
+        else if (PIC.test(ct)) out.push({t, id, j, of: ids.length, ct, kind: 'pic'});
+        else if (MODEL.test(ct)) out.push({t, id, j, of: ids.length, ct, kind: 'model'});
+      });
+    }
+    // a delegate: what the inscription it names is (asked once for each one named, a few at a time)
+    const L = [...dels.keys()]; let k = 0;
+    await Promise.all(Array.from({length: Math.min(4, L.length)}, async () => { while (k < L.length) { const d = L[k++]; let K = null; try { K = await insKind(d, insBases('https://ordinals.com')); } catch (e) {}
+      const ct = K && String(K.ct || '').split(';')[0].trim().toLowerCase(); for (const p of dels.get(d)) { p.ct = ct || ''; p.kind = ct && PIC.test(ct) ? 'pic' : ct && MODEL.test(ct) ? 'model' : null; } } }));
+    return out.filter(p => p.kind);
+  }
+
+  /* ---- the bytes of a piece: from the block where the reader kept them (one picture in its transaction), else its file ---- */
+  const bytesOf = p => {
+    if (p.kind === 'pic' && p.of === 1 && !p.dg && p.t.art && PIC.test(p.t.art.ct || '') && p.t.art.bytes && !p.t.art.mdl) return Promise.resolve(p.t.art.bytes);
+    return galGet('/content/' + (p.dg || p.id), 'bytes');
+  };
+  // a few at a time, nearest to where you look first
+  const Q = {busy: 0, max: 4};
+  function pump() {
+    while (Q.busy < Q.max) {
+      const now = performance.now(); let best = null, bd = 1e9;
+      for (const p of A.P) if (p.want && !p.got && !p.busy && (!p.err || again(p, now))) { const d = p.dist == null ? 9 : p.dist; if (d < bd) { bd = d; best = p; } }
+      if (!best) return; best.busy = true; best.err = null; Q.busy++;
+      const my = A.ask;
+      (best.kind === 'pic' ? loadPic(best) : loadModel(best)).catch(() => { best.err = 'x'; }).finally(() => { best.busy = false; Q.busy--; if (best.err === 'x') { best.errT = performance.now(); best.tries = (best.tries || 0) + 1; } if (my === A.ask) pump(); else letGo(best); });
+    }
+  }
+  // a piece that could not be read or opened is tried again, five times in all, waiting longer each time (6, 12, 24, 48 seconds: a site
+  // that was busy, a connection that dropped): only then is it CAN'T SHOW, and its facts say why
+  const again = (p, now) => p.err === 'x' && (p.tries || 0) < 5 && now - (p.errT || 0) > 6000 * 2 ** ((p.tries || 1) - 1), gaveUp = p => p.err && (p.err !== 'x' || (p.tries || 0) >= 5);
+  async function loadPic(p) {
+    const ty = p.ct || 'image/png'; let b = p.bytes;
+    if (!b) { b = await bytesOf(p); if (svgNeedsFill(b, ty)) { try { b = await svgFill(b); } catch (e) {} } }
+    if (window.ContentCap && ContentCap.bigPic(b)) { p.err = 'big'; return; }
+    p.bytes = b;
+    const G = window.FamilyGuard; p.v = G ? await G.check({bytes: b, type: ty}, p.dg || p.id, {soon: true, label: 'an inscription’s picture'}) : 'unchecked';   // (no Family Guard: nothing could be checked)
+    if (p.v === 'adult') { p.got = true; return; }   // (never opened: it stays a dark 18+ card)
+    const im = await decodePic(b, ty); if (!im) { p.err = 'x'; return; }
+    p.w = im.width || im.naturalWidth || 1; p.hgt = im.height || im.naturalHeight || 1; p.px = p.w < 320 && !/svg/.test(ty);
+    p.img = im; p.got = true; p.col = avgCol(im); p.tex = null;
+  }
+  async function decodePic(b, ty) {
+    if (!/svg/.test(ty) && window.createImageBitmap) { try { return await createImageBitmap(new Blob([b], {type: ty}) /* blob-ok: made into a picture, no address at all */); } catch (e) {} }
+    const u = URL.createObjectURL(new Blob([b], {type: ty})), im = new Image(); im.src = u;   /* blob-ok: decoded off-screen into the art view's own picture, never in the page, its address dropped at once (an SVG drawn as a picture: nothing in it runs) */
+    try { await im.decode(); if (!im.naturalWidth) { im.width = im.height = 512; } return im; } catch (e) { return null; } finally { URL.revokeObjectURL(u); }
+  }
+  function avgCol(im) { try { const c = document.createElement('canvas'); c.width = c.height = 4; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 4, 4); const d = x.getImageData(0, 0, 4, 4).data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; r += d[i] * a; g += d[i + 1] * a; b += d[i + 2] * a; n += a; } return n > .1 ? [r / n / 255, g / n / 255, b / n / 255] : [.97, .58, .1]; } catch (e) { return [.97, .58, .1]; } }
+  async function loadModel(p) {
+    let id = p.dg || p.id, ct = p.ct;
+    const K = await mdlKind(id);   // (a file that only points to another inscription's model: that model; one with no shape: said so)
+    if (K && K.empty) { p.err = 'noshape'; return; }
+    if (K && K.ptr) { id = K.ptr.id; ct = String(K.ptr.ct || '').split(';')[0].toLowerCase(); if (!MODEL.test(ct)) { p.err = 'x'; return; } }
+    p.v = window.FamilyGuard ? await mdlVerdict(id, ct) : /^model\/(stl|obj)\b/.test(ct) ? 'ok' : 'unchecked';   // (an STL or OBJ file holds no pictures)
+    if (p.v === 'adult') { p.got = true; return; }   // (never drawn: it stays a dark 18+ card)
+    const b = p.bytes || await galGet('/content/' + id, 'bytes'), u8 = b instanceof Uint8Array ? b : new Uint8Array(b); p.bytes = u8;
+    const gltf = u8.length >= 4 && new DataView(u8.buffer, u8.byteOffset, 4).getUint32(0, true) === 0x46546c67 || /^(\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...u8.subarray(0, 16)));
+    let M = {j: {}}, T = null;
+    if (gltf) { M = mdlParse(u8); if (!M) { p.err = 'x'; return; } if (M.dr && !(await mdlUndraco(M))) { p.err = 'x'; return; } T = await mdlShrink(await mdlTris(M)); }
+    else T = await mdlShrink(await (objLike(u8) ? objTris(u8) : stlTris(u8)));
+    if (!T) { p.err = 'x'; return; }
+    const mats = M.j.materials || [], tex = new Map();
+    for (const key of T.groups.keys()) { const m = mats[key], ti = m && m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture; if (ti && ti.index != null && !tex.has(ti.index)) tex.set(ti.index, await mdlTex(M, ti.index)); }
+    p.T = T; p.mats = mats; p.mtex = tex; p.got = true; p.col = [.55, .85, 1];
+  }
+
+  /* ---- the art list: GitHub's list of the last day's blocks (which have art, and what), read once every ten minutes at most ---- */
+  const LIST_SRC = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/shelves/btc/art.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@shelves/btc/art.json'];
+  function artList() {
+    if (A.listP && performance.now() - A.listT < 6e5) return A.listP;
+    A.listT = performance.now();
+    return A.listP = (async () => {
+      for (const u of LIST_SRC) { try { const r = await fetch(u, {cache: 'no-cache'}); if (!r.ok) continue; const j = await r.json(), M = new Map(); for (const b of j.blocks || []) if (b && b.height >= 0) M.set(b.height, b); return M; } catch (e) {} }
+      return null;   // (no list: every block is read here)
+    })();
+  }
+  // a block's art: from the list where it knows the block, else the block read here
+  async function blockArt(h, e) {
+    if (e && Array.isArray(e.art)) { const k = heatOf(e.r); return {h, heat: k == null ? 1 : k, P: e.art.filter(a => a && a.i && (PIC.test(a.t) || MODEL.test(a.t))).map(a => ({t: {id: a.i.slice(0, 64), idx: a.n, fee: a.f, vsize: a.v, rate: a.v > 0 && a.f != null ? a.f / a.v : null}, id: a.i, j: a.j, of: a.o, ct: a.t, kind: PIC.test(a.t) ? 'pic' : 'model', dg: a.d || null, h}))}; }
+    let B = null; try { B = await rmLoad(h); } catch (x) {} if (!B) return null;
+    let P = []; try { P = await gather(B); } catch (x) {} for (const p of P) p.h = h;
+    const k = heatOf(medianRate(B.txs)); return {h, heat: k == null ? 1 : k, P};
+  }
+
+  /* ---- the layout: one stream of art, block after block, on a sphere round you: five rows, sixteen columns round ---- */
+  const lookC = () => Math.round((A.yaw + A.spin) / DA);
+  function colsOf(seg) {   // a block's own columns: five pieces each, top to bottom; its last column centred up and down
+    const out = []; for (let i = 0; i < seg.P.length; i += ROWS) { const ps = seg.P.slice(i, i + ROWS), m = ps.length; ps.forEach((p, r) => { p.el = m < ROWS ? EL[0] - (r + (ROWS - m) / 2) * (EL[0] - EL[1]) : EL[r]; }); out.push({h: seg.h, ps, first: !i}); }
+    return out;
+  }
+  function firstIn(C) { A.spin = Math.min(1.5, (C.length - 1) / 2) * DA - A.yaw; A.ready = true; if (A.said && /^(READING|FINDING)/.test(A.said[0])) say(''); }   // (the first block: its start in front of you)
+  function putRight(seg) {   // an older block, on at the right
+    const was = A.cR < A.cL, C = colsOf(seg); A.heats.set(seg.h, seg.heat);
+    for (const col of C) { const c = ++A.cR; if (was && c < A.cL) A.cL = c; A.cols.set(c, col); for (const p of col.ps) { p.c = c; p.n = A.nR++; A.byN.set(p.n, p); A.P.push(p); } }
+    if (was) firstIn(C);
+  }
+  function putLeft(seg) {   // a newer block, on at the left
+    const C = colsOf(seg); A.heats.set(seg.h, seg.heat);
+    for (let k = C.length - 1; k >= 0; k--) { const col = C[k], c = --A.cL; A.cols.set(c, col); for (let r = col.ps.length - 1; r >= 0; r--) { const p = col.ps[r]; p.c = c; p.n = A.nL--; A.byN.set(p.n, p); A.P.push(p); } }
+  }
+  function reset() {
+    for (const p of A.P) letGo(p); A.P = []; A.cols = new Map(); A.byN = new Map(); A.cL = 0; A.cR = -1; A.nR = 0; A.nL = -1; A.bigs = [];
+    A.busyR = A.busyL = false; A.readR = A.readL = A.failR = A.failL = null; A.front = A.sel = null; A.go = false; A.err = null;
+  }
+  function slots() {
+    const out = []; if (A.cR < A.cL) return out; const c0 = lookC();
+    for (let c = Math.max(A.cL, c0 - COLS / 2 + 1); c <= Math.min(A.cR, c0 + COLS / 2); c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) out.push({p, c, az: c * DA - A.spin, el: p.el}); }
+    return out;
+  }
+  // the next block with art, as you near an end: from the list at once (ten columns ahead), else read here (only when you are within four)
+  function grow() {
+    if (!A.on || !A.go) return; const c0 = lookC(), now = performance.now();
+    if (!A.busyR && A.oldH > 0 && A.cR - c0 < COLS / 2 + 2 && !(A.failR && now - A.failR.t < 15000)) side(1);
+    if (!A.busyL && !A.newest && c0 - A.cL < COLS / 2 + 2 && !(A.failL && now - A.failL.t < 15000)) side(-1);
+  }
+  async function side(d) {   // d 1: back in time (on at the right); -1: forward (on at the left)
+    const my = A.ask, R = d > 0; R ? A.busyR = true : A.busyL = true;
+    try {
+      for (let h = R ? A.oldH - 1 : A.newH + 1; R ? h >= 0 : h <= tipH; h += R ? -1 : 1) {
+        if (my !== A.ask || !A.on) return;
+        const gap = R ? A.cR - lookC() : lookC() - A.cL, L = await artList(), e = L && L.get(h); if (my !== A.ask) return;
+        if (e && Array.isArray(e.art) && !e.art.some(a => a && (PIC.test(a.t) || MODEL.test(a.t)))) { R ? A.oldH = h : A.newH = h; continue; }   // (the list knows it has no art: passed by, unread)
+        if (!(e && Array.isArray(e.art)) && gap >= 4 && A.cR >= A.cL) return;   // (one the list does not know is read only when you are near)
+        if (!(e && Array.isArray(e.art))) { R ? A.readR = h : A.readL = h; if (A.cR < A.cL) say('READING BLOCK ' + fmt(h)); }
+        const seg = await blockArt(h, e); if (my !== A.ask || !A.on) return;
+        R ? A.readR = null : A.readL = null;
+        if (!seg) { const f = {h, t: performance.now()}; R ? A.failR = f : A.failL = f; return; }   // (not read just now: asked again in a while, never passed by)
+        R ? (A.oldH = h, A.failR = null) : (A.newH = h, A.failL = null);
+        if (seg.P.length) { R ? putRight(seg) : putLeft(seg); return; }
+      }
+      if (!R) A.newest = true; else if (A.cR < A.cL) say('NOTHING TO VIEW');
+    } finally { if (my === A.ask) { R ? (A.busyR = false, A.readR = null) : (A.busyL = false, A.readL = null); } }
+  }
+
+  /* ---- drawing: a WebGL2 scene of its own (the cube rests while it is up) ---- */
+  const VS_Q = `#version 300 es
+in vec2 c;uniform mat4 VP;uniform vec3 P,X,Y;out vec2 uv;void main(){uv=c+.5;gl_Position=VP*vec4(P+X*c.x+Y*c.y,1.);}`;
+  const FS_Q = `#version 300 es
+precision highp float;in vec2 uv;uniform sampler2D T;uniform int K;uniform vec4 C;uniform vec2 S;uniform float Rr;out vec4 o;
+float rr(vec2 p,vec2 h,float r){vec2 q=abs(p)-h+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+void main(){vec2 p=(uv-.5)*S;float r=min(Rr,min(S.x,S.y)*.5),d=rr(p,S*.5,r),aa=fwidth(d)*1.2;
+if(K==0){vec4 t=texture(T,vec2(uv.x,1.-uv.y));o=vec4(t.rgb*C.rgb,t.a*C.a*(1.-smoothstep(-aa,aa,d)));}
+else if(K==1){vec2 hh=S*.5/1.5;float e=rr(p,hh,min(Rr,min(hh.x,hh.y))),g=exp(-pow(max(e,0.)/(min(hh.x,hh.y)*.28),2.))*smoothstep(0.,fwidth(e)*2.,e);o=vec4(C.rgb,g*C.a);}
+else if(K==2){float a=(1.-smoothstep(-aa,aa,d))*(smoothstep(-aa*2.,0.,d+.012));o=vec4(C.rgb,a*C.a);}
+else if(K==3){vec4 t=texture(T,vec2(uv.x,1.-uv.y));float a=1.-smoothstep(-aa,aa,d);vec3 b=mix(vec3(.045,.04,.05),vec3(.09,.075,.07),uv.y);o=vec4(mix(b,t.rgb,t.a),a*C.a);}
+else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.75,uv.y);o=vec4(C.rgb,a*C.a);}}`;
+  const VS_M = `#version 300 es
+in vec3 p;in vec3 n;in vec2 u;in vec4 k;uniform mat4 VP;uniform mat4 M;out vec3 N;out vec2 U;out vec4 Kc;out vec3 W;void main(){vec4 w=M*vec4(p,1.);W=w.xyz;N=mat3(M)*n;U=u;Kc=k;gl_Position=VP*w;}`;
+  const FS_M = `#version 300 es
+precision highp float;in vec3 N;in vec2 U;in vec4 Kc;in vec3 W;uniform sampler2D T;uniform float UT;uniform vec4 C;uniform vec3 E;uniform float CUT;out vec4 o;
+void main(){vec4 b=vec4(pow(C.rgb,vec3(.4545))*Kc.rgb,C.a*Kc.a);if(UT>.5)b*=texture(T,U);if(CUT>0.&&b.a<CUT)discard;vec3 n=normalize(N);if(!gl_FrontFacing)n=-n;vec3 l=normalize(vec3(.4,.9,.35)),v=normalize(E-W);
+float dl=max(dot(n,l),0.),hm=dot(n,vec3(0,1,0))*.5+.5;vec3 c=b.rgb*(mix(vec3(.12,.11,.14),vec3(.28,.3,.36),hm)+vec3(1.,.95,.88)*dl*.58+vec3(.9,.92,1.)*max(dot(n,v),0.)*.32)+vec3(1.,.9,.75)*pow(max(dot(n,normalize(l+v)),0.),40.)*.2;
+c+=b.rgb*vec3(.97,.58,.1)*pow(1.-max(dot(n,v),0.),3.)*.25;o=vec4(c,b.a);}`;
+  const VS_F = `#version 300 es
+in vec2 c;out vec2 q;void main(){q=c;gl_Position=vec4(c,1.,1.);}`;
+  const FS_F = `#version 300 es
+precision highp float;in vec2 q;uniform mat4 IV;uniform float AR,uNow,uHt,uSkyM,uCalm,uGold;uniform vec3 FC;out vec4 o;
+float h(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float n1(float x){float i=floor(x),f=fract(x);return mix(fract(sin(i*127.1)*43758.5453),fract(sin(i*127.1+127.1)*43758.5453),f*f*(3.-2.*f));}
+const vec3 AL[7]=vec3[7](vec3(.12,1.,.45),vec3(.1,.8,1.),vec3(.45,1.,.2),vec3(1.,.7,.2),vec3(1.,.4,.1),vec3(1.,.2,.1),vec3(1.,.3,.9));
+const vec3 CL[7]=vec3[7](vec3(.25,.55,1.),vec3(.1,.85,.9),vec3(.15,1.,.5),vec3(1.,.7,.2),vec3(1.,.42,.12),vec3(1.,.18,.22),vec3(.65,.35,1.));
+const vec3 CH[7]=vec3[7](vec3(.35,.3,1.),vec3(.1,.5,1.),vec3(.1,.75,.7),vec3(1.,.4,.3),vec3(.95,.15,.2),vec3(.8,.1,.45),vec3(.35,.4,1.));
+const vec3 AH[7]=vec3[7](vec3(.5,.2,1.),vec3(.3,.25,1.),vec3(.1,.7,.8),vec3(1.,.3,.45),vec3(.9,.1,.25),vec3(.8,.08,.5),vec3(.2,.8,1.));
+vec3 aur(vec3 d,float t){   // the halls' moving lights, the colour of this block's fees (the same lights, from the hall's own sky)
+ if(d.y<.02)return vec3(0.);
+ float k=clamp(uHt,0.,6.),fk=fract(k);int i0=int(k),i1=min(i0+1,6);
+ vec3 lo=mix(mix(mix(AL[i0],AL[i1],fk),mix(CL[i0],CL[i1],fk),uCalm),vec3(1.,.78,.25),uGold),hi=mix(mix(mix(AH[i0],AH[i1],fk),mix(CH[i0],CH[i1],fk),uCalm),vec3(1.,.42,.06),uGold),a=vec3(0.);
+ for(int i=0;i<8;i++){
+  float fi=float(i)/7.;vec2 P=d.xz/d.y*(1.+fi*1.2);float s=P.y;
+  float cx=.3+.3*sin(s*.45+t*.11)+.15*sin(s*1.17-t*.08+1.3)+.05*sin(s*3.3+t*.37),e1=P.x-cx,e2=e1+1.05+.2*sin(s*.6-t*.07);
+  float ry=.3+.7*n1(s*7.+t*.5)*n1(s*19.-t*.35+4.);
+  a+=mix(lo,hi,fi*fi)*(exp(-e1*e1*60.)+.5*exp(-e2*e2*45.))*ry*(1.-fi*.8);
+ }
+ return a*smoothstep(.02,.3,d.y)*(.8+.2*sin(t*.23))*(.24+.2*uGold);
+}
+void main(){vec4 a=IV*vec4(q,1.,1.);vec3 d=normalize(a.xyz/a.w);if(AR>.5){o=vec4(0.);return;}
+float y=d.y;vec3 c=mix(vec3(.012,.01,.018),vec3(.035,.028,.05),smoothstep(-.3,.8,y));
+if(uSkyM<2.5){c+=FC*.05*exp(-pow((y+.05)*6.,2.));   // (the hall's sky setting: 0 moving lights, 1 still stars, 2 dusk, 3 plain dark)
+ if(uSkyM>1.5){float el=clamp(y,0.,1.);c=mix(c+FC*.3,c,smoothstep(0.,.55,el));}
+ vec3 q3=d*240.,g=floor(q3),f=fract(q3)-.5;float s=h(g);if(s>.997){float tw=h(g+1.),r=length(f-d*dot(f,d));c+=vec3(.78,.82,1.)*(.3+.7*tw)*smoothstep(.22,.0,r)*(uSkyM>1.5?.9:1.6);}
+ if(uSkyM<.5)c+=aur(d,uNow);}
+o=vec4(c,1.);}`;
+  function prog(vs, fs) {
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); return o; };
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    const U = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i); U[a.name] = gl.getUniformLocation(p, a.name); }
+    return {p, U};
+  }
+  function glInit() {
+    if (gl) return true;
+    gl = $c.getContext('webgl2', {antialias: true, alpha: true, premultipliedAlpha: false, xrCompatible: true}); if (!gl) return false;
+    GL = {q: prog(VS_Q, FS_Q), m: prog(VS_M, FS_M), f: prog(VS_F, FS_F)};
+    const quad = new Float32Array([-.5, -.5, .5, -.5, -.5, .5, .5, .5]), tri = new Float32Array([-1, -1, 3, -1, -1, 3]);
+    GL.qv = gl.createVertexArray(); gl.bindVertexArray(GL.qv); let b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+    let L = gl.getAttribLocation(GL.q.p, 'c'); gl.enableVertexAttribArray(L); gl.vertexAttribPointer(L, 2, gl.FLOAT, false, 0, 0);
+    GL.fv = gl.createVertexArray(); gl.bindVertexArray(GL.fv); b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, tri, gl.STATIC_DRAW);
+    L = gl.getAttribLocation(GL.f.p, 'c'); gl.enableVertexAttribArray(L); gl.vertexAttribPointer(L, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
+    GL.white = texFrom(Object.assign(document.createElement('canvas'), {width: 2, height: 2}), true);
+    GL.labels = {};
+    $c.addEventListener('webglcontextlost', e => { e.preventDefault(); }, false);
+    return true;
+  }
+  function texFrom(src, plain, px) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (plain) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255])); }
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (px) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
+    else { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); }
+    return t;
+  }
+  // a picture, made into a texture at the size it is seen: 1024 for the piece in front of you, 384 for the rest (a phone keeps up)
+  function picTex(p, big) {
+    const want = big ? 1024 : 384; if (p.tex && p.texS >= want) return p.tex;
+    if (p.tex && !big) return p.tex;
+    const w = p.w, h = p.hgt, k = Math.min(1, want / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+    let src = p.img;
+    if (k < 1 || !(p.img instanceof ImageBitmap)) { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const x = c.getContext('2d'); x.imageSmoothingEnabled = !p.px; x.imageSmoothingQuality = 'high'; x.drawImage(p.img, 0, 0, cw, ch); src = c; }
+    if (p.tex) gl.deleteTexture(p.tex);
+    p.tex = texFrom(src, false, p.px); p.texS = want;
+    if (big) { A.bigs = (A.bigs || []).filter(q => q !== p && q.texS >= 1024); A.bigs.push(p); while (A.bigs.length > 6) { const q = A.bigs.shift(); if (q.tex) { gl.deleteTexture(q.tex); q.tex = null; q.texS = 0; } } }   // (at most six sharp at once: the others are made again, smaller, as they are drawn)
+    return p.tex;
+  }
+  function textTex(w) {
+    const T = GL.txt || (GL.txt = new Map()); if (T.has(w)) { const t = T.get(w); T.delete(w); T.set(w, t); return t; }
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const x = c.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 64px ui-monospace,Menlo,Consolas,monospace'; x.fillText(w, 512, 82);
+    const t = texFrom(c); T.set(w, t); if (T.size > 48) { const [k, o] = T.entries().next().value; gl.deleteTexture(o); T.delete(k); } return t;
+  }
+  // a card's words (18+, NOT CHECKED, FAMILY MODE...), drawn once
+  function label(key, a, b) {
+    if (GL.labels[key]) return GL.labels[key];
+    const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = key === 'adult' ? '#ff8a8a' : '#ffd29a'; x.font = '800 58px ui-monospace,Menlo,Consolas,monospace'; x.fillText(a, 256, b ? 228 : 256);
+    if (b) { x.fillStyle = '#9a8a72'; x.font = '600 26px ui-monospace,Menlo,Consolas,monospace'; x.fillText(b, 256, 300); }
+    return GL.labels[key] = texFrom(c);
+  }
+  // a model's own buffers, made once it is read
+  function modelGpu(p) {
+    if (p.gpu) return p.gpu; const D = [], M = GL.m.p, at = n => gl.getAttribLocation(M, n);
+    const T = p.T, ctr = [0, 1, 2].map(a => (T.lo[a] + T.hi[a]) / 2); let Rm = 0;
+    for (const G of T.groups.values()) for (let i = 0; i < G.p.length; i += 3) Rm = Math.max(Rm, Math.hypot(G.p[i] - ctr[0], G.p[i + 1] - ctr[1], G.p[i + 2] - ctr[2]));
+    const order = [...T.groups.keys()].sort((a, b) => ((p.mats[a] || {}).alphaMode === 'BLEND') - ((p.mats[b] || {}).alphaMode === 'BLEND'));
+    for (const key of order) {
+      const G = T.groups.get(key), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      for (const [nm, arr, n] of [['p', G.p, 3], ['n', G.n, 3], ['u', G.u, 2], ['k', G.k, 4]]) { const L = at(nm); if (L < 0) continue; const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr instanceof Float32Array ? arr : new Float32Array(arr), gl.STATIC_DRAW); gl.enableVertexAttribArray(L); gl.vertexAttribPointer(L, n, gl.FLOAT, false, 0, 0); }
+      const m = p.mats[key] || {}, pb = m.pbrMetallicRoughness || {}, ti = pb.baseColorTexture && pb.baseColorTexture.index, im = ti != null ? p.mtex.get(ti) : null;
+      D.push({vao, n: G.p.length / 3, col: pb.baseColorFactor || [1, 1, 1, 1], blend: m.alphaMode === 'BLEND', cut: m.alphaMode === 'MASK' ? (m.alphaCutoff == null ? .5 : m.alphaCutoff) : 0, tex: im ? texFrom(im) : null});
+    }
+    gl.bindVertexArray(null);
+    for (const im of p.mtex.values()) if (im && im.close) im.close(); p.mtex = new Map();
+    return p.gpu = {D, ctr, R: Rm || 1};
+  }
+  // a piece out of view: its drawing and its decoded picture go (its verdict stays; its file stays too, while there is room for it)
+  function letGo(p) { freePiece(p); if (p.img && p.img.close) p.img.close(); p.img = null; p.T = null; p.got = false; }
+  function trim() { let n = 0; const L = A.P.filter(p => p.bytes); for (const p of L) n += p.bytes.length; if (n < 120e6) return; L.sort((a, b) => (a.seen || 0) - (b.seen || 0)); for (const p of L) { if (n < 90e6) break; if (p.want) continue; n -= p.bytes.length; p.bytes = null; } }
+  function freePiece(p) {
+    if (!gl) return;
+    if (p.tex) { gl.deleteTexture(p.tex); p.tex = null; p.texS = 0; }
+    if (p.gpu) { for (const d of p.gpu.D) { gl.deleteVertexArray(d.vao); if (d.tex) gl.deleteTexture(d.tex); } p.gpu = null; }
+  }
+
+  /* ---- matrices ---- */
+  const persp = (fy, a, n, f) => { const t = 1 / Math.tan(fy / 2); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; };
+  const mul = (a, b) => { const o = new Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; };
+  function inv(m) {
+    const a = m, b = new Array(16), [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = a;
+    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    const d = 1 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+    b[0] = (a11 * b11 - a12 * b10 + a13 * b09) * d; b[1] = (a02 * b10 - a01 * b11 - a03 * b09) * d; b[2] = (a31 * b05 - a32 * b04 + a33 * b03) * d; b[3] = (a22 * b04 - a21 * b05 - a23 * b03) * d;
+    b[4] = (a12 * b08 - a10 * b11 - a13 * b07) * d; b[5] = (a00 * b11 - a02 * b08 + a03 * b07) * d; b[6] = (a32 * b02 - a30 * b05 - a33 * b01) * d; b[7] = (a20 * b05 - a22 * b02 + a23 * b01) * d;
+    b[8] = (a10 * b10 - a11 * b08 + a13 * b06) * d; b[9] = (a01 * b08 - a00 * b10 - a03 * b06) * d; b[10] = (a30 * b04 - a31 * b02 + a33 * b00) * d; b[11] = (a21 * b02 - a20 * b04 - a23 * b00) * d;
+    b[12] = (a11 * b07 - a10 * b09 - a12 * b06) * d; b[13] = (a00 * b09 - a01 * b07 + a02 * b06) * d; b[14] = (a31 * b01 - a30 * b03 - a32 * b00) * d; b[15] = (a20 * b03 - a21 * b01 + a22 * b00) * d;
+    return b;
+  }
+  // the view for a look (yaw: round to the right; pitch: up), from the eye
+  function viewOf(eye, yaw, pitch) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), f = [sy * cp, sp, -cy * cp], x = [cy, 0, sy], y = [-sy * sp, cp, cy * sp];
+    return [x[0], y[0], -f[0], 0, x[1], y[1], -f[1], 0, x[2], y[2], -f[2], 0, -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]), -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1];
+  }
+  // where a slot is (the sphere's middle at the eye) and which way its face looks (at you)
+  function place(s, C) {
+    const r = R0, ce = Math.cos(s.el), P = [C[0] + Math.sin(s.az) * ce * r, C[1] + Math.sin(s.el) * r, C[2] - Math.cos(s.az) * ce * r];
+    const n = [-Math.sin(s.az) * ce, -Math.sin(s.el), Math.cos(s.az) * ce], X = [Math.cos(s.az), 0, Math.sin(s.az)], Y = [n[1] * X[2] - n[2] * X[1], n[2] * X[0] - n[0] * X[2], n[0] * X[1] - n[1] * X[0]];
+    return {P, n, X, Y};
+  }
+
+  /* ---- a frame: the sky, the floor's ring, every piece in its place, the one in front lit, and the facts in a headset ---- */
+  let lastT = 0;
+  function frameDraw(views, C, look, ar) {   // views: [{VP, eye, vp: [x, y, w, h]}]
+    const now = performance.now(), dt = Math.min(.1, (now - (lastT || now)) / 1000); lastT = now;
+    const S = slots(), fdir = [Math.sin(look[0]) * Math.cos(look[1]), Math.sin(look[1]), -Math.cos(look[0]) * Math.cos(look[1])];
+    // which pieces are wanted (in view now, or near it), and which one is in front of you
+    let best = null, bd = -1; const want = new Set();
+    for (const s of S) { const p = s.p; want.add(p); const L = place(s, C), d = [L.P[0] - C[0], L.P[1] - C[1], L.P[2] - C[2]], dl = Math.hypot(...d), cs = (d[0] * fdir[0] + d[1] * fdir[1] + d[2] * fdir[2]) / dl; p.dist = 1 - cs; if (cs > bd) { bd = cs; best = p; } }
+    for (const p of A.P) { p.want = want.has(p); if (p.want) p.seen = now; else if (p.tex || p.gpu || p.img || p.T) letGo(p); }
+    trim();
+    if (best && bd < Math.cos(DA * .62)) best = null; A.front = best; pump();   // (the piece nearest the middle of the view, when one is near it)
+    // the block in front of you: the box says its number, and the sky takes its fees' colour
+    if (A.cR >= A.cL) { const col = A.cols.get(Math.max(A.cL, Math.min(A.cR, lookC()))); if (col && col.h !== A.h) { A.h = col.h; A.heatT = A.heats.has(A.h) ? A.heats.get(A.h) : A.heatT; $i.placeholder = fmt(A.h); } }
+    A.heat += (A.heatT - A.heat) * Math.min(1, dt * 2);
+    grow();
+    for (const v of views) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, v.fb || null); gl.viewport(v.vp[0], v.vp[1], v.vp[2], v.vp[3]);
+      if (v.clear) { gl.clearColor(0, 0, 0, ar ? 0 : 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
+      // the sky
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
+      if (!ar) { gl.useProgram(GL.f.p); const Vr = v.V.slice(), U = GL.f.U; Vr[12] = Vr[13] = Vr[14] = 0; gl.uniformMatrix4fv(U.IV, false, inv(mul(v.Pm, Vr))); gl.uniform1f(U.AR, 0);
+        gl.uniform1f(U.uNow, calm() ? 40 : now / 1000); gl.uniform1f(U.uHt, A.heat); gl.uniform1f(U.uSkyM, SET.sky); gl.uniform1f(U.uCalm, SET.calm ? 1 : 0); gl.uniform1f(U.uGold, A.h === 0 ? 1 : 0); gl.uniform3fv(U.FC, feeCol());
+        gl.bindVertexArray(GL.fv); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(GL.q.p); gl.bindVertexArray(GL.qv); const U = GL.q.U; gl.uniformMatrix4fv(U.VP, false, mul(v.Pm, v.V)); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(U.T, 0);
+      const quad = (P, X, Y, w, h, k, col, tex, rr) => { gl.uniform3fv(U.P, P); gl.uniform3fv(U.X, X.map(e => e * w)); gl.uniform3fv(U.Y, Y.map(e => e * h)); gl.uniform1i(U.K, k); gl.uniform4fv(U.C, col); gl.uniform2f(U.S, w, h); gl.uniform1f(U.Rr, rr == null ? .03 : rr); gl.bindTexture(gl.TEXTURE_2D, tex || GL.white); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+      // the floor's rings, under you (a headset's floor, else 1.6 m below the eye)
+      { const fy = v.floor != null ? v.floor : C[1] - 1.6, fc = feeCol(); for (const [rad, a] of [[1.1, .5], [1.6, .22], [2.4, .1]]) quad([C[0], fy, C[2]], [1, 0, 0], [0, 0, -1], rad * 2, rad * 2, 2, [...fc, a], null, rad); }
+      // where each block starts: a thin line, and its number above its first column; at an end, the block being read there
+      if (A.cR >= A.cL) { const c0 = lookC();
+        for (let c = Math.max(A.cL, c0 - COLS / 2 + 1); c <= Math.min(A.cR, c0 + COLS / 2); c++) { const col = A.cols.get(c); if (!col || !col.first) continue;
+          const L = place({az: (c - .5) * DA - A.spin, el: 0}, C), T = place({az: c * DA - A.spin, el: Math.max(...col.ps.map(p => p.el)) + .25}, C);
+          quad(L.P, L.X, L.Y, .05, 2.6, 4, [.97, .58, .1, .85], null, 0); quad(T.P, T.X, T.Y, .8, .125, 0, [1, 1, 1, .9], textTex(fmt(col.h)), 0); }
+        for (const [c, rd, fl] of [[A.cR + 1, A.readR, A.failR], [A.cL - 1, A.readL, A.failL]]) { const w = rd != null ? 'READING BLOCK ' + fmt(rd) : fl ? 'BLOCK ' + fmt(fl.h) + ' NOT READ YET' : null; if (!w || Math.abs(c - c0) > COLS / 2) continue;
+          const L = place({az: c * DA - A.spin, el: 0}, C); quad(L.P, L.X, L.Y, 1.1, .17, 0, [1, 1, 1, .9], textTex(w), 0); } }
+      gl.enable(gl.DEPTH_TEST);
+      // the pieces: their glow first (behind), then the pictures and cards; the models after, with depth
+      const drawn = [];
+      for (const s of S) {
+        const p = s.p, L = place(s, C), fr = p === A.front, sel = p === A.sel, k = fr || sel ? 1.06 : 1;
+        drawn.push({p, s, L, k, fr, sel});
+      }
+      gl.depthMask(false);
+      for (const d of drawn) { const {p, L} = d; if (!p.got || !shows(p)) continue; const [w, h] = sizeOf(p, d.k); quad(L.P.map((e, j) => e - L.n[j] * .02), L.X, L.Y, w * 1.5, h * 1.5, 1, [...p.col, d.fr ? .5 : .28]); }
+      gl.depthMask(true);
+      for (const d of drawn) {
+        const {p, L} = d; if (p.kind === 'model' && p.got && shows(p)) continue;
+        const [w, h] = sizeOf(p, d.k);
+        if (p.kind === 'pic' && p.got && shows(p)) quad(L.P, L.X, L.Y, w, h, 0, [1, 1, 1, 1], picTex(p, d.fr), Math.min(w, h) * .035);
+        else quad(L.P, L.X, L.Y, w, h, 3, [1, 1, 1, .92], cardTex(p), .04);
+        if (d.fr || d.sel) quad(L.P.map((e, j) => e + L.n[j] * .004), L.X, L.Y, w + .024, h + .024, 2, [.97, .58, .1, d.sel ? 1 : .8], null, Math.min(w, h) * .035 + .012);
+      }
+      // the models: turning slowly where they stand (still, for anyone who asks for less motion)
+      gl.useProgram(GL.m.p); const Um = GL.m.U; gl.uniformMatrix4fv(Um.VP, false, mul(v.Pm, v.V)); gl.uniform3fv(Um.E, v.eye); gl.uniform1i(Um.T, 0); gl.disable(gl.CULL_FACE);
+      for (const d of drawn) {
+        const {p, L} = d; if (p.kind !== 'model' || !p.got || !shows(p)) continue;
+        const G = modelGpu(p), sc = BOX * .5 * d.k / G.R, a = (calm() ? .5 : now / 1000 * .35 + p.n) % (2 * Math.PI), ca = Math.cos(a), sa = Math.sin(a);
+        // turned about the upright, then set where the slot is, facing you (its front, glTF's +Z, toward you)
+        const Yw = [0, 1, 0], Zw = [L.n[0], 0, L.n[2]], zl = Math.hypot(Zw[0], Zw[2]) || 1; Zw[0] /= zl; Zw[2] /= zl; const Xh = [Zw[2] * 1, 0, -Zw[0]];
+        const R = [Xh[0] * ca - Zw[0] * sa, 0, Xh[2] * ca - Zw[2] * sa, Yw[0], Yw[1], Yw[2], Xh[0] * sa + Zw[0] * ca, 0, Xh[2] * sa + Zw[2] * ca];
+        const M = [R[0] * sc, R[1] * sc, R[2] * sc, 0, R[3] * sc, R[4] * sc, R[5] * sc, 0, R[6] * sc, R[7] * sc, R[8] * sc, 0, 0, 0, 0, 1];
+        M[12] = L.P[0] - (M[0] * G.ctr[0] + M[4] * G.ctr[1] + M[8] * G.ctr[2]); M[13] = L.P[1] - (M[1] * G.ctr[0] + M[5] * G.ctr[1] + M[9] * G.ctr[2]); M[14] = L.P[2] - (M[2] * G.ctr[0] + M[6] * G.ctr[1] + M[10] * G.ctr[2]);
+        gl.uniformMatrix4fv(Um.M, false, M);
+        for (const D of G.D) {
+          gl.uniform4fv(Um.C, D.col); gl.uniform1f(Um.CUT, D.cut); gl.uniform1f(Um.UT, D.tex ? 1 : 0); gl.bindTexture(gl.TEXTURE_2D, D.tex || GL.white);
+          if (D.blend) { gl.enable(gl.BLEND); gl.depthMask(false); } else { gl.disable(gl.BLEND); gl.depthMask(true); }
+          gl.bindVertexArray(D.vao); gl.drawArrays(gl.TRIANGLES, 0, D.n);
+        }
+        gl.enable(gl.BLEND); gl.depthMask(true);
+      }
+      // a headset: the facts panel and the keypad, in the scene
+      if (A.xr && A.xr.panels.length) { gl.useProgram(GL.q.p); gl.bindVertexArray(GL.qv); gl.uniformMatrix4fv(U.VP, false, mul(v.Pm, v.V)); gl.disable(gl.DEPTH_TEST);
+        for (const pn of A.xr.panels) quad(pn.P, pn.X, pn.Y, pn.w, pn.h, 3, [1, 1, 1, .97], pn.tex, .04); gl.enable(gl.DEPTH_TEST); }
+      if (A.xr && A.xr.rays) { gl.useProgram(GL.q.p); gl.bindVertexArray(GL.qv); for (const r of A.xr.rays) quad(r.P, r.X, r.Y, .006, r.len, 4, [1, .8, .55, .5], null, 0); }
+      gl.bindVertexArray(null);
+    }
+  }
+  // (30 Nov 2026, bitmap22 chose: the halls' moving lights, the colour of the block's fees, no new settings) the block's fee colour:
+  // its median fee picks it, as a hall's floor and sky do (ice, water, grass, desert, fire, lava, plasma); block 0's is Bitcoin gold
+  const FEECOL = [[.12, 1, .45], [.1, .8, 1], [.45, 1, .2], [1, .7, .2], [1, .4, .1], [1, .2, .1], [1, .3, .9]], FEECALM = [[.25, .55, 1], [.1, .85, .9], [.15, 1, .5], [1, .7, .2], [1, .42, .12], [1, .18, .22], [.65, .35, 1]];
+  function feeCol() { if (A.h === 0) return [1, .78, .25]; const L = SET.calm ? FEECALM : FEECOL, k = Math.max(0, Math.min(6, A.heat)), i = Math.floor(k), j = Math.min(6, i + 1), f = k - i; return [0, 1, 2].map(a => L[i][a] + (L[j][a] - L[i][a]) * f); }
+  const shows = p => p.v === 'ok' && !(window.FamilyGuard && FamilyGuard.strict() && !A.showOk.has(p.id)) || (p.v === 'unchecked' && A.showOk.has(p.id)) || (p.v === 'ok' && A.showOk.has(p.id));
+  function sizeOf(p, k) {
+    const b = BOX * (k || 1); if (p.kind !== 'pic' || !p.got || !shows(p)) return [b * .82, b * .82];
+    const a = p.w / p.hgt; return a >= 1 ? [b, b / a] : [b * a, b];
+  }
+  // the card in a piece's place while it is read, or when it is not shown (with why)
+  function cardTex(p) {
+    if (p.err === 'noshape') return label('noshape', 'NO SHAPE');
+    if (gaveUp(p)) return label('x', 'CAN’T SHOW');
+    if (!p.got && !p.v) return label('wait', '…');
+    if (p.v === 'adult') return label('adult', '18+');
+    if (p.v === 'unchecked') return label('unch', 'NOT CHECKED');
+    if (window.FamilyGuard && FamilyGuard.strict()) return label('fam', 'FAMILY MODE');
+    return label('wait', '…');
+  }
+
+  /* ---- on a screen: drag to look, or move the phone; the loop runs only while the view is up and no headset has it ---- */
+  function screenLoop() { A.raf = 0; if (!A.on || A.xr) return; drawOnce(); A.raf = requestAnimationFrame(screenLoop); }
+  function drawOnce() {
+    A.drawn = performance.now();
+    const W = $c.clientWidth, H = $c.clientHeight, dp = Math.min(devicePixelRatio || 1, 2), cw = Math.round(W * dp), ch = Math.round(H * dp);
+    if ($c.width !== cw || $c.height !== ch) { $c.width = cw; $c.height = ch; }
+    const yaw = A.yaw, pitch = A.pitch, eye = [0, 1.6, 0], V = viewOf(eye, yaw, pitch), Pm = persp(W < H ? 1.5 : 1.2, W / Math.max(1, H), .05, 60);
+    A.V = V; A.Pm = Pm; A.eye = eye;
+    frameDraw([{V, Pm, eye, vp: [0, 0, cw, ch], clear: true}], eye, [yaw, pitch], false);
+  }
+  // the phone's motion: which way its back faces (as a camera looking out of it), turned to the screen's own way round
+  function motion(e) {
+    if (e.alpha == null || e.beta == null) return;
+    const d = Math.PI / 180, al = e.alpha * d, be = e.beta * d, ga = e.gamma * d, or = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * d;
+    const c1 = Math.cos(be / 2), c2 = Math.cos(al / 2), c3 = Math.cos(-ga / 2), s1 = Math.sin(be / 2), s2 = Math.sin(al / 2), s3 = Math.sin(-ga / 2);
+    let q = [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3];   // (YXZ, as the device reports it)
+    const qm = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+    q = qm(q, [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]); q = qm(q, [0, 0, -Math.sin(or / 2), Math.cos(or / 2)]);
+    const [x, y, z, w] = q, f = [-2 * (x * z + w * y), -2 * (y * z - w * x), -(1 - 2 * (x * x + y * y))];   // (where the camera looks: its -Z)
+    const yaw = Math.atan2(f[0], -f[2]), pitch = Math.asin(Math.max(-1, Math.min(1, f[1])));
+    if (A.mo == null) A.mo = {y0: yaw, last: yaw, acc: 0};
+    let dy = yaw - A.mo.last; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI; A.mo.last = yaw; A.mo.acc += dy;   // (round and round: never jumps back at the half turn)
+    A.yaw = A.mo.acc + A.dyaw; A.pitch = Math.max(-1.35, Math.min(1.35, pitch)); A.moOn = true;
+  }
+  async function motionStart() {
+    if (!('DeviceOrientationEvent' in window) || !matchMedia('(pointer: coarse)').matches) return;
+    try { if (typeof DeviceOrientationEvent.requestPermission === 'function' && (await DeviceOrientationEvent.requestPermission()) !== 'granted') return; } catch (e) { return; }
+    addEventListener('deviceorientation', motion);
+  }
+  // drag: look round (on a phone with motion, the drag turns you as well); a tap: a piece's facts
+  $c.addEventListener('pointerdown', e => { if (A.xr || e.button > 0) return; A.drag = {id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), mv: false, y0: A.yaw, p0: A.pitch, d0: A.dyaw}; try { $c.setPointerCapture(e.pointerId); } catch (x) {} });
+  $c.addEventListener('pointermove', e => {
+    const D = A.drag; if (!D || e.pointerId !== D.id) return; const dx = e.clientX - D.x, dy = e.clientY - D.y; if (!D.mv && Math.hypot(dx, dy) < 7) return; D.mv = true;
+    const k = 1.15 / Math.max(240, $c.clientHeight) * 1.6;
+    if (A.moOn) { A.dyaw = D.d0 - dx * k; } else { A.yaw = D.y0 - dx * k; A.pitch = Math.max(-1.35, Math.min(1.35, D.p0 + dy * k)); }
+  });
+  const up = e => { const D = A.drag; if (!D || e.pointerId !== D.id) return; A.drag = null; if (e.type === 'pointerup' && !D.mv && performance.now() - D.t < 600) tapAt(e.clientX, e.clientY); };
+  $c.addEventListener('pointerup', up); $c.addEventListener('pointercancel', up);
+  $c.addEventListener('wheel', e => { e.preventDefault(); turn((e.deltaX || e.deltaY) * .0025); }, {passive: false});
+  addEventListener('keydown', e => {
+    if (!A.on) return;
+    if (e.target === $i) { if (e.key === 'Escape') { $i.value = ''; $i.blur(); e.preventDefault(); } e.stopImmediatePropagation(); return; }
+    if (A.xr || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key, onBtn = !!(e.target && e.target.closest && e.target.closest('button,a,input'));
+    if (k === 'ArrowLeft') turn(-DA / 2); else if (k === 'ArrowRight') turn(DA / 2); else if (k === 'ArrowUp') A.pitch = Math.min(1.35, A.pitch + .2); else if (k === 'ArrowDown') A.pitch = Math.max(-1.35, A.pitch - .2);
+    else if (k === 'Escape') { if ($f.classList.contains('on')) unpick(); else close(); }
+    else { if (k.length === 1 && !onBtn) e.stopImmediatePropagation(); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  const turn = d => { if (A.moOn) A.dyaw += d; A.yaw += d; };
+  // the piece a ray meets (from the eye, along d), nearest first
+  function hit(o, d, C) {
+    let best = null, bt = 1e9;
+    for (const s of slots()) {
+      const p = s.p, L = place(s, C), [w, h] = sizeOf(p, 1), dn = d[0] * L.n[0] + d[1] * L.n[1] + d[2] * L.n[2]; if (dn > -1e-4) continue;
+      const t = ((L.P[0] - o[0]) * L.n[0] + (L.P[1] - o[1]) * L.n[1] + (L.P[2] - o[2]) * L.n[2]) / dn; if (!(t > 0) || t > bt) continue;
+      const q = [o[0] + d[0] * t - L.P[0], o[1] + d[1] * t - L.P[1], o[2] + d[2] * t - L.P[2]], u = q[0] * L.X[0] + q[1] * L.X[1] + q[2] * L.X[2], v = q[0] * L.Y[0] + q[1] * L.Y[1] + q[2] * L.Y[2];
+      if (Math.abs(u) <= w / 2 + .04 && Math.abs(v) <= h / 2 + .04) { bt = t; best = p; }
+    }
+    return best;
+  }
+  function tapAt(x, y) {
+    const r = $c.getBoundingClientRect(), nx = (x - r.left) / r.width * 2 - 1, ny = 1 - (y - r.top) / r.height * 2, I = inv(mul(A.Pm, A.V));
+    const a = [nx, ny, -1, 1], b = [nx, ny, 1, 1], tr = v => { const o = [0, 0, 0, 0]; for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) o[i] += I[k * 4 + i] * v[k]; return o.slice(0, 3).map(e => e / o[3]); };
+    const p0 = tr(a), p1 = tr(b), d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], dl = Math.hypot(...d);
+    const p = hit(A.eye, d.map(e => e / dl), A.eye);
+    if (!p || p === A.sel) return unpick(); pick(p);
+  }
+
+  /* ---- a piece's facts (as the feed's): on a screen in a sheet over the art, in a headset on a panel in front of it ---- */
+  function rows(p) {
+    const t = p.t, R = [['block', fmt(p.h)], ['parcel', t.idx != null ? '#' + fmt(t.idx) : '?'], ['inscription', p.id]];
+    if (p.dg) R.push(['shows', p.dg]);
+    if (p.ct) R.push(['type', p.ct]);
+    if (gaveUp(p)) R.push(['shown', p.err === 'big' ? 'no: too big to open here' : p.err === 'noshape' ? 'no: a 3D file with no shape' : 'no: its file could not be read or opened just now']);
+    else if (p.v === 'adult') R.push(['shown', 'no: it may be adult (18+)']); else if (p.v === 'unchecked' && !A.showOk.has(p.id)) R.push(['shown', 'not yet: it could not be checked']); else if (p.v === 'ok' && window.FamilyGuard && FamilyGuard.strict() && !A.showOk.has(p.id)) R.push(['shown', 'not yet: Family mode is on']);
+    if (p.of > 1) R.push(['in this transaction', (p.j + 1) + ' of ' + p.of]);
+    if (t.fee != null && t.fee >= 0) R.push([p.of > 1 ? 'transaction fee' : 'fee', fmt(t.fee) + ' sats' + (t.rate != null ? ' · ' + (+t.rate).toFixed(1) + ' sat/vB' : '') + (p.of > 1 ? ' · for all ' + p.of : '')]);
+    if (t.vsize > 0) R.push([p.of > 1 ? 'transaction size' : 'size', fmt(Math.round(t.vsize)) + ' vB']);
+    if (t.id) R.push(['transaction', t.id]);
+    return R;
+  }
+  const links = p => [['ORDINALS.COM ↗', 'https://ordinals.com/inscription/' + p.id], ['PROVENANCE CHECK ↗', 'provenance-check.html?id=' + p.id], ['BLOCK MANIFEST ↗', 'block-manifest.html?block=' + p.h]];
+  const canShow = p => (p.v === 'unchecked' || (p.v === 'ok' && window.FamilyGuard && FamilyGuard.strict())) && !A.showOk.has(p.id);
+  function pick(p) {
+    if (!p) return; A.sel = p;
+    if (A.xr) return xrFacts(p);
+    const E = vwEsc;
+    $f.innerHTML = rows(p).map(([a, b]) => '<div class="r"><span>' + E(a) + '</span><b>' + E(b) + '</b></div>').join('') + '<div class="l">' + (canShow(p) ? '<button type="button" data-show="1">SHOW IT</button>' : '') + links(p).map(([a, u]) => '<a href="' + E(u) + '" target="_blank" rel="noopener noreferrer">' + E(a) + '</a>').join('') + '</div>';
+    const sb = $f.querySelector('[data-show]'); if (sb) sb.onclick = () => { A.showOk.add(p.id); pick(p); };   // (the person's own choice, for this piece)
+    $f.scrollTop = 0; $f.classList.add('on');
+  }
+  function unpick() { A.sel = null; $f.classList.remove('on'); if (A.xr) dropPanels(q => q.kind === 'facts'); }
+  function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex && q.kind !== 'plate') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
+
+  /* ---- a block ---- */
+  function say(a, b) { $y.innerHTML = a ? vwEsc(a) + (b ? '<small>' + vwEsc(b) + '</small>' : '') : ''; $y.classList.toggle('on', !!a); A.said = a ? [a, b || ''] : null; if (A.xr) A.xr.say = A.said; }
+  async function start(h) {   // h: a block (null: the newest art)
+    const my = ++A.ask; unpick();
+    if (h == null) { reset(); A.ready = false; A.oldH = (tipH >= 0 ? tipH : 0) + 1; A.newH = A.oldH - 1; A.newest = true; A.go = true; say('FINDING THE NEWEST ART'); return; }
+    h = Math.round(+h); if (!(h >= 0) || (tipH >= 0 && h > tipH)) return;
+    const had = A.cR >= A.cL; say('READING BLOCK ' + fmt(h)); A.ready = false;   // (said over what is showing too, until the block is read)
+    const L = await artList(); if (my !== A.ask || !A.on) return;
+    const seg = await blockArt(h, L && L.get(h)); if (my !== A.ask || !A.on) return;
+    A.ready = true;
+    if (!seg) { A.err = 'block ' + fmt(h) + ' could not be read just now'; return say('BLOCK ' + fmt(h) + ' COULD NOT BE READ'); }
+    if (!seg.P.length) {   // (nothing to view: said so, and what was showing stays; with nothing showing, the word stays)
+      A.err = null; say('NOTHING TO VIEW IN BLOCK ' + fmt(h)); if (!had) { A.h = h; $i.placeholder = fmt(h); return; }
+      clearTimeout(A.sayT); A.sayT = setTimeout(() => { if (A.said && /^NOTHING/.test(A.said[0])) say(''); }, 2600); return;
+    }
+    reset(); say(''); A.oldH = A.newH = h; A.newest = tipH >= 0 && h >= tipH; A.h = -1; A.heat = A.heatT = seg.heat; putRight(seg); A.go = true;
+  }
+  $b.addEventListener('submit', e => {
+    e.preventDefault(); const v = parseInt(String($i.value).replace(/[^0-9]/g, ''), 10); $i.blur(); if (!(v >= 0)) return;
+    if (v > tipH) { $i.value = ''; say('BLOCK ' + fmt(v) + ' IS NOT MINED YET', 'the newest is ' + fmt(tipH)); clearTimeout(A.sayT); A.sayT = setTimeout(() => { if (A.P.length) say(''); }, 2600); return; }
+    $i.value = ''; start(v);
+  });
+  box.querySelector('#arx').onclick = () => close();
+
+  /* ---- a headset: VR, and AR in your own room ---- */
+  async function xrButtons() {
+    $v.textContent = ''; if (!navigator.xr || !navigator.xr.isSessionSupported) return;
+    for (const [mode, name] of [['immersive-vr', 'VR'], ['immersive-ar', 'AR']]) {
+      let ok = false; try { ok = await navigator.xr.isSessionSupported(mode); } catch (e) {}
+      if (!ok) continue; const b = document.createElement('button'); b.type = 'button'; b.className = 'ab xr'; b.textContent = name; b.setAttribute('aria-label', name === 'VR' ? 'see it in VR' : 'see it in AR, in your own room');
+      b.onclick = () => xrStart(mode); $v.appendChild(b);
+    }
+  }
+  async function xrStart(mode) {
+    if (A.xr || !glInit()) return;
+    let s = null; try { s = await navigator.xr.requestSession(mode, {optionalFeatures: ['local-floor', 'hand-tracking']}); } catch (e) { return say('THIS DEVICE SAID NO', ''); }
+    try { await gl.makeXRCompatible(); } catch (e) {}
+    s.updateRenderState({baseLayer: new XRWebGLLayer(s, gl, {alpha: mode === 'immersive-ar'})});
+    let ref = null, floor = true; try { ref = await s.requestReferenceSpace('local-floor'); } catch (e) { floor = false; ref = await s.requestReferenceSpace('local'); }
+    A.xr = {s, ref, floor, ar: mode === 'immersive-ar', C: null, panels: [], rays: [], hold: null, yawAcc: 0, lastYaw: null, say: A.said};
+    cancelAnimationFrame(A.raf); A.raf = 0; unpick();
+    s.addEventListener('end', () => { const X = A.xr; A.xr = null; if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.plateTex) gl.deleteTexture(X.plateTex); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
+    s.addEventListener('selectstart', e => xrSel(e, 'start')); s.addEventListener('selectend', e => xrSel(e, 'end')); s.addEventListener('select', e => xrSel(e, 'tap'));
+    s.requestAnimationFrame(xrFrame);
+  }
+  const rayOf = (fr, src) => { const P = fr.getPose(src.targetRaySpace, A.xr.ref); if (!P) return null; const m = P.transform.matrix; return {o: [m[12], m[13], m[14]], d: [-m[8], -m[9], -m[10]]}; };
+  function xrSel(e, how) {
+    const X = A.xr; if (!X || !X.C) return; const R = rayOf(e.frame, e.inputSource); if (!R) return;
+    if (how === 'start') { X.hold = {src: e.inputSource, az: Math.atan2(R.d[0], -R.d[2]), spin0: A.spin, moved: false}; return; }
+    if (how === 'end') { X.hold = null; return; }
+    if (X.hold && X.hold.moved) return;   // (a pull that turned the art round you, not a tap)
+    // the keypad, the block plate, a facts panel, then a piece
+    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
+    if (plateHit(R)) return kpOpen();
+    const p = hit(R.o, R.d, X.C); if (!p || p === A.sel) return unpick(); pick(p);
+  }
+  function panelHit(pn, R) {
+    const n = [pn.X[1] * pn.Y[2] - pn.X[2] * pn.Y[1], pn.X[2] * pn.Y[0] - pn.X[0] * pn.Y[2], pn.X[0] * pn.Y[1] - pn.X[1] * pn.Y[0]], dn = R.d[0] * n[0] + R.d[1] * n[1] + R.d[2] * n[2]; if (Math.abs(dn) < 1e-5) return null;
+    const t = ((pn.P[0] - R.o[0]) * n[0] + (pn.P[1] - R.o[1]) * n[1] + (pn.P[2] - R.o[2]) * n[2]) / dn; if (!(t > 0)) return null;
+    const q = [R.o[0] + R.d[0] * t - pn.P[0], R.o[1] + R.d[1] * t - pn.P[1], R.o[2] + R.d[2] * t - pn.P[2]], u = (q[0] * pn.X[0] + q[1] * pn.X[1] + q[2] * pn.X[2]) / pn.w + .5, v = .5 - (q[0] * pn.Y[0] + q[1] * pn.Y[1] + q[2] * pn.Y[2]) / pn.h;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? [u, v] : null;
+  }
+  // a panel in front of where you look, at a distance, facing you
+  function panelAt(az, el, dist, w, h) { const C = A.xr.C, ce = Math.cos(el), P = [C[0] + Math.sin(az) * ce * dist, C[1] + Math.sin(el) * dist, C[2] - Math.cos(az) * ce * dist], X = [Math.cos(az), 0, Math.sin(az)], n = [-Math.sin(az) * ce, -Math.sin(el), Math.cos(az) * ce], Y = [n[1] * X[2] - n[2] * X[1], n[2] * X[0] - n[0] * X[2], n[0] * X[1] - n[1] * X[0]]; return {P, X, Y, w, h}; }
+  function canvasPanel(Wp, Hp, draw) { const c = document.createElement('canvas'); c.width = Wp; c.height = Hp; const x = c.getContext('2d'); x.fillStyle = 'rgba(12,9,7,.94)'; x.fillRect(0, 0, Wp, Hp); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, Wp - 4, Hp - 4); draw(x); return texFrom(c); }
+  function xrFacts(p) {
+    const X = A.xr; dropPanels(q => q.kind === 'facts'); const R = rows(p), show = canShow(p);
+    const tex = canvasPanel(1024, 140 + R.length * 64 + (show ? 110 : 40), x => {
+      x.textBaseline = 'middle'; x.font = '700 30px ui-monospace,Menlo,monospace'; x.fillStyle = '#ffb04a'; x.fillText('FACTS', 44, 64);
+      R.forEach(([a, b], k) => { const y = 140 + k * 64; x.fillStyle = '#9a8a72'; x.font = '600 24px ui-monospace,Menlo,monospace'; x.fillText(a.toUpperCase(), 44, y); x.fillStyle = '#f3ead8'; x.font = '600 26px ui-monospace,Menlo,monospace'; x.textAlign = 'right'; const s = String(b); x.fillText(s.length > 46 ? s.slice(0, 20) + '…' + s.slice(-20) : s, 980, y); x.textAlign = 'left'; });
+      if (show) { const y = 140 + R.length * 64 + 30; x.fillStyle = 'rgba(247,147,26,.16)'; x.fillRect(372, y - 4, 280, 68); x.fillStyle = '#ffd29a'; x.font = '700 28px ui-monospace,Menlo,monospace'; x.textAlign = 'center'; x.fillText('SHOW IT', 512, y + 30); x.textAlign = 'left'; }
+    });
+    const Hc = 140 + R.length * 64 + (show ? 110 : 40), s = slots().find(s => s.p === A.sel), az = s ? s.az : 0, h = Hc / 1024 * 1.1;
+    X.panels.push(Object.assign(panelAt(az, Math.max(-.5, Math.min(.5, s ? s.el : 0)), 1.7, 1.1, h), {kind: 'facts', tex, p, btn: show ? [372 / 1024, (Hc - 84) / Hc, 652 / 1024, (Hc - 16) / Hc] : null}));
+  }
+  // the block plate at your feet, and its keypad
+  function plateHit(R) { const X = A.xr; if (!X || !X.C) return false; const fy = X.floorY, t = (fy + .02 - R.o[1]) / R.d[1]; if (!(t > 0)) return false; const q = [R.o[0] + R.d[0] * t - X.C[0], R.o[2] + R.d[2] * t - X.C[2]], az = X.look || 0; const fx = Math.sin(az), fz = -Math.cos(az); const along = q[0] * fx + q[1] * fz, side = q[0] * -fz + q[1] * fx; return along > .45 && along < 1.15 && Math.abs(side) < .45; }
+  function kpOpen() {
+    const X = A.xr; if (!X) return; dropPanels(q => q.kind === 'kp'); X.kp = '';
+    X.panels.push(Object.assign(panelAt(X.look || 0, -.35, 1.3, .7, .82), {kind: 'kp', tex: kpTex('')}));
+  }
+  const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '←', '0', 'GO'];
+  function kpTex(v) { return canvasPanel(700, 820, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffb04a'; x.font = '700 44px ui-monospace,Menlo,monospace'; x.fillText(v ? '# ' + fmt(+v) : '# BLOCK', 350, 80);
+    KEYS.forEach((k, i) => { const cx = 140 + (i % 3) * 210, cy = 230 + Math.floor(i / 3) * 160; x.fillStyle = k === 'GO' ? 'rgba(247,147,26,.22)' : 'rgba(255,255,255,.06)'; x.fillRect(cx - 90, cy - 62, 180, 124); x.fillStyle = k === 'GO' ? '#ffd29a' : '#f3ead8'; x.font = '700 48px ui-monospace,Menlo,monospace'; x.fillText(k, cx, cy); }); }); }
+  function kpPress([u, v]) {
+    const X = A.xr, col = Math.floor(u * 3), row = Math.floor((v * 820 - 150) / 160); if (row < 0 || row > 3 || col < 0 || col > 2) return;
+    const k = KEYS[row * 3 + col], pn = X.panels.find(q => q.kind === 'kp'); if (!pn) return;
+    if (k === 'GO') { dropPanels(q => q.kind === 'kp'); if (X.kp) { if (+X.kp > tipH) say('BLOCK ' + fmt(+X.kp) + ' IS NOT MINED YET', 'the newest is ' + fmt(tipH)); else start(+X.kp); } return; }
+    X.kp = k === '←' ? X.kp.slice(0, -1) : (X.kp + k).replace(/^0+(?=\d)/, '').slice(0, 7); gl.deleteTexture(pn.tex); pn.tex = kpTex(X.kp);
+  }
+  function plateTex() { const X = A.xr; if (X.plateTex && X.plateH === A.h) return X.plateTex; if (X.plateTex) gl.deleteTexture(X.plateTex); X.plateH = A.h; return X.plateTex = canvasPanel(700, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#9a8a72'; x.font = '600 30px ui-monospace,Menlo,monospace'; x.fillText('BLOCK', 350, 62); x.fillStyle = '#ffb04a'; x.font = '700 64px ui-monospace,Menlo,monospace'; x.fillText(A.h >= 0 ? fmt(A.h) : '…', 350, 130); }); }
+  function xrFrame(t, fr) {
+    const X = A.xr; if (!X) return; X.s.requestAnimationFrame(xrFrame);
+    const pose = fr.getViewerPose(X.ref); if (!pose) return;
+    const m = pose.transform.matrix, head = [m[12], m[13], m[14]], fw = [-m[8], -m[9], -m[10]];
+    if (!X.C) { X.C = head.slice(); X.floorY = X.floor ? 0 : head[1] - 1.6; }
+    // round and round: your turning, kept whole (never jumping back at the half turn); a held pull turns the art round you
+    const yw = Math.atan2(fw[0], -fw[2]); if (X.lastYaw == null) X.yawAcc = yw; else { let d = yw - X.lastYaw; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; X.yawAcc += d; } X.lastYaw = yw; A.yaw = X.yawAcc; X.look = yw;
+    X.rays = [];
+    for (const src of X.s.inputSources) {
+      const R = rayOf(fr, src); if (!R) continue;
+      if (src.targetRayMode === 'tracked-pointer') { const az = Math.atan2(R.d[0], -R.d[2]), el = Math.asin(Math.max(-1, Math.min(1, R.d[1]))), X1 = [Math.cos(az), 0, Math.sin(az)]; X.rays.push({P: R.o.map((e, j) => e + R.d[j] * .6), X: X1, Y: R.d, len: 1.2}); }
+      if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; A.spin = X.hold.spin0 - d * 2.5; }
+      const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) A.spin += gp.axes[2] * 1.6 / 60;
+    }
+    // the block plate, on the floor in front of you; and a word while a block is read (or has no art), in front of you
+    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say');
+    if (X.say) { const key = X.say.join('|'); if (!X.sayP || X.sayP.key !== key) { if (X.sayP) gl.deleteTexture(X.sayP.tex); const [a, b] = X.say; X.sayP = {key, tex: canvasPanel(1024, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 40px ui-monospace,Menlo,monospace'; x.fillText(a, 512, b ? 78 : 100); if (b) { x.fillStyle = '#9a8a72'; x.font = '600 28px ui-monospace,Menlo,monospace'; x.fillText(b, 512, 138); } })}; }
+      X.panels.push(Object.assign(panelAt(yw, -.08, 1.6, 1.1, .215), {kind: 'say', tex: X.sayP.tex})); }
+    else if (X.sayP) { gl.deleteTexture(X.sayP.tex); X.sayP = null; }
+    { const az = X.look || 0, P = [X.C[0] + Math.sin(az) * .8, X.floorY + .01, X.C[2] - Math.cos(az) * .8]; X.panels.unshift({kind: 'plate', P, X: [Math.cos(az), 0, Math.sin(az)], Y: [Math.sin(az), 0, -Math.cos(az)], w: .7, h: .2, tex: plateTex()}); }
+    const L = fr.session.renderState.baseLayer, views = pose.views.map((v, k) => { const vp = L.getViewport(v); return {fb: L.framebuffer, vp: [vp.x, vp.y, vp.width, vp.height], Pm: Array.from(v.projectionMatrix), V: Array.from(v.transform.inverse.matrix), eye: [v.transform.position.x, v.transform.position.y, v.transform.position.z], clear: k === 0, floor: X.floorY}; });
+    frameDraw(views, X.C, [yw, Math.asin(Math.max(-1, Math.min(1, fw[1])))], X.ar);
+  }
+
+  /* ---- open and close ---- */
+  function open(h) {
+    if (A.on) return true; if (!glInit()) return false;
+    A.on = true; window.__artOn = true; box.classList.add('on'); A.yaw = A.pitch = A.dyaw = A.spin = 0; A.mo = null; A.moOn = false; A.h = -1; lastT = 0;
+    if (FEED.on()) FEED.rest(true);   // (the feed's card rests behind it: no film plays and no page runs under the art)
+    motionStart(); xrButtons(); start(h >= 0 ? h : null); A.raf = requestAnimationFrame(screenLoop); return true;   // (no block: the newest art)
+  }
+  function close() {
+    if (!A.on) return; A.on = false; window.__artOn = false; A.ask++; if (A.xr) try { A.xr.s.end(); } catch (e) {}
+    removeEventListener('deviceorientation', motion); cancelAnimationFrame(A.raf); A.raf = 0; unpick(); say('');
+    reset(); box.classList.remove('on');
+    if (FEED.on()) { if (A.h >= 0 && FEED.state().block !== A.h) FEED.load(A.h); else FEED.rest(false); }   // (back in the feed, at the block you were looking at)
+  }
+  // a browser that gives the page no frames (a hidden tab, a browser with no screen) while an agent uses the kit: drawn now and then
+  // all the same, so pieces are read and an agent's answer is true
+  setInterval(() => { if (A.on && !A.xr && window.__agentOn && performance.now() - (A.drawn || 0) > 250) try { drawOnce(); } catch (e) {} }, 120);
+  // turn to a piece (an agent's pick: the person at the screen sees what was picked, in front of them)
+  function face(p) { if (A.xr || !p) return; A.spin = p.c * DA - A.yaw; if (!A.moOn) A.pitch = p.el; }
+  // for an AI agent (the kit's artView): what a person sees, in words
+  const why = p => gaveUp(p) ? (p.err === 'noshape' ? 'a 3D file with no shape' : p.err === 'big' ? 'too big to open here' : 'its file could not be read or opened just now (tried five times)') : p.err ? 'still being read' : p.v === 'adult' ? 'hidden: it may be adult (18+)' : p.v === 'unchecked' && !shows(p) ? 'not checked: it waits for a person to choose' : p.v === 'ok' && !shows(p) ? 'Family mode: it waits for a person to choose' : !p.got ? 'still being read' : null;
+  function info() {
+    const S = A.on ? slots() : [], one = p => ({n: p.n, block: p.h, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined}), B = [];
+    for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col && col.first) B.push(col.h); }
+    return {open: A.on, block: A.on && A.h >= 0 ? A.h : null, reading: A.on ? (A.readR != null ? A.readR : A.readL != null ? A.readL : null) : null, notReadYet: A.on ? [A.failL, A.failR].filter(Boolean).map(f => f.h) : undefined, error: A.on && A.err || undefined, said: A.on && A.said ? A.said.filter(Boolean).join(': ') : undefined,
+      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, blocks: B, newestReached: A.on ? A.newest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
+      ahead: A.front ? one(A.front) : null, placed: S.map(s => one(s.p)),
+      picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
+  }
+  return {open, close, on: () => A.on, load: h => { if (A.on) start(h); }, ready: () => A.ready, info, unpick,
+    pick: n => { const p = A.byN.get(Math.round(+n)); if (!A.on || !p) return false; face(p); pick(p); return true; }};
 })();
 // the house button goes round: the cube, the block's hall, the feed, then the cube again
 function thSay() {
@@ -19280,6 +19984,11 @@ if (feedBoot && !findBoot && !cmPaintBoot) { try { history.replaceState(null, ''
   (async () => { const w = ms => new Promise(r => setTimeout(r, ms)); for (let i = 0; i < 600 && !(tipH >= 0); i++) await w(100); const h = +feedBoot[1]; if (!(tipH >= 0 && h <= tipH)) return;
     FEED.open(h); for (let i = 0; i < 3000 && FEED.on() && FEED.state().block === h && !FEED.state().shelves.length; i++) await w(200);   // (28 Nov 2026: up to 10 minutes, for as long as the feed is still on that block: it gave up after 90 s and landed on the first card)
     if (FEED.on() && FEED.state().block === h && FEED.state().shelves.length) FEED.to(feedBoot[2]); })(); }
+// (30 Nov 2026) a link straight into the art view (the Ord Portal's VR/AR button uses it): #art for the newest art, #art=<height> for one block
+const artBoot = /^#art(?:=(\d{1,8}))?$/.exec(location.hash);
+if (artBoot && !findBoot && !cmPaintBoot) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  (async () => { const w = ms => new Promise(r => setTimeout(r, ms)); for (let i = 0; i < 600 && !(tipH >= 0); i++) await w(100); if (!(tipH >= 0)) return;
+    const h = artBoot[1] != null && +artBoot[1] <= tipH ? +artBoot[1] : null; FEED.open(h != null ? h : tipH); await w(60); if (FEED.on()) ART.open(h); })(); }   // (#art: the newest art)
 // (20 Nov 2026) a link straight into one block's hall (the Ord Portal's front page uses it): #block=<height> walks you into that hall
 const blockBoot = (/^#block=(\d{1,8})$/.exec(location.hash) || [])[1];
 if (blockBoot != null && !findBoot && !cmPaintBoot) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
@@ -19717,7 +20426,7 @@ window.AgentKit = window.AgentKit || (() => {
   // (28 Nov 2026) the block feed and the map fill the screen: buttons() and press() keep to what a person could reach then (the layer's
   // own buttons, the house button over the feed, and anything drawn on top of the layer), never the cube's buttons hidden behind it
   window.__agentTop = () => {
-    let q = ''; try { q = HALLMAP.isOpen() ? '#mp' : FEED.on() ? '#fd, #th' : ''; } catch (e) {} if (!q) return null;
+    let q = ''; try { q = HALLMAP.isOpen() ? '#mp' : ART.on() ? '#ar' : FEED.on() ? '#fd, #th' : ''; } catch (e) {} if (!q) return null;
     return el => { if (el.closest(q)) return true; const r = el.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === el || el.contains(h)); };
   };
   const mapInfo = () => { const H3 = window.__hall3d, m = Object.assign(HALLMAP.state(), H3 ? {flight: H3.state()} : {}); if (m.flight && m.flight.view === '3d') m.picked = m.flight.picked; return m; };   // (in 3D the block picked is the ship's pick: one answer, not two)
@@ -19736,6 +20445,7 @@ window.AgentKit = window.AgentKit || (() => {
     if ($('cmd') && $('cmd').classList.contains('on')) s.panel = {untrusted: text($('cmd'))};
     s.feed = feedOn ? {untrusted: feedRows()} : 'hidden';
     if (FEED.on()) { const f = FEED.state(); delete f.view; s.blockFeed = f; s.where = 'the block feed, full screen (the cube rests behind it)'; }
+    if (ART.on()) { s.artView = ART.info(); s.where = 'the art view, full screen, opened over the block feed'; }
     if (HALLMAP.isOpen()) { s.map = mapInfo(); s.where = 'the map' + (s.map.flight && s.map.flight.view === '3d' ? ' in 3D (the ship)' : '') + ', full screen, opened over ' + s.where; }
     s.crew = crewInfo();
     const st = text($('st')); if (inRoom() && st) s.message = st;
@@ -20443,6 +21153,23 @@ window.AgentKit = window.AgentKit || (() => {
         await wait(600); await until(() => { const c = FEED.state().card; return !c || c.shows !== 'still being read'; }, 5000);   // (28 Nov 2026: the card says what it shows once its file type is known; a slow one is given as "still being read")
         if (facts === true) { if (!FEED.factsOn()) FEED.facts(); } else if (facts === false) FEED.closeFacts();
         return FEED.state(); }},
+    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream: each block’s art in columns of its own, in the block’s own order (a thin line and its number where each block starts), the newest on the left, turn right to go back in time. Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, blocks[], newestReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
+      run: async ({open, block, pick, facts}) => {
+        if (open === false || open === 'false') { ART.close(); await wait(400); return ART.info(); }
+        if (tipH < 0) return {ok: false, error: 'the newest block is not known yet'};
+        const h = block != null && block !== '' ? +String(block).replace(/[^0-9]/g, '') : null; if (h != null && !(h >= 0 && h <= tipH)) return {ok: false, error: 'give a block number from 0 to the newest, ' + tipH};
+        if (!ART.on()) {   // (as a person goes: the feed first, then the art view over it)
+          if (HALLMAP.isOpen()) HALLMAP.close();
+          if (!FEED.on()) { if (room) await roomExit(); FEED.open(h != null ? h : tipH); } else if (h != null && h !== FEED.state().block) FEED.load(h);
+          if (!ART.open(h)) return {ok: false, error: 'this browser cannot draw the art view (it needs WebGL 2)'};
+        } else if (h != null) ART.load(h);
+        await wait(300); await until(() => ART.ready(), 60000);
+        let I = ART.info(); if (I.error) return Object.assign({}, I, {ok: false});
+        if (h != null && I.said && /^NOTHING TO VIEW/.test(I.said)) return Object.assign({}, I, {ok: false, error: I.said.toLowerCase()});
+        if (pick != null && pick !== '') { const n = Math.round(+pick); if (!ART.pick(n)) return Object.assign({}, I, {ok: false, error: 'pick takes the number (n) of a piece in the stream'}); }
+        if (facts === false || facts === 'false') ART.unpick();
+        await wait(400); await until(() => ART.info().placed.every(p => p.why !== 'still being read'), 8000);   // (a piece read slowly is given as "still being read")
+        return ART.info(); }},
     {name: 'map', does: 'The map: every block on rings that grow (the first block at the heart, one ring for every 2,016 blocks), with you are here marked, as M or the map button opens it (on a phone, in the tablet). open: false closes it; walkTo: a block number walks into that block\u2019s hall from the map. view: "3d" flies a small ship over the same spiral in 3D (W A S D Q E, or the pad), "2d" goes back to the flat map. find: a block number goes to that block and picks it, as typing it and GO does (in 3D the ship flies there); then walkTo walks in. While the map is up, see() and state() describe it, and buttons() and press() keep to the map\u2019s own buttons. Gives back {open, youAreHere, here, picked, newest, places[{block, name}], flight{view, overBlock, picked, height, speed, line, toTheHeart}} (places: the named dots, Genesis to the newest halving; overBlock: the block under the ship, null until one is; line: the line at the bottom of the 3D map; toTheHeart: how far the ship is from the first block) (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"open":{"type":"boolean"},"youAreHere":{},"here":{},"picked":{},"newest":{},"places":{"type":"array"},"flight":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the map (the default), false to close it'}, {name: 'find', type: 'number', does: 'a block number to go to and pick on the map'}, {name: 'walkTo', type: 'number', does: 'a block number to walk into from the map'}, {name: 'view', type: 'string', enum: ['2d', '3d'], does: '3d flies a small ship over every block (the same spiral, in 3D), 2d is the flat map'}],
       run: async ({open, walkTo, view, find}) => {
         const num = v => +String(v).replace(/[^0-9]/g, ''), bad = h => !(h >= 0) || h > tipH, shut = open === false || open === 'false';
