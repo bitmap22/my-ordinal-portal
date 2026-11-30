@@ -2574,7 +2574,7 @@ async function mdlDraw2(M, T, S, o, X, imgs, cam) {
   return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
 }
 // a moving model, with full materials: its buffers kept on the card while it plays; its shadow made again every 4th picture
-function mdlAnimDraw2(A, cv, o, X, VP) {
+function mdlAnimDraw2(A, cv, o, X, VP, B = A) {
   const g = X.g; let U = A.gpu2;
   if (!U || U.g !== g) {
     U = A.gpu2 = {g, D: [], cache: new Map(), f: 0};
@@ -2582,7 +2582,7 @@ function mdlAnimDraw2(A, cv, o, X, VP) {
   }
   for (const d of U.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }
   const shade = U.f++ % 4 === 0 || !X.sOk || X.sFor !== A ? true : false; X.sFor = A;
-  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, true, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, A.lo, A.hi, cv.width, cv, {shade});
+  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, true, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, B.lo, B.hi, cv.width, cv, {shade});
 }
 function mdlAnimFree2(A) { const U = A && A.gpu2; if (!U) return; A.gpu2 = null; if (U.g.isContextLost()) return; for (const d of U.D) for (const b of Object.values(d.b)) U.g.deleteBuffer(b); for (const t of U.cache.values()) if (t) U.g.deleteTexture(t); }
 // the model's parts: its JSON, its data buffers, and each accessor read as numbers (with its own layout)
@@ -2940,6 +2940,32 @@ function mdlSmp(c, t, o) {
 // read once per file: its moves, its nodes, its meshes (with their skeletons and shapes) and how far it reaches over all its moves
 const MDLA = new WeakMap();
 function mdlAnim(bytes) { let p = MDLA.get(bytes); if (!p) { p = mdlAnimPrep(bytes).catch(() => null); MDLA.set(bytes, p); } return p; }
+// (30 Nov 2026) how big a moving model is, and where it is now: how big it is in one pose (the middle of several moments of its first
+// move), where most of its corners are. Parts its maker sends far off to hide them, as some walks do, are left out (anything far past
+// where most of its corners are), and so is the ground a walk covers: the view follows it, so it walks on the spot. (bitmap22's two
+// robot cats, blocks 969,211 and 969,219, walk over ground ten times their size and send parts 1,000 units away: sized over every
+// place they reach, as before, they were specks.) Used by the tablet, VIEW BIG, the feed and a headset.
+const mdlMed = v => { const w = Float64Array.from(v).sort(); return w[w.length >> 1]; };
+function mdlCore(A, n) {   // per axis: the middle of its corners now, and how far most of them reach from it
+  const X = [[], [], []]; for (const G of A.groups.values()) { const st = Math.max(1, Math.floor(G.p.length / 3 / n)); for (let q = 0; q < G.p.length; q += 3 * st) for (let a = 0; a < 3; a++) X[a].push(G.p[q + a]); }
+  if (!X[0].length) return null;
+  return X.map(v => { const m = mdlMed(v), d = mdlMed(v.map(x => Math.abs(x - m))) || 1e-3; let lo = Infinity, hi = -Infinity; for (const x of v) if (Math.abs(x - m) <= Math.max(8 * d, 1e-3)) { if (x < lo) lo = x; if (x > hi) hi = x; } return {m, lo, hi}; });
+}
+function mdlWalkBox(A) {   // -> {lo, hi, walk: {hx, hz, ylo, yhi, c}} (its box in its first pose), or null; once per model
+  if (A.wb !== undefined) return A.wb;
+  try {
+    const an = A.anims[0], K = 8, H = [], Z = [], Y0 = [], Y1 = []; let c0 = null;
+    for (let s = 0; s < K; s++) { mdlAnimPose(A, 0, an.dur * s / K); const C = mdlCore(A, 2000); if (!C) return A.wb = null; H.push((C[0].hi - C[0].lo) / 2); Z.push((C[2].hi - C[2].lo) / 2); Y0.push(C[1].lo); Y1.push(C[1].hi); if (!c0) c0 = [C[0].m, C[2].m]; }
+    mdlAnimPose(A, 0, 0); const hx = mdlMed(H), hz = mdlMed(Z), ylo = mdlMed(Y0), yhi = mdlMed(Y1), m = Math.max(hx, hz, (yhi - ylo) / 2) * .06;
+    const lo = [c0[0] - hx - m, ylo - m, c0[1] - hz - m], hi = [c0[0] + hx + m, yhi + m, c0[1] + hz + m];
+    return A.wb = lo.concat(hi).every(Number.isFinite) && hi[0] > lo[0] && hi[1] > lo[1] ? {lo, hi, walk: {hx: hx + m, hz: hz + m, ylo, yhi, c: c0, m}} : null;
+  } catch (e) { return A.wb = null; }
+}
+function mdlWalkAt(A, W) {   // after a pose: the box round where it is now (W: whose following this is, kept apart for each view)
+  const C = mdlCore(A, 600); if (!C) return null;
+  W.c = W.c ? [W.c[0] + (C[0].m - W.c[0]) * .35, W.c[1] + (C[2].m - W.c[1]) * .35] : [C[0].m, C[2].m];
+  return {lo: [W.c[0] - W.hx, W.ylo - W.m, W.c[1] - W.hz], hi: [W.c[0] + W.hx, W.yhi + W.m, W.c[1] + W.hz]};
+}
 async function mdlAnimPrep(bytes) {
   const M = mdlParse(bytes); if (!M) return null;
   if (M.dr && !(await mdlUndraco(M))) return null;
@@ -3065,7 +3091,8 @@ function mdlCam(lo, hi, o) {
 // one picture of it, at time t of move ai, into the canvas (square), drawn with its own drawing context so it never mixes with the still pictures being made
 function mdlAnimDraw(A, ai, t, cv, o) {
   mdlAnimPose(A, ai, t);
-  if (A.tx2) { const X2 = mdlCtx2('gla2'); if (X2) return mdlAnimDraw2(A, cv, o, X2, mdlCam(A.lo, A.hi, o)); }
+  const WB = mdlWalkBox(A), B = WB && mdlWalkAt(A, o.walk || (o.walk = Object.assign({}, WB.walk, {c: null}))) || A;   // (framed round where it is now: it walks on the spot)
+  if (A.tx2) { const X2 = mdlCtx2('gla2'); if (X2) return mdlAnimDraw2(A, cv, o, X2, mdlCam(B.lo, B.hi, o), B); }
   const X = mdlCtx('gla'); if (!X) throw new Error('no WebGL');
   const {c, g, P, L} = X, S = cv.width; if (c.width !== S || c.height !== S) c.width = c.height = S;
   let U = A.gpu;
@@ -3075,7 +3102,7 @@ function mdlAnimDraw(A, ai, t, cv, o) {
     for (const [ti, img] of A.texs) if (img) { const tt = g.createTexture(); g.bindTexture(g.TEXTURE_2D, tt); g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img); for (const [p, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, p, v); U.tx.set(ti, tt); }
   }
   g.viewport(0, 0, S, S); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
-  g.enable(g.DEPTH_TEST); g.disable(g.CULL_FACE); g.useProgram(P); g.uniformMatrix4fv(L.M, false, mdlCam(A.lo, A.hi, o));
+  g.enable(g.DEPTH_TEST); g.disable(g.CULL_FACE); g.useProgram(P); g.uniformMatrix4fv(L.M, false, mdlCam(B.lo, B.hi, o));
   const order = [...A.groups.keys()].sort((a, b) => ((A.mats[a] || {}).alphaMode === 'BLEND') - ((A.mats[b] || {}).alphaMode === 'BLEND'));
   for (const key of order) {
     const G = A.groups.get(key), B = U.b.get(key), m = A.mats[key] || {}, pb = m.pbrMetallicRoughness || {}, ti = pb.baseColorTexture && pb.baseColorTexture.index, tt = ti != null ? U.tx.get(ti) : null;
@@ -6256,6 +6283,7 @@ function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky, ptH}
 const CUBEVR = (() => {
   const st = {layer: null, sess: null, yaw: 0, T: [0, 0, -2.4], sc: .14, tex: new Map()};
   let Q = null;
+  const INROOM = new Set(['blk', 'blkf', 'fw', 'board']);
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;   // (for anyone who asks for less motion: what comes out is simply there, and still)
   const VS = `#version 300 es
 in vec2 c;uniform mat4 VP;uniform vec3 P,X,Y;out vec2 uv;void main(){uv=c+.5;gl_Position=VP*vec4(P+X*c.x+Y*c.y,1.);}`;
@@ -6347,35 +6375,13 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     const j = A ? {materials: A.mats, textures: A.tj, samplers: A.sj} : o.j || {}, gltf = A ? true : !!o.gltf, mats = j.materials || [], MM = new Map();
     for (const d of D) if (!MM.has(d.key)) MM.set(d.key, mdlMat(mats[d.key], gltf));
     D.sort((a, b) => (MM.get(a.key).mode === 2 || MM.get(a.key).tr > 0) - (MM.get(b.key).mode === 2 || MM.get(b.key).tr > 0));   // (see-through parts last)
-    const B = A ? mBox(A) : null, lo = B ? B.lo : A ? A.lo : o.T.lo, hi = B ? B.hi : A ? A.hi : o.T.hi, t = performance.now();
+    const B = A ? mdlWalkBox(A) : null, lo = B ? B.lo : A ? A.lo : o.T.lo, hi = B ? B.hi : A ? A.hi : o.T.hi, t = performance.now();
     st.m = {A, j, gltf, own: !A, imgs: (A ? A.tx2 : o.imgs) || new Map(), cache: new Map(), D, MM, lo, hi, ctr: [0, 1, 2].map(a => (lo[a] + hi[a]) / 2), R: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 || 1,
       kind: 'model', P: at.P, from: at.from || at.P, born: t, spin: at.spin || 0, held: !!at.held, last: t, ai: 0, t0: t, pose: 0, shAt: -1e9, shOk: false, k: 0, W: null};
-    if (B && B.walk) st.m.walk = B.walk; st.m.at = st.m.from.slice();
+    if (B && B.walk) st.m.walk = Object.assign({}, B.walk, {c: null}); st.m.at = st.m.from.slice();
   }
-  // a moving model's size: how big it is in one pose (the middle of several moments), where most of it is: parts its maker sends far off
-  // to hide them, as some walks do, are left out (anything far past where most of its corners are), and so is the ground a walk covers
-  // (it walks on the spot in front of you, its shadow under it)
-  const med = v => { const w = v.slice().sort((x, y) => x - y); return w[w.length >> 1]; };
-  function mCore(A, n) {   // per axis: the middle of its corners, and how far most of them reach from it
-    const X = [[], [], []]; for (const G of A.groups.values()) { const st = Math.max(1, Math.floor(G.p.length / 3 / n)); for (let q = 0; q < G.p.length; q += 3 * st) for (let a = 0; a < 3; a++) X[a].push(G.p[q + a]); }
-    if (!X[0].length) return null;
-    return X.map(v => { const m = med(v), d = med(v.map(x => Math.abs(x - m))) || 1e-3, keep = v.filter(x => Math.abs(x - m) <= Math.max(8 * d, 1e-3)); let lo = Infinity, hi = -Infinity; for (const x of keep) { if (x < lo) lo = x; if (x > hi) hi = x; } return {m, lo, hi}; });
-  }
-  function mBox(A) {
-    try {
-      const an = A.anims[0], K = 8, H = [], Z = [], Y0 = [], Y1 = []; let c0 = null;
-      for (let s = 0; s < K; s++) { mdlAnimPose(A, 0, an.dur * s / K); const C = mCore(A, 2000); if (!C) return null; H.push((C[0].hi - C[0].lo) / 2); Z.push((C[2].hi - C[2].lo) / 2); Y0.push(C[1].lo); Y1.push(C[1].hi); if (!c0) c0 = [C[0].m, C[2].m]; }
-      mdlAnimPose(A, 0, 0); const hx = med(H), hz = med(Z), ylo = med(Y0), yhi = med(Y1), m = Math.max(hx, hz, (yhi - ylo) / 2) * .06;
-      const lo = [c0[0] - hx - m, ylo - m, c0[1] - hz - m], hi = [c0[0] + hx + m, yhi + m, c0[1] + hz + m];
-      return lo.concat(hi).every(Number.isFinite) && hi[0] > lo[0] && hi[1] > lo[1] ? {lo, hi, walk: {hx: hx + m, hz: hz + m, ylo, yhi, c: c0}} : null;
-    } catch (e) { return null; }
-  }
-  // where a moving model is now (the middle of most of it, on the ground plan): it stays on its spot while it walks
-  function mMid(m) {
-    const C = mCore(m.A, 600); if (!C) return; const W = m.walk;
-    W.c = [W.c[0] + (C[0].m - W.c[0]) * .35, W.c[1] + (C[2].m - W.c[1]) * .35];
-    m.ctr = [W.c[0], (W.ylo + W.yhi) / 2, W.c[1]]; m.lo = [W.c[0] - W.hx, m.lo[1], W.c[1] - W.hz]; m.hi = [W.c[0] + W.hx, m.hi[1], W.c[1] + W.hz];
-  }
+  // a moving model: sized by how big it is in one pose, where most of it is, and walking on its spot (mdlWalkBox, as the tablet does)
+  function mMid(m) { const b = mdlWalkAt(m.A, m.walk); if (!b) return; m.lo = b.lo; m.hi = b.hi; m.ctr = [0, 1, 2].map(a => (b.lo[a] + b.hi[a]) / 2); }
   function mFree() {
     const m = st.m; st.m = null; if (!m || m.kind !== 'model') return;
     for (const d of m.D) { gl.deleteVertexArray(d.vao); for (const b of Object.values(d.b)) gl.deleteBuffer(b); }
@@ -6467,7 +6473,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
       const q = quadInit(); gl.useProgram(q.p.p); gl.bindVertexArray(q.vao); gl.uniformMatrix4fv(q.p.u.VP, false, PV); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(q.p.u.T, 0);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
       const quad = (P3, X3, Y3, pw, ph, k, col, tex, r) => { gl.uniform3fv(q.p.u.P, P3); gl.uniform3fv(q.p.u.X, X3.map(e => e * pw)); gl.uniform3fv(q.p.u.Y, Y3.map(e => e * ph)); gl.uniform1i(q.p.u.K, k); gl.uniform4fv(q.p.u.C, col); gl.uniform2f(q.p.u.S, pw, ph); gl.uniform1f(q.p.u.Rr, r); if (tex) gl.bindTexture(gl.TEXTURE_2D, tex); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
-      gl.depthMask(false); for (const pn of panels) if (pn.tex && pn.tex.cv) { if (pn.kind === 'blk') gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST); quad(pn.P, pn.X, pn.Y, pn.w, pn.h, 3, [1, 1, 1, pn.a == null ? .97 : pn.a], texOf(pn.tex.cv), pn.round ? Math.min(pn.w, pn.h) / 2 : .04); }   // (the block row's cards stand in the room: what is out in front of you stays in front of them)
+      gl.depthMask(false); for (const pn of panels) if (pn.tex && pn.tex.cv) { if (INROOM.has(pn.kind)) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST); quad(pn.P, pn.X, pn.Y, pn.w, pn.h, 3, [1, 1, 1, pn.a == null ? .97 : pn.a], texOf(pn.tex.cv), pn.r != null ? pn.r : pn.round ? Math.min(pn.w, pn.h) / 2 : .04); }   // (the block row, the fee weather and the boards stand in the room: what is out in front of you stays in front of them)
       gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
       for (const r of rays || []) quad(r.P, r.X, r.Y, .006, r.len, 4, [1, .8, .55, .5], null, 0);
       gl.disable(gl.BLEND); gl.bindVertexArray(null);
@@ -13611,8 +13617,8 @@ const FEED = (() => {
    block typed in that has nothing says NOTHING TO VIEW IN BLOCK N, and what was showing stays.
    HOW YOU LOOK ROUND: on a phone or a tablet, by moving it (its motion sensors; on an iPhone the page asks first); by dragging, anywhere;
    in a headset (Quest, Vision Pro: VR) or on an Android phone or a Quest (AR, in your own room) with the VR and AR buttons, which show
-   only where the browser can do them. There, pull to turn the art round you (or a thumbstick), and the block plate at your feet opens
-   a keypad. A tap (or a pinch, or a trigger) on a piece shows its facts; again, or anywhere else, puts them away. The only other control
+   only where the browser can do them. There, pull to turn the art round you (or a thumbstick), and the console in front of you shows
+   the block number (tap it for a keypad) over the house button. A tap (or a pinch, or a trigger) on a piece shows its facts; again, or anywhere else, puts them away. The only other control
    is the block number. © 2026 bitmap22. All rights reserved. ---- */
 const ART = (() => {
   const MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace', ROWS = 5, COLS = 16, DA = 2 * Math.PI / COLS, EL = [36, 18, 0, -18, -36].map(d => d * Math.PI / 180), R0 = 3, BOX = .83;
@@ -14142,7 +14148,7 @@ o=vec4(c,1.);}`;
     $f.scrollTop = 0; $f.classList.add('on');
   }
   function unpick() { A.sel = null; $f.classList.remove('on'); if (A.xr) dropPanels(q => q.kind === 'facts'); }
-  function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex && q.kind !== 'plate' && q.kind !== 'blk') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
+  function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex instanceof WebGLTexture && q.kind !== 'plate') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
 
   /* ---- a block ---- */
   function say(a, b) { $y.innerHTML = a ? vwEsc(a) + (b ? '<small>' + vwEsc(b) + '</small>' : '') : ''; $y.classList.toggle('on', !!a); A.said = a ? [a, b || ''] : null; if (A.xr) A.xr.say = A.said; }
@@ -14188,7 +14194,7 @@ o=vec4(c,1.);}`;
     s.addEventListener('end', () => { const X = A.xr; A.xr = null; try { CUBEVR.end(); } catch (e) {}
       if (X && X.homeTex) for (const t of Object.values(X.homeTex)) gl.deleteTexture(t);
       if (X && X.mode === 'cube') { const t = X.selT; close(); try { if (FEED.on()) FEED.close(false, true); } catch (e) {} try { if (t && inst.includes(t)) select(t); } catch (e) {} return; }   // (out of the headset at the cube: the cube on screen, the card of what you picked up)
-      if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.plateTex) gl.deleteTexture(X.plateTex); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
+      if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.slots) for (const o of Object.values(X.slots)) if (o.t instanceof WebGLTexture) gl.deleteTexture(o.t); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
     s.addEventListener('selectstart', e => xrSel(e, 'start')); s.addEventListener('selectend', e => xrSel(e, 'end')); s.addEventListener('select', e => xrSel(e, 'tap'));
     s.requestAnimationFrame(xrFrame);
   }
@@ -14196,15 +14202,14 @@ o=vec4(c,1.);}`;
   function xrSel(e, how) {
     const X = A.xr; if (!X || !X.C) return; const R = rayOf(e.frame, e.inputSource); if (!R) return;
     const outOn = X.mode === 'cube' && CUBEVR.modelOn();
-    const onRow = X.mode === 'cube' && X.panels.some(pn => pn.kind === 'blk' && panelHit(pn, R));
+    const onRow = X.mode === 'cube' && X.panels.some(pn => (pn.kind === 'blk' || pn.kind === 'fw') && panelHit(pn, R));
     if (how === 'start') { X.hold = {src: e.inputSource, az: Math.atan2(R.d[0], -R.d[2]), spin0: A.spin, yaw0: X.mode === 'cube' ? CUBEVR.yaw : 0, out: outOn && !onRow, spin1: outOn ? CUBEVR.spin : 0, row: onRow ? X.rowOff : null, moved: false}; if (outOn && !onRow) CUBEVR.hold(true); return; }
     if (how === 'end') { if (X.hold && X.hold.row != null) X.rowTo = Math.round(X.rowOff); X.hold = null; if (X.mode === 'cube') CUBEVR.hold(false); return; }
     if (X.hold && X.hold.moved) return;   // (a pull that turned the art round you, not a tap)
-    // the keypad, the block plate, a facts panel, then a piece
-    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'home') return swap(); if (pn.kind === 'blk') { if (pn.it.cur) return kpOpen(); if (pn.it.go) { cubeBack(); pn.it.go(); } return; } if (pn.kind === 'facts' && X.mode === 'cube') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3] && X.mdlSt && X.mdlSt.id) { A.showOk.add(X.mdlSt.id); return cubeModel(X.selT, true); } return cubeBack(); } if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
-    if (plateHit(R)) return kpOpen();
+    // the keypad, the console, the facts, the block row, then a piece
+    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'home') return swap(); if (pn.kind === 'blk') { if (pn.it.cur) return kpOpen(); if (pn.it.go) { cubeBack(); pn.it.go(); } return; } if (pn.kind === 'con') return conPress(pn, u); if (pn.kind === 'board' || pn.kind === 'fw' || pn.kind === 'blkf') continue; if (pn.kind === 'facts' && X.mode === 'cube') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3] && X.mdlSt && X.mdlSt.id) { A.showOk.add(X.mdlSt.id); return cubeModel(X.selT, true); } return cubeBack(); } if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
     if (X.mode === 'cube') {
-      if (CUBEVR.modelHit(R.o, R.d)) return;   // (a tap on what is out: it stays out)
+      if (CUBEVR.modelHit(R.o, R.d)) { if (pinK != null && X.selT) kindsNext(); return; }   // (a tap on what is out: it stays out; with a type lit, the next of that type)
       const t = CUBEVR.pickRoom(R.o, R.d); if (!t || t === X.selT) return cubeBack();
       X.selT = t; X.mdlSt = null; try { select(t); } catch (e) {} cubeFacts(R); return cubeOut(t, R);
     }
@@ -14229,11 +14234,144 @@ o=vec4(c,1.);}`;
     const Hc = 140 + R.length * 64 + (show ? 110 : 40), s = slots().find(s => s.p === A.sel), az = s ? s.az : 0, h = Hc / 1024 * 1.1;
     X.panels.push(Object.assign(panelAt(az, Math.max(-.5, Math.min(.5, s ? s.el : 0)), 1.7, 1.1, h), {kind: 'facts', tex, p, btn: show ? [372 / 1024, (Hc - 84) / Hc, 652 / 1024, (Hc - 16) / Hc] : null}));
   }
-  // the block plate at your feet, and its keypad
-  function plateHit(R) { const X = A.xr; if (!X || !X.C) return false; const fy = X.floorY, t = (fy + .02 - R.o[1]) / R.d[1]; if (!(t > 0)) return false; const q = [R.o[0] + R.d[0] * t - X.C[0], R.o[2] + R.d[2] * t - X.C[2]], az = X.anch || 0; const fx = Math.sin(az), fz = -Math.cos(az); const along = q[0] * fx + q[1] * fz, side = q[0] * -fz + q[1] * fx; return along > .45 && along < 1.15 && Math.abs(side) < .45; }
+  // (30 Nov 2026, bitmap22: "spacing out and locations of things are questionable as there's overlap - we have a lot of space in vr to
+  // be smarter"; the layout they said go to) WHERE THINGS STAND IN A HEADSET, each in its own part of the room so nothing covers
+  // anything: in the cube, the cube on the floor ahead; the block row above it as 3D tiles, the fee weather under them; the mined block
+  // board on your left and the live feed board on your right (about 60 degrees round); a console at waist height in front of you (the
+  // parcel types, the house button in its middle); what you tap comes out between you and the cube, its facts beside it. In the art
+  // view: its own console, the block number (tap it to type one) over the house button. No plate on the floor.
+  const LAY = {row: .26, fw: .14, bAz: 1.12, bEl: .02, bD: 1.8, cEl: -.7, cD: .9, oAz: -.22, oEl: -.05, oD: 1, fAz: .36, fD: 1.5, fTop: .09, kEl: -.02, kD: 1.15};
+  const ROOM_KINDS = new Set(['plate', 'say', 'home', 'blk', 'blkf', 'fw', 'board', 'con']);
+  // a panel's picture kept in a slot (one picture per slot, made again only when what it shows changes); art: a texture of the art view's own
+  function slotCv(slot, key, w, h, draw, art) {
+    const X = A.xr, S = X.slots || (X.slots = {}), o = S[slot];
+    if (o && o.key === key) return o.t;
+    if (o && o.t instanceof WebGLTexture) gl.deleteTexture(o.t);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h);
+    let t = {cv: c}; if (art) { t = texFrom(c); t.cv = c; } S[slot] = {key, t}; return t;
+  }
+  const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return v.map(e => e / l); };
+  const towardC = P => { const C = A.xr.C; return nrm3([C[0] - P[0], C[1] - P[1], C[2] - P[2]]); };
+  // words in the page's own colours: an element's text, each part with its own colour and weight (and the little colour squares)
+  function segsOf(el, skip) {
+    const out = [];
+    const walk = n => { for (const k of n.childNodes) { if (k.nodeType === 3) { const t = k.textContent.replace(/\s+/g, ' '); if (t) { const st = getComputedStyle(k.parentElement); out.push({t, c: st.color, b: +st.fontWeight >= 600}); } }
+      else if (k.nodeType === 1 && !(skip && k.matches(skip))) { if (k.tagName === 'BR') out.push({br: 1}); else if (k.tagName === 'I' && !k.childNodes.length) out.push({sq: getComputedStyle(k).backgroundColor}); else { if (parseFloat(getComputedStyle(k).marginLeft) > 0 && out.length) out.push({t: ' '}); walk(k); } } } };
+    if (el) walk(el); return out;
+  }
+  // set words across lines (as wide as w), each part in its own colour; gives back how far down it went
+  function flow(x, segs, x0, y, w, px, lh, maxLines, base, dry) {
+    const words = []; for (const g of segs) { if (g.br) { words.push({br: 1}); continue; } if (g.sq) { words.push({sq: g.sq}); continue; } for (const p of g.t.split(/( )/)) if (p) words.push({t: p, c: g.c, b: g.b}); }
+    let cx = x0, line = 0; x.textBaseline = 'middle'; x.textAlign = 'left';
+    for (const wd of words) {
+      if (wd.br) { if (cx === x0) continue; if (line + 1 >= maxLines) break; line++; cx = x0; continue; }
+      if (wd.sq) { if (cx + px > x0 + w) { if (line + 1 >= maxLines) break; line++; cx = x0; } if (!dry) { x.fillStyle = wd.sq; x.fillRect(cx, y + line * lh - px * .35, px * .7, px * .7); } cx += px; continue; }
+      x.font = (wd.b ? '700 ' : '500 ') + px + 'px ' + MONO; const ww = x.measureText(wd.t).width;
+      if (cx + ww > x0 + w && wd.t !== ' ') { if (line + 1 >= maxLines) break; line++; cx = x0; }
+      if (wd.t === ' ' && cx === x0) continue;
+      if (!dry) { x.fillStyle = wd.c || base || '#cbb9a0'; x.fillText(wd.t, cx, y + line * lh); } cx += ww;
+    }
+    return y + (line + 1) * lh;
+  }
+  const frame = (x, w, h) => { x.fillStyle = 'rgba(12,8,4,.93)'; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(247,147,26,.45)'; x.lineWidth = 4; x.strokeRect(2, 2, w - 4, h - 4); };
+  // THE MINED BLOCK BOARD (your left): the screen's block heading, word for word, with the fee colour key
+  function boardL() {
+    const tg = document.getElementById('tgt'), h = document.getElementById('h'), st = document.getElementById('st'), ot = document.getElementById('ot'), mn = document.getElementById('mn'), fsK = document.querySelectorAll('#fs span:not(.fl2), #fs b, #fs i');
+    const keys = [...document.querySelectorAll('#fs > *')].filter(e => !e.classList.contains('fl2')).map(e => [(e.textContent || '').trim(), getComputedStyle(e).backgroundColor]);
+    const key = [tg && tg.textContent, h && h.value, st && st.textContent, ot && ot.textContent, mn && mn.textContent, keys.join()].join('|');
+    return slotCv('boardL', key, 1100, 1240, (x, W, H) => {
+      frame(x, W, H); x.textBaseline = 'middle'; x.textAlign = 'left';
+      x.fillStyle = '#ff9d2e'; x.font = '700 46px ' + MONO; x.fillText((tg && tg.textContent.trim() || 'MINED BLOCK').toUpperCase().split('').join(' '), 60, 96);
+      x.fillStyle = '#fff4dc'; x.font = '800 188px ' + MONO; x.fillText(h && h.value || (cur ? fmt(cur.height) : '…'), 48, 262);
+      let y = 420; for (const el of [st, ot, mn]) { const g = segsOf(el); if (g.length) y = flow(x, g, 60, y, W - 120, 48, 68, 4) + 30; }
+      if (keys.length) { y = Math.max(y, H - 230); x.fillStyle = '#9a8a72'; x.font = '600 38px ' + MONO; x.fillText('FEE sat/vB', 60, y); const cw = (W - 120) / keys.length;
+        keys.forEach(([t, c], k) => { x.fillStyle = c; x.fillRect(60 + k * cw + 3, y + 44, cw - 6, 96); x.fillStyle = '#fff'; x.font = '700 32px ' + MONO; x.textAlign = 'center'; x.fillText(t, 60 + k * cw + cw / 2, y + 92); x.textAlign = 'left'; }); }
+    });
+  }
+  // THE LIVE FEED BOARD (your right): the screen's live feed and the transactions joining the next block, as they come
+  function boardR() {
+    const fl = document.getElementById('fl'), ft = document.getElementById('ft'), A1 = fl ? [...fl.children].slice(0, 6) : [], B1 = ft ? [...ft.children].slice(0, 5) : [];
+    const key = A1.map(e => e.textContent).join('|') + '#' + B1.map(e => e.textContent).join('|');
+    return slotCv('boardR', key, 1100, 1240, (x, W, H) => {
+      frame(x, W, H); x.textBaseline = 'middle'; x.textAlign = 'left';
+      const head = (t, y) => { const tt = t.split('').join(' '); let px = 42; x.font = '700 ' + px + 'px ' + MONO; while (px > 24 && x.measureText(tt).width > W - 100) x.font = '700 ' + (px -= 2) + 'px ' + MONO; x.fillStyle = '#ff9d2e'; x.fillText(tt, 50, y); x.fillStyle = 'rgba(247,147,26,.25)'; x.fillRect(40, y + 34, W - 80, 3); };
+      const fits = (e, y, lines, tx, end) => flow(x, segsOf(e, '.tm'), tx ? 70 : 50, y, W - (tx ? 70 : 50) - 200, 38, 52, lines, null, true) - 52 + 30 <= end;
+      const item = (e, y, lines, tx) => {
+        const tm = e.querySelector('.tm'), t = tm ? tm.textContent.trim() : ''; x.fillStyle = '#9a8670'; x.font = '500 30px ' + MONO; x.textAlign = 'right'; x.fillText(t, W - 50, y); x.textAlign = 'left';
+        const g = segsOf(e, '.tm'), x0 = tx ? 70 : 50, y1 = flow(x, g, x0, y, W - x0 - 200, 38, 52, lines, null, true);
+        if (tx) { x.fillStyle = getComputedStyle(e).borderLeftColor || '#f7931a'; x.fillRect(44, y - 22, 9, y1 - y - 8); }
+        return flow(x, g, x0, y, W - x0 - 200, 38, 52, lines);
+      };
+      head('LIVE FEED', 74); let y = 156;
+      if (!A1.length) { x.fillStyle = '#9a8a72'; x.font = '500 38px ' + MONO; x.fillText('nothing live to show', 50, y); y += 60; }
+      for (const e of A1) { if (!fits(e, y, 3, false, 740)) break; y = item(e, y, 3) + 22; }
+      head('JOINING THE NEXT BLOCK', 790); y = 872;
+      for (const e of B1) { if (!fits(e, y, 2, true, H - 30)) break; y = item(e, y, 2, true) + 18; }
+    });
+  }
+  // THE FEE WEATHER (under the block row): the screen's band of the last day's blocks, in three parts round the curve
+  function fwParts() {
+    const B = typeof fwBars !== 'undefined' ? fwBars : [], n = B.length; if (!n) return null;
+    const bars = B.map(e => [parseFloat(e.style.height) || 2, e.style.background || 'rgba(247,147,26,.15)', e.classList.contains('cur')]), sum = typeof fwSum === 'string' ? fwSum : '';
+    const key = bars.map(b => b.join(',')).join(';') + sum;
+    return [0, 1, 2].map(k => slotCv('fw' + k, key, 1000, 170, (x, W, H) => {
+      x.fillStyle = 'rgba(10,8,6,.82)'; x.fillRect(0, 0, W, H); x.textBaseline = 'middle';
+      if (k === 0) { x.fillStyle = '#ff9d2e'; x.font = '700 36px ' + MONO; x.textAlign = 'left'; x.fillText('F E E   W E A T H E R', 16, 28); }
+      if (k === 2) { x.fillStyle = '#cbb9a0'; x.font = '500 32px ' + MONO; x.textAlign = 'right'; x.fillText(sum, W - 16, 28); }
+      const part = bars.slice(Math.floor(k * n / 3), Math.floor((k + 1) * n / 3)), bw = W / part.length;
+      part.forEach(([hp, c, cu], i) => { const bh = (H - 60) * hp / 100; x.fillStyle = c; x.fillRect(i * bw + 1, H - 8 - bh, bw - 2, bh); if (cu) { x.strokeStyle = '#fff'; x.lineWidth = 3; x.strokeRect(i * bw, 52, bw, H - 58); } });
+    }));
+  }
+  // THE CONSOLE (in front of you, at waist height): in the cube, the parcel types (their three tabs, then the types with how many of
+  // each), three columns either side of the house button; in the art view, the block number over the house button
+  const CW = 2000, CTOP = 150, CROW = 120, CCOL = 263;
+  function conCube(K) {
+    const rows = Math.max(1, Math.ceil(K.chips.length / 6)), H = CTOP + rows * CROW + 26;
+    return slotCv('con', JSON.stringify(K), CW, H, (x, W) => {
+      frame(x, W, H); x.textAlign = 'center'; x.textBaseline = 'middle';
+      K.tabs.forEach((t, k) => { const x0 = 430 + k * 390; x.globalAlpha = t.none && !t.on ? .45 : 1; x.fillStyle = t.on ? 'rgba(247,147,26,.18)' : 'rgba(18,11,5,.6)'; x.fillRect(x0, 26, 360, 90); x.lineWidth = 4; x.strokeStyle = t.on ? 'rgba(247,147,26,.9)' : 'rgba(247,147,26,.3)'; x.strokeRect(x0, 26, 360, 90); x.fillStyle = t.on ? '#ffb04a' : '#a08b72'; x.font = '700 34px ' + MONO; x.fillText(t.name, x0 + 180, 71); x.globalAlpha = 1; });
+      x.beginPath(); x.arc(W / 2, CTOP + rows * CROW / 2, Math.min(150, rows * CROW / 2 - 6), 0, 7); x.fillStyle = 'rgba(0,0,0,.45)'; x.fill(); x.lineWidth = 4; x.strokeStyle = 'rgba(247,147,26,.35)'; x.stroke();   // (the house button's socket)
+      if (!K.chips.length) { x.fillStyle = '#9a8a72'; x.font = '600 34px ' + MONO; x.fillText('none in this block', W / 2 - 520, CTOP + CROW / 2); }
+      const cube = (cx, cy, r, col) => { const P = (pts, f) => { x.beginPath(); pts.forEach(([a, b], k) => k ? x.lineTo(cx + a * r, cy + b * r) : x.moveTo(cx + a * r, cy + b * r)); x.closePath(); x.fillStyle = f; x.fill(); };
+        P([[0, -1], [1, -.5], [0, 0], [-1, -.5]], col); P([[-1, -.5], [0, 0], [0, 1.1], [-1, .6]], col); P([[1, -.5], [0, 0], [0, 1.1], [1, .6]], col); P([[0, -1], [1, -.5], [0, 0], [-1, -.5]], 'rgba(255,255,255,.3)'); P([[1, -.5], [0, 0], [0, 1.1], [1, .6]], 'rgba(0,0,0,.32)'); };
+      K.chips.forEach((ch, k) => {
+        const row = Math.floor(k / 6), col = k % 6, x0 = col < 3 ? 40 + col * CCOL : 1180 + (col - 3) * CCOL, y0 = CTOP + row * CROW, w = CCOL - 13, h = CROW - 16;
+        x.globalAlpha = ch.zero ? .35 : 1; x.fillStyle = ch.pin ? 'rgba(255,255,255,.12)' : 'rgba(18,11,5,.7)'; x.fillRect(x0, y0, w, h); x.lineWidth = ch.pin ? 7 : 2; x.strokeStyle = ch.pin ? ch.css : 'rgba(247,147,26,.28)'; x.strokeRect(x0 + (ch.pin ? 4 : 1), y0 + (ch.pin ? 4 : 1), w - (ch.pin ? 8 : 2), h - (ch.pin ? 8 : 2));
+        cube(x0 + 34, y0 + h / 2 - 4, 18, ch.css); x.textAlign = 'left'; x.fillStyle = ch.pin ? '#fff4dc' : '#f3ead8'; x.font = '700 26px ' + MONO; let nm = ch.name.toUpperCase(); while (x.measureText(nm).width > w - 76 && nm.length > 4) nm = nm.slice(0, -2) + '…'; x.fillText(nm, x0 + 64, y0 + h / 2 - 16);
+        x.fillStyle = ch.pin ? ch.css : '#c9b8a0'; x.font = '700 30px ' + MONO; x.fillText(ch.n, x0 + 64, y0 + h / 2 + 22); x.textAlign = 'center'; x.globalAlpha = 1;
+      });
+    });
+  }
+  function conArt() {
+    const H = A.h; return slotCv('acon', 'a' + H, 900, 460, (x, W, Hh) => {
+      frame(x, W, Hh); x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = 'rgba(247,147,26,.1)'; x.fillRect(180, 26, 540, 190); x.strokeStyle = 'rgba(247,147,26,.6)'; x.lineWidth = 4; x.strokeRect(180, 26, 540, 190);
+      x.fillStyle = '#9a8a72'; x.font = '600 32px ' + MONO; x.fillText('B L O C K', W / 2, 70); x.fillStyle = '#ffb04a'; x.font = '800 84px ' + MONO; x.fillText(H >= 0 ? fmt(H) : '…', W / 2, 150);
+      x.beginPath(); x.arc(W / 2, 336, 104, 0, 7); x.fillStyle = 'rgba(0,0,0,.45)'; x.fill(); x.lineWidth = 4; x.strokeStyle = 'rgba(247,147,26,.35)'; x.stroke();
+    }, true);
+  }
+  // the console's place: low in front of you, tilted up to face you (in the art view it comes round with you when you turn well away)
+  function conPanel(t) {
+    const X = A.xr, cube = X.mode === 'cube', tex = cube ? conCube(kindsInfo()) : conArt(), Wm = cube ? 1.3 : .56, Hm = tex.cv.height / tex.cv.width * Wm;
+    const pn = Object.assign(panelAt(cube ? CUBEVR.facing(X.C) : X.anch || 0, LAY.cEl, LAY.cD, Wm, Hm), {kind: 'con', tex, H: tex.cv.height}), n = towardC(pn.P);   // (in the cube it stands in front of the cube, as the boards stand round it)
+    const hv = cube ? (CTOP + (tex.cv.height - CTOP - 26) / 2) / tex.cv.height : 336 / 460, hs = cube ? Math.min(.17, (tex.cv.height - CTOP - 26) / tex.cv.height * Hm * .9) : .12;   // (where the house button sits on it)
+    X.con = {P: pn.P.map((e, a) => e + pn.Y[a] * (.5 - hv) * Hm + n[a] * .006), X: pn.X, Y: pn.Y, s: hs};
+    return pn;
+  }
+  function conPress(pn, [u, v]) {
+    const X = A.xr, px = u * CW, py = v * pn.H;
+    if (X.mode !== 'cube') { if (v < 230 / 460) kpOpen(); return; }   // (the art view's: the block number opens the keypad)
+    if (py < CTOP - 10) { const k = Math.floor((px - 430) / 390); if (k >= 0 && k < 3 && kTabs[k]) { kTabs[k].click(); cubeBack(); } return; }
+    const row = Math.floor((py - CTOP) / CROW), col = px >= 40 && px < 40 + 3 * CCOL ? Math.floor((px - 40) / CCOL) : px >= 1180 && px < 1180 + 3 * CCOL ? 3 + Math.floor((px - 1180) / CCOL) : -1; if (col < 0) return;
+    const K = kindsInfo(), ch = K.chips[row * 6 + col]; if (!ch || ch.zero) return;
+    const c = kChips.find(c => c.i === ch.i); if (!c) return; c.el.click();
+    if (pinK === ch.i && sel) { const R = towardCube(); X.selT = sel; X.mdlSt = null; cubeFacts(R); cubeOut(sel, R); }   // (the first of the type, out in front of you)
+    else cubeBack();
+  }
+  // the keypad (tap the cube's own block on the row, or the art view's block number)
   function kpOpen() {
-    const X = A.xr; if (!X) return; dropPanels(q => q.kind === 'kp'); X.kp = '';
-    X.panels.push(Object.assign(panelAt(X.anch || 0, -.35, 1.3, .7, .82), {kind: 'kp', tex: kpTex('')}));
+    const X = A.xr; if (!X) return; dropPanels(q => q.kind === 'kp'); X.kp = ''; if (X.mode === 'cube') cubeBack();
+    X.panels.push(Object.assign(panelAt(X.mode === 'cube' ? CUBEVR.facing(X.C) : X.anch || 0, LAY.kEl, LAY.kD, .62, .73), {kind: 'kp', tex: kpTex('')}));
   }
   const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '←', '0', 'GO'];
   function kpTex(v) { return canvasPanel(700, 820, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffb04a'; x.font = '700 44px ui-monospace,Menlo,monospace'; x.fillText(v ? '# ' + fmt(+v) : '# BLOCK', 350, 80);
@@ -14244,9 +14382,8 @@ o=vec4(c,1.);}`;
     if (k === 'GO') { dropPanels(q => q.kind === 'kp'); if (X.kp) { if (+X.kp > tipH) say('BLOCK ' + fmt(+X.kp) + ' IS NOT MINED YET', 'the newest is ' + fmt(tipH)); else { start(+X.kp); if (X.mode === 'cube') cubeTo(+X.kp); } } return; }
     X.kp = k === '←' ? X.kp.slice(0, -1) : (X.kp + k).replace(/^0+(?=\d)/, '').slice(0, 7); gl.deleteTexture(pn.tex); pn.tex = kpTex(X.kp);
   }
-  function plateTex() { const X = A.xr, H = X.mode === 'cube' ? (cur ? cur.height : -1) : A.h; if (X.plateTex && X.plateH === H) return X.plateTex; if (X.plateTex) gl.deleteTexture(X.plateTex); X.plateH = H; return X.plateTex = canvasPanel(700, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#9a8a72'; x.font = '600 30px ui-monospace,Menlo,monospace'; x.fillText('BLOCK', 350, 62); x.fillStyle = '#ffb04a'; x.font = '700 64px ui-monospace,Menlo,monospace'; x.fillText(H >= 0 ? fmt(H) : '…', 350, 130); }); }
   // (30 Nov 2026, bitmap22: "in VR/AR mode we could have the pulse button to swap modes") the house button, glowing in and out as on
-  // screen, low on your left: in the art, the cube's mark (to the cube); in the cube, the art's (back to the art)
+  // screen, in the middle of the console: in the art, the cube's mark (to the cube); in the cube, the art's (back to the art)
   const HOME = {cube: 'M10 2.6 16.4 6.2v7.6L10 17.4 3.6 13.8V6.2zM3.6 6.2 10 9.8l6.4-3.6M10 9.8v7.6', art: 'M2.6 5.4 6 4.6v8.3l-3.4-.9zM7.6 3.6h4.8v9.6H7.6zM17.4 5.4 14 4.6v8.3l3.4-.9zM3 15.6c4.3 1.9 9.7 1.9 14 0'};
   function homePanel(t) {
     const X = A.xr, k = X.mode === 'cube' ? 'art' : 'cube'; X.homeTex = X.homeTex || {};
@@ -14254,13 +14391,14 @@ o=vec4(c,1.);}`;
       x.beginPath(); x.arc(128, 128, 120, 0, 7); x.fillStyle = 'rgba(14,10,7,.94)'; x.fill(); x.lineWidth = 8; x.strokeStyle = '#f7931a'; x.stroke();
       x.save(); x.translate(48, 48); x.scale(8, 8); x.lineWidth = 1.5; x.lineJoin = x.lineCap = 'round'; x.strokeStyle = '#ffd29a'; x.stroke(new Path2D(HOME[k])); x.restore();
       const tx = texFrom(c); tx.cv = c; X.homeTex[k] = tx; }
-    const az = (X.anch || 0) - .42, a = calm() ? 1 : .78 + .22 * Math.sin(t / 1000 * 2.2);
-    return Object.assign(panelAt(az, -.5, 1.05, .2, .2), {kind: 'home', tex: X.homeTex[k], a, round: true});
+    const a = calm() ? 1 : .78 + .22 * Math.sin(t / 1000 * 2.2), Cn = X.con;   // (in the console's socket, lying with it)
+    if (Cn) return {kind: 'home', P: Cn.P, X: Cn.X, Y: Cn.Y, w: Cn.s, h: Cn.s, tex: X.homeTex[k], a, round: true};
+    return Object.assign(panelAt((X.anch || 0), LAY.cEl, LAY.cD - .01, .15, .15), {kind: 'home', tex: X.homeTex[k], a, round: true});
   }
   async function cubeTo(h) { try { if (A.xr && A.xr.mode === 'cube' && h !== (cur && cur.height)) cubeBack(); if (room) await roomExit(); if (h >= 0 && !(cur && cur.height === h)) go(h); } catch (e) {} }   // (the cube shows the block; out of a hall first)
   function swap() {
     const X = A.xr; if (!X || typeof CUBEVR === 'undefined') return; const s = X.s;
-    dropPanels(q => q.kind === 'facts' || q.kind === 'kp'); unpick(); X.selT = null; X.mdlSt = null; X.mdlAsk = (X.mdlAsk || 0) + 1; CUBEVR.model(null);
+    dropPanels(q => q.kind === 'facts' || q.kind === 'kp'); unpick(); X.selT = null; X.mdlSt = null; X.kindsOn = false; X.mdlAsk = (X.mdlAsk || 0) + 1; CUBEVR.model(null);
     if (X.mode !== 'cube') {
       try { s.updateRenderState({baseLayer: CUBEVR.layer(s, X.ar)}); } catch (e) { return; }
       X.mode = 'cube'; CUBEVR.place(X.C, X.look || 0, X.floorY); cubeTo(A.h);
@@ -14270,15 +14408,15 @@ o=vec4(c,1.);}`;
     const X = A.xr; if (!X || !R) return; X.factsR = R; dropPanels(q => q.kind === 'facts'); const cn = document.getElementById('cn'), cr = document.getElementById('cr'), F = [];
     if (cr) for (const r of cr.children) { const p = [...r.children].map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean); if (p.length) F.push(p.length > 1 ? [p[0], p.slice(1).join(' ')] : ['', p[0]]); }
     const S = X.mdlSt; if (S && S.line) F.unshift(['3D model', S.line]);
-    const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', L = F.slice(0, 12), btn = !!(S && S.btn), Hc = 140 + L.length * 64 + (btn ? 110 : 40), MONO = 'ui-monospace,Menlo,monospace';
+    const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', L = F.slice(0, 10), btn = !!(S && S.btn), Hc = 140 + L.length * 64 + (btn ? 110 : 40), MONO = 'ui-monospace,Menlo,monospace';
     const fit = (x, v, w, px) => { let f = px; x.font = '600 ' + f + 'px ' + MONO; while (x.measureText(v).width > w && f > 18) x.font = '600 ' + --f + 'px ' + MONO; if (x.measureText(v).width <= w) return v; let n = v.length; while (n > 8 && x.measureText(v.slice(0, n >> 1) + '…' + v.slice(-(n >> 1))).width > w) n -= 2; return v.slice(0, n >> 1) + '…' + v.slice(-(n >> 1)); };   // (a long value: smaller, then cut in its middle, never over its name)
     const tex = canvasPanel(1024, Hc, x => {
       x.textBaseline = 'middle'; x.fillStyle = '#ffb04a'; x.fillText(fit(x, T.toUpperCase(), 936, 30), 44, 64);
       L.forEach(([a, b], k) => { const y = 140 + k * 64; x.fillStyle = '#9a8a72'; const lb = fit(x, a.toUpperCase(), 330, 24); x.textAlign = 'left'; x.fillText(lb, 44, y); const lw = a ? x.measureText(lb).width + 28 : 0; x.fillStyle = k === 0 && S && S.line ? '#ffd29a' : '#f3ead8'; const vv = fit(x, b, 936 - lw, 26); x.textAlign = 'right'; x.fillText(vv, 980, y); x.textAlign = 'left'; });
       if (btn) { const y = 140 + L.length * 64 + 30; x.fillStyle = 'rgba(247,147,26,.16)'; x.fillRect(372, y - 4, 280, 68); x.fillStyle = '#ffd29a'; x.font = '700 28px ' + MONO; x.textAlign = 'center'; x.fillText('SHOW IT', 512, y + 30); x.textAlign = 'left'; }
     });
-    const ph = Hc / 1024 * 1.1, az = Math.atan2(R.d[0], -R.d[2]), el = Math.max(-.45, Math.min(.06 - ph / 2 / 1.5, Math.asin(Math.max(-1, Math.min(1, R.d[1])))));   // (its top edge kept under the block row)
-    X.panels.push(Object.assign(panelAt(az + .38, el, 1.5, 1.1, ph), {kind: 'facts', tex, p: null, btn: btn ? [372 / 1024, (Hc - 84) / Hc, 652 / 1024, (Hc - 16) / Hc] : null}));
+    const ph = Hc / 1024 * .95, az = CUBEVR.facing(X.C) + LAY.fAz, el = LAY.fTop - ph / 2 / LAY.fD;   // (beside what is out, its top edge under the fee weather)
+    X.panels.push(Object.assign(panelAt(az, el, LAY.fD, .95, ph), {kind: 'facts', tex, p: null, btn: btn ? [372 / 1024, (Hc - 84) / Hc, 652 / 1024, (Hc - 16) / Hc] : null}));
   }
   // (30 Nov 2026, bitmap22: "the blocks at the top including the current block could sit up above so we can drag them and select them
   // too or enter a block number on current block number") THE BLOCK ROW IN A HEADSET: the screen's row of blocks (the ones still
@@ -14318,6 +14456,12 @@ o=vec4(c,1.);}`;
     if (C.size > 64) { const L = [...C.entries()].sort((a, b) => a[1].used - b[1].used); for (const [k] of L.slice(0, C.size - 48)) C.delete(k); }
     return c;
   }
+  function faceCv(col, k, lit) {   // a tile's top (lighter) or side (darker), in its own colour
+    const X = A.xr, C = X.rowCv || (X.rowCv = new Map()), key = 'f|' + col + '|' + k + '|' + lit; let c = C.get(key); if (c) { c.used = performance.now(); return c; }
+    c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, 32, 32); x.fillStyle = k > 1 ? 'rgba(255,255,255,' + (k - 1) * .6 + ')' : 'rgba(0,0,0,' + (1 - k) + ')'; x.fillRect(0, 0, 32, 32);
+    if (lit) { x.strokeStyle = '#fff4dc'; x.lineWidth = 3; x.strokeRect(1, 1, 30, 30); }
+    c.used = performance.now(); C.set(key, c); return c;
+  }
   function rowPanels(t) {
     const X = A.xr, R = rowAll(); if (!(R.n > 0)) return;
     const key = R.curI + '|' + (cur ? cur.height : -1); if (X.rowKey !== key) { X.rowKey = key; X.rowTo = R.curI >= 0 ? R.curI - ROW_MID : X.rowTo != null ? X.rowTo : R.nf - ROW_MID; if (X.rowOff == null) X.rowOff = X.rowTo; }   // (a new block in the cube: the row comes round to it)
@@ -14327,10 +14471,27 @@ o=vec4(c,1.);}`;
     for (let i = i0; i <= i0 + ROW_N + 1; i++) {
       const it = rowItem(R, i); if (!it) continue; const u = i - X.rowOff - ROW_MID, a = Math.max(0, 1 - Math.max(0, Math.abs(u) - ROW_MID + .5) / 1.2); if (a <= .02) continue;
       if (it.want && ask == null) ask = it.h;
-      const pn = Object.assign(panelAt(az0 + u * ROW_STEP, .2, 2.4, ROW_W, ROW_H), {kind: 'blk', it, tex: {cv: rowCard(it)}, a: a * .97});
-      X.panels.splice(1, 0, pn);   // (under the panels you open, over the plate)
+      const pn = Object.assign(panelAt(az0 + u * ROW_STEP, LAY.row, 2.4, ROW_W, ROW_H), {kind: 'blk', it, tex: {cv: rowCard(it)}, a: a * .97}), n = towardC(pn.P), D = .1, k = -1;
+      const face = (P, Xa, Ya, w, h, kf) => ({kind: 'blkf', P, X: Xa, Y: Ya, w, h, tex: {cv: faceCv(it.col, kf, it.cur)}, a: a * .97, r: .004});
+      const back = n.map(e => e * k), mid = j => pn.P[j] - n[j] * D / 2;
+      X.back.push(face([0, 1, 2].map(j => mid(j) - pn.Y[j] * ROW_H / 2), pn.X, back, ROW_W, D, .42),   // (its underside: you look up at the row)
+        face([0, 1, 2].map(j => mid(j) - pn.X[j] * ROW_W / 2), back, pn.Y, D, ROW_H, .6), face([0, 1, 2].map(j => mid(j) + pn.X[j] * ROW_W / 2), back, pn.Y, D, ROW_H, .6),   // (its two sides)
+        face([0, 1, 2].map(j => mid(j) + pn.Y[j] * ROW_H / 2), pn.X, back, ROW_W, D, 1.35), pn);   // (and its top, lit, as the screen's tiles have)
     }
     if (ask != null && !held && Math.abs(X.rowTo - X.rowOff) < .5 && performance.now() - (X.rowAsk || 0) > 1500) { X.rowAsk = performance.now(); wantOlder(ask); }   // (gently: one ask at a time)
+  }
+  // (30 Nov 2026, bitmap22 said yes to the parcel types in a headset) THE PARCEL TYPES IN A HEADSET: the screen's PARCEL TYPES row (its
+  // three tabs, and the types in the open one with how many of each the block holds), on the console in front of you. A type lights its
+  // parcels up as on screen (the rest turn to glass) and the first of them comes out in front of you; tap the one that is out for the
+  // next of that type (as the card's arrows step on screen); the lit type tapped again puts them all back.
+  function kindsInfo() {   // the screen's row as it stands
+    const tabs = kTabs.map(b => ({name: (b.textContent || '').trim(), on: +b.dataset.g === tabG, none: b.classList.contains('none')}));
+    const chips = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none').map(c => ({i: c.i, name: TYPES[c.i].name, css: TYPES[c.i].css, n: (c.n.textContent || '').trim(), zero: c.el.classList.contains('zero'), pin: pinK === c.i}));
+    return {tabs, chips};
+  }
+  const towardCube = () => { const X = A.xr, az = CUBEVR.facing(X.C), el = -.15; return {o: (X.head || X.C).slice(), d: [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]}; };
+  function kindsNext() {   // the next parcel of the lit type, out where the last one was
+    const X = A.xr, was = sel; stepTo(1, true); if (!sel || sel === was) return; const R = X.outR || towardCube(); X.selT = sel; X.mdlSt = null; cubeFacts(R); cubeOut(sel, R);
   }
   function cubeBack() {   // what is out goes back, its facts with it
     const X = A.xr; if (!X) return; X.selT = null; X.mdlSt = null; X.mdlAsk = (X.mdlAsk || 0) + 1; try { CUBEVR.model(null); } catch (e) {} try { select(null); } catch (e) {} unpick();
@@ -14339,7 +14500,7 @@ o=vec4(c,1.);}`;
   // information card beside it") the parcel you tap flies out of the cube to just in front of you, a little to the left of where you
   // pointed, its facts to the right; a 3D model's then comes to life
   function cubeOut(t, R) {
-    const X = A.xr, H = X.head || X.C, az = Math.atan2(R.d[0], -R.d[2]) - .34, el = -.11, ce = Math.cos(el);
+    A.xr.outR = R; const X = A.xr, H = X.head || X.C, az = CUBEVR.facing(X.C) + LAY.oAz, el = LAY.oEl, ce = Math.cos(el);
     const P = [H[0] + Math.sin(az) * ce, H[1] + Math.sin(el), H[2] - Math.cos(az) * ce], from = R.o.map((e, a) => e + R.d[a] * 2.2);
     try { CUBEVR.out(t, {P, from}); } catch (e) {}
     cubeModel(t, false);
@@ -14406,13 +14567,21 @@ o=vec4(c,1.);}`;
       if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; if (X.mode === 'cube') { if (X.hold.row != null) X.rowOff = X.rowTo = X.hold.row - d / ROW_STEP; else if (X.hold.out && CUBEVR.modelOn()) CUBEVR.spin = X.hold.spin1 + d * 2.5; else if (!X.hold.out) CUBEVR.yaw = X.hold.yaw0 - d * 2.5; } else A.spin = X.hold.spin0 - d * 2.5; }
       const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) { if (X.mode === 'cube') { if (CUBEVR.modelOn()) CUBEVR.spin += gp.axes[2] * 1.6 / 60; else CUBEVR.turn(-gp.axes[2] * 1.6 / 60); } else A.spin += gp.axes[2] * 1.6 / 60; }
     }
-    // the block plate, on the floor in front of you; and a word while a block is read (or has no art), in front of you
-    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say' && q.kind !== 'home' && q.kind !== 'blk');
+    // the room's pieces, made again each frame (behind the facts and the keypad you open; the console and the house button over them);
+    // and a word while a block is read (or has no art), in front of you
+    X.panels = X.panels.filter(q => !ROOM_KINDS.has(q.kind)); X.back = []; X.con = null;
     if (X.say) { const key = X.say.join('|'); if (!X.sayP || X.sayP.key !== key) { if (X.sayP) gl.deleteTexture(X.sayP.tex); const [a, b] = X.say; X.sayP = {key, tex: canvasPanel(1024, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 40px ui-monospace,Menlo,monospace'; x.fillText(a, 512, b ? 78 : 100); if (b) { x.fillStyle = '#9a8a72'; x.font = '600 28px ui-monospace,Menlo,monospace'; x.fillText(b, 512, 138); } })}; }
       X.panels.push(Object.assign(panelAt(yw, -.08, 1.6, 1.1, .215), {kind: 'say', tex: X.sayP.tex})); }
     else if (X.sayP) { gl.deleteTexture(X.sayP.tex); X.sayP = null; }
-    { const az = X.anch || 0, P = [X.C[0] + Math.sin(az) * .8, X.floorY + .01, X.C[2] - Math.cos(az) * .8]; X.panels.unshift({kind: 'plate', P, X: [Math.cos(az), 0, Math.sin(az)], Y: [Math.sin(az), 0, -Math.cos(az)], w: .7, h: .2, tex: plateTex()}); }
-    if (typeof CUBEVR !== 'undefined') { if (X.mode === 'cube') try { rowPanels(t); } catch (e) {} X.panels.push(homePanel(t)); }
+    if (X.mode === 'cube' && typeof CUBEVR !== 'undefined') {
+      const c0 = CUBEVR.facing(X.C);
+      try { X.back.push(Object.assign(panelAt(c0 - LAY.bAz, LAY.bEl, LAY.bD, 1.1, 1.24), {kind: 'board', tex: boardL()}), Object.assign(panelAt(c0 + LAY.bAz, LAY.bEl, LAY.bD, 1.1, 1.24), {kind: 'board', tex: boardR()})); } catch (e) {}
+      try { const F = fwParts(); if (F) F.forEach((tex, k) => X.back.push(Object.assign(panelAt(c0 + (k - 1) * .44, LAY.fw, 2.4, 1.04, .177), {kind: 'fw', tex, a: .95}))); } catch (e) {}
+      try { rowPanels(t); } catch (e) {}
+    }
+    X.panels = X.back.concat(X.panels);
+    try { X.panels.push(conPanel(t)); } catch (e) {}
+    if (typeof CUBEVR !== 'undefined') X.panels.push(homePanel(t));
     const L = fr.session.renderState.baseLayer, views = pose.views.map((v, k) => { const vp = L.getViewport(v); return {fb: L.framebuffer, vp: [vp.x, vp.y, vp.width, vp.height], Pm: Array.from(v.projectionMatrix), V: Array.from(v.transform.inverse.matrix), eye: [v.transform.position.x, v.transform.position.y, v.transform.position.z], clear: k === 0, floor: X.floorY}; });
     if (X.mode === 'cube') { try { CUBEVR.draw(views, X.panels, X.rays, X.ar); } catch (e) { frameErr(e); } return; }
     frameDraw(views, X.C, [yw, Math.asin(Math.max(-1, Math.min(1, fw[1])))], X.ar);
@@ -21570,7 +21739,7 @@ window.AgentKit = window.AgentKit || (() => {
         await wait(600); await until(() => { const c = FEED.state().card; return !c || c.shows !== 'still being read'; }, 5000);   // (28 Nov 2026: the card says what it shows once its file type is known; a slow one is given as "still being read")
         if (facts === true) { if (!FEED.factsOn()) FEED.facts(); } else if (facts === false) FEED.closeFacts();
         return FEED.state(); }},
-    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, headsetView, headsetOut, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (headset: VR or AR while a person wears one; headsetView: art or cube (in a headset the glowing house button, low on the left, swaps them: the cube stands on the floor in front of the person, a tap brings a parcel out in front of them with its facts beside it, a 3D model’s parcel its model itself, and the block row floats above the cube); headsetOut: what is out in front of them, {kind: parcel or model, moving}; block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
+    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, headsetView, headsetOut, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (headset: VR or AR while a person wears one; headsetView: art or cube (in a headset the glowing house button, on the console in front of the person, swaps them. The cube’s room: the cube on the floor ahead, the block row above it as 3D tiles with the fee weather under them, the mined block board on the left, the live feed board on the right, the console with the parcel types; a tap brings a parcel out in front of them with its facts beside it, a 3D model’s parcel its model itself); headsetOut: what is out in front of them, {kind: parcel or model, moving}; block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
       run: async ({open, block, pick, facts}) => {
         if (open === false || open === 'false') { ART.close(); await wait(400); return ART.info(); }
         if (tipH < 0) return {ok: false, error: 'the newest block is not known yet'};
