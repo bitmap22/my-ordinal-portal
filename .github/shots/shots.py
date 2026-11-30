@@ -1,5 +1,5 @@
-# One-off, test only (run 3): the art view's stream on the TEST copy (branch art-view), with live data. First the art list is made
-# the way the GitHub job will make it (for the last 18 blocks only, to be gentle), then checked against ord's own record, then the
+# One-off, test only (run 4): the art view's stream on the TEST copy (branch art-view), with live data. First the art list is made
+# the way the GitHub job will make it (for the last 10 blocks only, to be gentle), then checked against ord's own record, then the
 # page is played like a person, the list served to it from here. The site is served on 127.0.0.1, so no visit is counted.
 import asyncio, os, json, mimetypes, urllib.request
 from urllib.parse import urlparse, unquote
