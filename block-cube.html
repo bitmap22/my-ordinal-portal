@@ -6311,11 +6311,25 @@ else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.7
     let t = st.tex.get(cv); if (t) return t;
     t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); aniso();
     st.tex.set(cv, t); return t;
   }
+  // (30 Nov 2026, bitmap22: "quest 3 needs to be sharp 1440p min") HOW SHARP A HEADSET DRAWS. A Quest 3's screens are 2064 x 2208 for each
+  // eye; unless asked, its browser draws 1680 x 1760 and stretches it. So a headset is asked for its screens' own full resolution (on a
+  // phone, the browser's own choice, as before). If frames start coming late, a little less (see lower), never below the browser's own
+  // choice (a Quest 3: 1680 x 1760, taller than 1440). Panels seen at an angle (the boards, the console) are filtered the sharper way.
+  const PHONE = /Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) && !/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+  st.fbK = 1;
+  function fbScale(s) {
+    if (PHONE) return 1; let n = 0; try { n = XRWebGLLayer.getNativeFramebufferScaleFactor ? XRWebGLLayer.getNativeFramebufferScaleFactor(s) : 0; } catch (e) {}
+    if (!(n > 0)) n = /Quest 3/i.test(navigator.userAgent) ? 2208 / 1760 : 1;   // (a browser that won't say: a Quest 3's own numbers)
+    return Math.max(1, Math.min(2, n) * st.fbK);
+  }
+  function mkLayer(s, ar) { const sc = fbScale(s); let L; try { L = new XRWebGLLayer(s, gl, {alpha: !!ar, framebufferScaleFactor: sc}); } catch (e) { L = new XRWebGLLayer(s, gl, {alpha: !!ar}); } L.scaleUsed = sc; return L; }
+  function lower(s, ar) { if (PHONE || fbScale(s) <= 1.001) return false; st.fbK *= .9; if (st.layer) st.layer = mkLayer(s, ar); return true; }   // (frames late: a tenth less, down to the browser's own choice)
+  let ANI = null; function aniso() { if (ANI === null) ANI = gl.getExtension('EXT_texture_filter_anisotropic') || false; if (ANI) gl.texParameterf(gl.TEXTURE_2D, ANI.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ANI.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1)); }
   // where the cube stands: on the floor, 2.4 m in front of where you were looking, about your height (its side 1.4 m)
-  function layer(s, ar) { if (st.sess !== s || !st.layer) { st.sess = s; st.layer = new XRWebGLLayer(s, gl, {alpha: !!ar}); } return st.layer; }
+  function layer(s, ar) { if (st.sess !== s || !st.layer) { st.sess = s; st.layer = mkLayer(s, ar); } return st.layer; }
   function place(C, az, floorY) { st.T = [C[0] + Math.sin(az) * 2.4, floorY, C[2] - Math.cos(az) * 2.4]; st.yaw = -az; }
   const model = () => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), k = st.sc, T = st.T; return [c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, T[0], T[1], T[2], 1]; };
   const toCube = p => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), d = [p[0] - st.T[0], p[1] - st.T[1], p[2] - st.T[2]]; return [(c * d[0] - s * d[2]) / st.sc, d[1] / st.sc, (s * d[0] + c * d[2]) / st.sc]; };
@@ -6353,17 +6367,18 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     gl.bindVertexArray(null); return P1 = {vao, b};
   }
   const C0 = [S / 2, S * .6, 0];   // (where its copy stands in the cube's own numbers: at the glass, above the floor, so it is lit as an outer box)
-  function oneFill(t) { const d = fill([t]); if (d.length < NF) return null; d[0] = d[10] = C0[0]; d[1] = d[11] = C0[1]; d[2] = d[12] = C0[2]; d[9] = -1e6; d[13] = 0; const B = oneInit(); gl.bindBuffer(gl.ARRAY_BUFFER, B.b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); return d; }
+  function oneFill(t) { const d = fill([t]); if (d.length < NF) return null; d[0] = d[10] = C0[0]; d[1] = d[11] = C0[1]; d[2] = d[12] = C0[2]; d[9] = -1e6; d[13] = 0; if (st.hi && st.hi.t === t) { d[15] = d[16] = 0; d[17] = 1; d[18] = 2; } const B = oneInit(); gl.bindBuffer(gl.ARRAY_BUFFER, B.b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); return d; }   // (out in front of you with its own sharp face: the whole of its own picture)
   function pPut(t, at) {
     mFree(); if (!t || !at) return; const d = oneFill(t); if (!d) return; const tt = performance.now(), P = mInit();
     gl.bindBuffer(gl.ARRAY_BUFFER, P.qb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1]));
     st.m = {kind: 'parcel', t, big: Math.max(d[3], d[4], d[5]), half: d[4] / 2, ctr: C0, P: at.P, from: at.from || at.P, at: (at.from || at.P).slice(), born: tt, spin: 0, held: false, last: tt, refill: tt, shOk: true, k: 0, W: null};
+    hiFace(t);
   }
   function pDraw(PV, eye, tn, ar) {
     const m = st.m, c = Math.cos(m.a), s = Math.sin(m.a), q = [eye[0] - m.at[0], eye[1] - m.at[1], eye[2] - m.at[2]];
     const E = [C0[0] + (c * q[0] - s * q[2]) / m.k, C0[1] + q[1] / m.k, C0[2] + (s * q[0] + c * q[2]) / m.k];   // (your eye, in the box's own numbers)
     gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, mul(PV, m.W)); gl.uniform3fv(parP.u.uE, E); gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, 0); gl.uniform1f(parP.u.uMir, 0); gl.uniform1f(parP.u.uXr, 0);
-    gl.uniform1i(parP.u.uSel, -1); gl.uniform1f(parP.u.uOp, ar ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1i(parP.u.uArt, 2); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(parP.u.uSel, -1); gl.uniform1f(parP.u.uOp, ar ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, st.hi && st.hi.t === m.t ? st.hi.tex : artTex); gl.uniform1i(parP.u.uArt, 2); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(oneInit().vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, 1); gl.bindVertexArray(null); gl.disable(gl.CULL_FACE);
   }
@@ -6389,8 +6404,29 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   }
   // a moving model: sized by how big it is in one pose, where most of it is, and walking on its spot (mdlWalkBox, as the tablet does)
   function mMid(m) { const b = mdlWalkAt(m.A, m.walk); if (!b) return; m.lo = b.lo; m.hi = b.hi; m.ctr = [0, 1, 2].map(a => (b.lo[a] + b.hi[a]) / 2); }
+  // (30 Nov 2026, bitmap22: "quest 3 needs to be sharp 1440p min") THE PARCEL THAT COMES OUT, SHARP: in the cube's sheet its picture or
+  // words are 16 to 256 px; out in front of you (a 40 cm box, a metre away) they are drawn again at 1024 px for it alone. A picture is
+  // checked by the Family Guard as the sheet's are: blurred until it is checked, sharp when it is fine, the 18+ tile when it may be adult
+  const HI = 1024;
+  function hiDrop() { if (st.hi) { gl.deleteTexture(st.hi.tex); if (st.hi.img && st.hi.img.close) st.hi.img.close(); } st.hi = null; }
+  function hiFace(t) {
+    const my = st.hiN = (st.hiN || 0) + 1, mine = () => st.hiN === my && st.m && st.m.t === t; hiDrop();
+    const up = (cv, img) => { if (!mine()) return; const tx = st.hi && st.hi.t === t ? st.hi.tex : gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+      gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); aniso();
+      st.hi = Object.assign(st.hi && st.hi.t === t ? st.hi : {t}, {tex: tx}, img ? {img} : null); oneFill(t); };
+    try {
+      if (artPic(t) && t.art) (async () => {
+        let img; try { img = await decodeArt(t.art); } catch (e) { return; } if (!mine()) { if (img && img.close) img.close(); return; }
+        const paint = () => { const c = document.createElement('canvas'); c.width = c.height = HI; const x = c.getContext('2d'), w = img.naturalWidth || img.width || HI, h = img.naturalHeight || img.height || HI, sc = Math.min(HI / w, HI / h);
+          x.fillStyle = '#0b0805'; x.fillRect(0, 0, HI, HI); x.imageSmoothingEnabled = sc < 2.5; x.imageSmoothingQuality = 'high'; x.drawImage(img, (HI - w * sc) / 2, (HI - h * sc) / 2, w * sc, h * sc); return c; };   // (small pixel art stays crisp, as in the sheet)
+        const fv = fgTile(t, img); up(fgPaint(fv, paint(), HI), img);
+        if (!fv) fgWhen(t, v => { if (!mine()) return; const G = window.FamilyGuard; if (v === 'ok' && !G.strict()) up(paint()); else if (v === 'adult') up(G.placard(HI)); });
+      })();
+      else if (t.word) up(paintWord(t.word, HI));
+    } catch (e) {}
+  }
   function mFree() {
-    const m = st.m; st.m = null; if (!m || m.kind !== 'model') return;
+    const m = st.m; st.m = null; if (m && m.kind === 'parcel') hiDrop(); if (!m || m.kind !== 'model') return;
     for (const d of m.D) { gl.deleteVertexArray(d.vao); for (const b of Object.values(d.b)) gl.deleteBuffer(b); }
     for (const t of m.cache.values()) if (t) gl.deleteTexture(t);
     if (m.own) for (const im of m.imgs.values()) if (im && im.close) im.close();   // (a still model's pictures are its own; a moving one's are the hall's, kept with it)
@@ -6492,6 +6528,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   function end() { mFree(); for (const t of st.tex.values()) gl.deleteTexture(t); st.tex.clear(); st.layer = null; st.sess = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   return {layer, place, draw, pickRoom, end, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
     facing: C => Math.atan2(st.T[0] - C[0], -(st.T[2] - C[2])),   // (which way the cube stands from you)
+    mkLayer, lower, fbScale,
     baseEl: C => Math.atan2(st.T[1] - C[1], Math.max(.3, Math.hypot(st.T[0] - C[0], st.T[2] - C[2]) - S / 2 * st.sc)),   // (how far down you look to see the foot of the cube's near side)
     out: pPut, model: mPut, modelOn: () => !!st.m, modelHit: mHit, get spin() { return st.m ? st.m.spin : 0; }, set spin(v) { if (st.m) st.m.spin = v; }, hold(on) { if (st.m) st.m.held = !!on; },
     outInfo: () => st.m && {kind: st.m.kind, moving: !!st.m.A, size: +(st.m.k * (st.m.kind === 'parcel' ? st.m.big : st.m.R * 2)).toFixed(3), at: st.m.at.map(e => +e.toFixed(3)), shadow: !!st.m.shOk, parts: st.m.D ? st.m.D.length : 1}};
@@ -14195,7 +14232,7 @@ o=vec4(c,1.);}`;
     if (A.xr || !glInit()) return;
     let s = null; try { s = await navigator.xr.requestSession(mode, {optionalFeatures: ['local-floor', 'hand-tracking']}); } catch (e) { return say('THIS DEVICE SAID NO', ''); }
     try { await gl.makeXRCompatible(); } catch (e) {}
-    const artLayer = new XRWebGLLayer(s, gl, {alpha: mode === 'immersive-ar'}); s.updateRenderState({baseLayer: artLayer});
+    const artLayer = typeof CUBEVR !== 'undefined' ? CUBEVR.mkLayer(s, mode === 'immersive-ar') : new XRWebGLLayer(s, gl, {alpha: mode === 'immersive-ar'}); s.updateRenderState({baseLayer: artLayer});   // (a headset: its screens' full resolution, see CUBEVR)
     let ref = null, floor = true; try { ref = await s.requestReferenceSpace('local-floor'); } catch (e) { floor = false; ref = await s.requestReferenceSpace('local'); }
     A.xr = {s, ref, floor, ar: mode === 'immersive-ar', C: null, panels: [], rays: [], hold: null, yawAcc: 0, lastYaw: null, say: A.said, artLayer, mode: 'art'};
     cancelAnimationFrame(A.raf); A.raf = 0; unpick();
@@ -14666,9 +14703,21 @@ o=vec4(c,1.);}`;
     X.panels = X.back.concat(X.panels);
     try { X.panels.push(conPanel(t)); } catch (e) {}
     if (typeof CUBEVR !== 'undefined') X.panels.push(homePanel(t));
+    sharpGuard(t);
     const L = fr.session.renderState.baseLayer, views = pose.views.map((v, k) => { const vp = L.getViewport(v); return {fb: L.framebuffer, vp: [vp.x, vp.y, vp.width, vp.height], Pm: Array.from(v.projectionMatrix), V: Array.from(v.transform.inverse.matrix), eye: [v.transform.position.x, v.transform.position.y, v.transform.position.z], clear: k === 0, floor: X.floorY}; });
+    if (views[0]) X.eyePx = [views[0].vp[2], views[0].vp[3]]; X.pxScale = L.scaleUsed || 1;
     if (X.mode === 'cube') { try { CUBEVR.draw(views, X.panels, X.rays, X.ar); } catch (e) { frameErr(e); } return; }
     frameDraw(views, X.C, [yw, Math.asin(Math.max(-1, Math.min(1, fw[1])))], X.ar);
+  }
+  // (30 Nov 2026, bitmap22: "quest 3 needs to be sharp 1440p min") the headset draws at its screens' full resolution; if over three seconds
+  // more than a quarter of the frames come late, or fewer than half the frames come at all, twice running (so one hiccup is not enough;
+  // judged only after the first ten seconds, and not while a block is being read), it draws a tenth less sharp, down to the browser's own
+  // choice at the least (a Quest 3: 1680 x 1760 for each eye, taller than 1440)
+  function sharpGuard(t) {
+    const X = A.xr; if (!X || typeof CUBEVR === 'undefined') return; const P = X.perf || (X.perf = {t0: t, w0: t, last: 0, n: 0, late: 0, skip: true}), iv = 1000 / (X.s.frameRate || 72);
+    if (t - P.t0 < 10000 || loading) P.skip = true; else if (P.last) { P.n++; if (t - P.last > iv * 1.5) P.late++; } P.last = t;
+    if (t - P.w0 < 3000) return; const slow = !P.skip && P.n >= 3 && (P.late / P.n > .25 || P.n < (t - P.w0) / iv * .5); P.n = P.late = 0; P.w0 = t; P.skip = false; P.bad = slow ? (P.bad || 0) + 1 : 0;
+    if (P.bad >= 2 && (P.bad = 0, CUBEVR.lower(X.s, X.ar))) { X.artLayer = CUBEVR.mkLayer(X.s, X.ar); X.s.updateRenderState({baseLayer: X.mode === 'cube' ? CUBEVR.layer(X.s, X.ar) : X.artLayer}); }
   }
 
   /* ---- open and close ---- */
@@ -14695,7 +14744,7 @@ o=vec4(c,1.);}`;
     const S = A.on ? slots() : [], one = p => ({n: p.n, block: p.h, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined}), B = [];
     for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) if (B[B.length - 1] !== p.h) B.push(p.h); }
     return {open: A.on, block: A.on && A.h >= 0 ? A.h : null, reading: A.on ? (A.readR != null ? A.readR : A.readL != null ? A.readL : null) : null, notReadYet: A.on ? [A.failL, A.failR].filter(Boolean).map(f => f.h) : undefined, error: A.on && A.err || undefined, said: A.on && A.said ? A.said.filter(Boolean).join(': ') : undefined,
-      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, headsetView: A.xr ? A.xr.mode || 'art' : null, headsetOut: A.xr && A.xr.mode === 'cube' && typeof CUBEVR !== 'undefined' ? CUBEVR.outInfo() : null, blocks: B, newestReached: A.on ? A.newest : null, firstInscriptionReached: A.on ? !!A.oldest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
+      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, headsetPixels: A.xr && A.xr.eyePx ? {perEye: A.xr.eyePx, scale: Math.round((A.xr.pxScale || 1) * 100) / 100} : null, headsetView: A.xr ? A.xr.mode || 'art' : null, headsetOut: A.xr && A.xr.mode === 'cube' && typeof CUBEVR !== 'undefined' ? CUBEVR.outInfo() : null, blocks: B, newestReached: A.on ? A.newest : null, firstInscriptionReached: A.on ? !!A.oldest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
       ahead: A.front ? one(A.front) : null, placed: S.map(s => one(s.p)),
       picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
@@ -21823,7 +21872,7 @@ window.AgentKit = window.AgentKit || (() => {
         await wait(600); await until(() => { const c = FEED.state().card; return !c || c.shows !== 'still being read'; }, 5000);   // (28 Nov 2026: the card says what it shows once its file type is known; a slow one is given as "still being read")
         if (facts === true) { if (!FEED.factsOn()) FEED.facts(); } else if (facts === false) FEED.closeFacts();
         return FEED.state(); }},
-    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, headsetView, headsetOut, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (headset: VR or AR while a person wears one; headsetView: art or cube (in a headset the glowing house button, on the console in front of the person, swaps them. The cube’s room: the cube on the floor ahead, the block row above it as 3D tiles with the fee weather under them, the mined block board on the left, the live feed board on the right (a transaction on it can be tapped), the console with the parcel types and the screen’s bar along its bottom (‹ LIVE ›, FEES or ORDINALS, the eye, the layers), the keypad (the cube’s own block on the row) with LIVE; a tap brings a parcel out in front of them with its facts beside it, a 3D model’s parcel its model itself; with a type lit, ‹ and › on the facts go through that type); headsetOut: what is out in front of them, {kind: parcel or model, moving}; block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
+    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, headsetView, headsetOut, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (headset: VR or AR while a person wears one; headsetPixels: how sharp it draws, {perEye: [width, height], scale} (a headset draws at its screens’ full resolution, a little less if frames come late, never below the browser’s own choice); headsetView: art or cube (in a headset the glowing house button, on the console in front of the person, swaps them. The cube’s room: the cube on the floor ahead, the block row above it as 3D tiles with the fee weather under them, the mined block board on the left, the live feed board on the right (a transaction on it can be tapped), the console with the parcel types and the screen’s bar along its bottom (‹ LIVE ›, FEES or ORDINALS, the eye, the layers), the keypad (the cube’s own block on the row) with LIVE; a tap brings a parcel out in front of them with its facts beside it, a 3D model’s parcel its model itself; with a type lit, ‹ and › on the facts go through that type); headsetOut: what is out in front of them, {kind: parcel or model, moving}; block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
       run: async ({open, block, pick, facts}) => {
         if (open === false || open === 'false') { ART.close(); await wait(400); return ART.info(); }
         if (tipH < 0) return {ok: false, error: 'the newest block is not known yet'};
