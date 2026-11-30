@@ -1,27 +1,29 @@
-// One-off, test only: which 3D models has this wallet (given by its owner, bitmap22) held? Its inscriptions now (ordinals.com), and
-// the inscriptions made straight to it in its history (mempool.space's list of its transactions, each checked once on ordinals.com).
-// Gentle: one ask at a time, a third of a second apart; at most 400 transactions.
+// One-off, test only: which 3D models were inscribed straight to this wallet (given by its owner, bitmap22)? Read from the
+// transactions themselves (mempool.space's list of the wallet's transactions): each inscription's envelope carries its own type.
+// Gentle: one ask at a time, a third of a second apart; at most 400 transactions. (ordinals.com answers this runner 403 now.)
 const ADDR = process.argv[2], wait = ms => new Promise(r => setTimeout(r, ms));
-let bad = 0, outs = 0; const get = async (u, json = true) => { await wait(350); let r; try { r = await fetch(u, {headers: json ? {Accept: 'application/json'} : {}, signal: AbortSignal.timeout(20000)}); } catch (e) { if (bad++ < 8) console.log('NOANSWER', u, String(e)); return null; } if (!r.ok) { if (bad++ < 8) console.log('STATUS', r.status, u); return null; } return json ? r.json() : r.text(); };
-const typeOf = async id => { const j = await get('https://ordinals.com/r/inscription/' + id); return j ? {id, ct: j.content_type, n: j.number, h: j.height, len: j.content_length} : null; };
+const get = async u => { await wait(350); const r = await fetch(u, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(20000)}); if (!r.ok) { console.log('STATUS', r.status, u); return null; } return r.json(); };
+function envelopes(hex) {   // the content type of each envelope (OP_FALSE OP_IF "ord" ... OP_ENDIF) in one witness item
+  const b = Buffer.from(hex, 'hex'), out = [];
+  for (let i = 0; i + 6 < b.length; i++) {
+    if (!(b[i] === 0 && b[i + 1] === 0x63 && b[i + 2] === 3 && b[i + 3] === 0x6f && b[i + 4] === 0x72 && b[i + 5] === 0x64)) continue;
+    let p = i + 6, ct = null, len = 0;
+    const push = () => { const op = b[p++]; let n; if (op === 0) return {op, d: Buffer.alloc(0)}; if (op <= 75) n = op; else if (op === 76) n = b[p++]; else if (op === 77) { n = b.readUInt16LE(p); p += 2; } else if (op === 78) { n = b.readUInt32LE(p); p += 4; } else if (op >= 81 && op <= 96) return {op, d: Buffer.from([op - 80])}; else return {op, d: null}; const d = b.subarray(p, p + n); p += n; return {op, d}; };
+    while (p < b.length) { const t = push(); if (t.op === 0 || t.op === 0x68 || !t.d) break; const v = push(); if (t.d.length === 1 && t.d[0] === 1 && v.d) ct = v.d.toString(); }
+    while (p < b.length) { const t = push(); if (t.op === 0x68 || !t.d) break; len += t.d.length; }
+    out.push({ct, len}); i = p;
+  }
+  return out;
+}
 (async () => {
-  const seen = new Set(), models = [];
-  const now = await get('https://ordinals.com/address/' + ADDR); const held = (now && now.inscriptions) || [];
-  console.log('HELD NOW', held.length, now ? Object.keys(now).join(',') : 'no answer');
-  for (const id of held) { seen.add(id); const t = await typeOf(id); if (t) { console.log('NOW', t.n, t.ct, t.h, id); if (/^model\//.test(t.ct || '')) models.push(t); } }
   let last = null, txs = [];
   for (let k = 0; k < 16; k++) { const L = await get('https://mempool.space/api/address/' + ADDR + '/txs/chain' + (last ? '/' + last : '')); if (!L || !L.length) break; txs = txs.concat(L); last = L[L.length - 1].txid; if (txs.length >= 400) break; }
-  console.log('TXS', txs.length);
+  console.log('TXS', txs.length); const models = [];
   for (const tx of txs) {
-    if (!tx.vout.some(o => o.scriptpubkey_address === ADDR)) continue;
-    const wit = tx.vin.some(v => (v.witness || []).some(w => w.length > 200 && /0063036f7264/.test(w)));   // (an envelope: OP_FALSE OP_IF "ord")
-    if (!wit) continue;
-    for (let i = 0; i < 4; i++) { const id = tx.txid + 'i' + i; if (seen.has(id)) continue; const t = await typeOf(id); if (!t) break; seen.add(id); console.log('MADE', t.n, t.ct, t.h, id); if (/^model\//.test(t.ct || '')) models.push(t); }
-  }
-  // inscriptions sent to it later: what each small output paid to it carried (ordinals.com's record of that output)
-  for (const tx of txs) for (let v = 0; v < tx.vout.length; v++) {
-    const o = tx.vout[v]; if (o.scriptpubkey_address !== ADDR || o.value > 10000) continue;
-    const j = await get('https://ordinals.com/output/' + tx.txid + ':' + v); if (outs++ < 3) console.log('OUTPUT', tx.txid + ':' + v, o.value, JSON.stringify(j && {inscriptions: j.inscriptions, spent: j.spent})); for (const id of (j && j.inscriptions) || []) { if (seen.has(id)) continue; seen.add(id); const t = await typeOf(id); if (t) { console.log('GOT', t.n, t.ct, t.h, id); if (/^model\//.test(t.ct || '')) models.push(t); } }
+    let n = 0; for (const v of tx.vin) for (const w of v.witness || []) for (const e of envelopes(w)) {
+      const id = tx.txid + 'i' + n++; console.log('MADE', tx.status && tx.status.block_height, e.ct, e.len, id, tx.vout.some(o => o.scriptpubkey_address === ADDR) ? 'to this wallet' : 'from this wallet');
+      if (/^model\//.test(e.ct || '')) models.push({id, ct: e.ct, len: e.len, h: tx.status && tx.status.block_height});
+    }
   }
   console.log('MODELS', JSON.stringify(models));
 })();
