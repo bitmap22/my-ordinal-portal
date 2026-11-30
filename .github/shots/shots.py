@@ -1,4 +1,4 @@
-# One-off, test only (piece 3: the floor under you; branch vr-floor): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (piece 4: tap the feed board, LIVE on the keypad; branch vr-feed-live): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -61,8 +61,8 @@ CHIPAT = """(name => { const L = kChips.filter(c => TYPES[c.i].g === tabG && c.e
   const n = L.length, rows = Math.max(1, Math.ceil(n / 6)), row = Math.floor(i / 6), m = row === rows - 1 ? n - row * 6 : 6, k = i - row * 6, nl = Math.ceil(m / 2), left = k < nl, j = left ? k : k - nl, cnt = left ? nl : m - nl, px = (left ? 40 : 1180) + (3 - cnt) * 263 / 2 + j * 263 + 125, py = 150 + row * 120 + 52; return """ + CONAT + """(px, py); })"""
 ARTNUM = """(() => { """ + PANEL + """ const H = 460, p = panelAt(0, -.7, .9, .56, H / 900 * .56); return at(p, .5, 120 / H); })()"""
 ROWAT = """(u => { const az = CUBEVR.facing([0, 1.6, 0]) + u * .165, el = .26, d = 2.4, ce = Math.cos(el); return [Math.sin(az) * ce * d, 1.6 + Math.sin(el) * d, -Math.cos(az) * ce * d]; })"""
-KEYAT = """(k => { """ + PANEL + """ const KEYS = ['1','2','3','4','5','6','7','8','9','←','0','GO'], i = KEYS.indexOf(k), cube = ART.info().headsetView === 'cube', p = panelAt(cube ? CUBEVR.facing([0, 1.6, 0]) : 0, -.02, 1.15, .62, .73);
-  return at(p, (140 + (i % 3) * 210) / 700, (230 + Math.floor(i / 3) * 160) / 820); })"""
+KEYAT = """(k => { """ + PANEL + """ const KEYS = ['1','2','3','4','5','6','7','8','9','←','0','GO','LIVE'], i = KEYS.indexOf(k), cube = ART.info().headsetView === 'cube', H = cube ? 980 : 820, p = panelAt(cube ? CUBEVR.facing([0, 1.6, 0]) : 0, -.02, 1.15, .62, .73 * H / 820);
+  return k === 'LIVE' ? at(p, .5, 870 / H) : at(p, (140 + (i % 3) * 210) / 700, (230 + Math.floor(i / 3) * 160) / H); })"""
 
 FIRSTCHIP = """(() => { const L = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none'); const c = L.find(c => { const m = c.el.textContent.match(/(\\d[\\d,]*)\\s*$/); return m && +m[1].replace(/,/g, '') > 0; }); return {pick: c ? TYPES[c.i].name : null, all: L.map(c => c.el.textContent.replace(/\\s+/g, ' ').trim())}; })()"""
 async def outWait(pg, label):
@@ -78,6 +78,8 @@ async def chip(pg, name=None):
     at = await step('chipat', pg.evaluate(CHIPAT + f"('{n}')")); print('CHIP', n, json.dumps(at), flush=True)
     if at: await tapAt(pg, at)
     return n
+FEEDAT = """(v => { """ + PANEL + """ const p = panelAt(CUBEVR.facing([0, 1.6, 0]) + 1.12, .02, 1.8, 1.1, 1.24); return at(p, .5, v / 1240); })"""
+FT = "[...document.querySelectorAll('#ft .fi')].slice(0, 3).map(e => e.dataset.tx)"
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
@@ -94,11 +96,25 @@ async def main():
         await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
         await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
         await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
-        await pg.evaluate('X.turn(0, -1.35)'); await pg.wait_for_timeout(2500); await shot(pg, 'f1-at-your-feet')
-        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(2000); await shot(pg, 'f2-front')
-        await pg.evaluate('X.turn(-1.6, -0.6)'); await pg.wait_for_timeout(2000); await shot(pg, 'f3-left-down')
-        await pg.evaluate('X.turn(3.1416, -0.6)'); await pg.wait_for_timeout(2000); await shot(pg, 'f4-behind-down')
-        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(4000)
-        await pg.evaluate("FEED.close && FEED.close()"); await pg.wait_for_timeout(3000); await shot(pg, 'f5-screen-cube-as-before')
+        # the feed board: the ray on the first transaction joining the next block (lit up), then a tap
+        await pg.evaluate('X.turn(1.12, 0)'); await pg.wait_for_timeout(1500)
+        await pg.evaluate(f"X.aimAt({json.dumps(await pg.evaluate(FEEDAT + '(880)'))})"); await pg.wait_for_timeout(1500); await shot(pg, 'g1-feed-item-lit')
+        print('FEED BEFORE TAP', json.dumps(await step('ft', pg.evaluate(FT))), flush=True)
+        await pg.evaluate('X.tap()')
+        for k in range(20):
+            await pg.wait_for_timeout(2000); o = await step('state', pg.evaluate(STATE))
+            if o and o['out']: break
+        print('FEED OUT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
+        await pg.evaluate('X.turn(0.15, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, 'g2-feed-tx-out-with-facts')
+        # the keypad: type 969,211, then LIVE
+        await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1500); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
+        await pg.evaluate('X.turn(0, -0.05)'); await pg.wait_for_timeout(1500); await shot(pg, 'g3-keypad-with-live')
+        for k in ['9', '6', '9', '2', '1', '1', 'GO']: await tapAt(pg, await pg.evaluate(KEYAT + f"('{k}')")); await pg.wait_for_timeout(400)
+        await waitCube(pg, 'KEYPAD 969211', 180)
+        await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1500); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
+        await tapAt(pg, await pg.evaluate(KEYAT + "('LIVE')")); await pg.wait_for_timeout(8000)
+        print('AFTER LIVE', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
+        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(4000); await shot(pg, 'g4-after-live')
+        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(2000)
         await c.close(); await b.close()
 asyncio.run(main())
