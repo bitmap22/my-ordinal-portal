@@ -1,5 +1,5 @@
-# One-off test run, not part of the site: open every page with live data in Chrome and check that nothing runs off a phone or
-# tablet screen (16 sizes, 280 to 1366 wide). Runs only when the mobile-fit-audit test branch is pushed; that branch is deleted after.
+# One-off test run, not part of the site: check that the pages changed by PR 1205 are live on ordportal.com exactly as merged.
+# Runs only when the mobile-fit-audit test branch is pushed.
 name: Fit audit (test only)
 on:
   push:
@@ -7,27 +7,23 @@ on:
 permissions:
   contents: read
 jobs:
-  audit:
+  live:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - run: pip install playwright==1.63.0
-      - name: Serve the site
-        run: (python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) ; sleep 2
-      - name: Check every page with live data
-        env:
-          CHROME: /usr/bin/google-chrome
-          PAR: '3'
+          ref: main
+          fetch-depth: 0
+      - name: Compare each changed page on ordportal.com with main
         run: |
-          mkdir -p /tmp/fit && cp .github/fit-audit/acts.json /tmp/fit/acts.json
-          python3 .github/fit-audit/check.py $(cat .github/fit-audit/pages.txt) --live --onegroup --base=http://127.0.0.1:8765/ --wait=8000 --shots --shotdir=/tmp/fit/shots --out=/tmp/fit/live.json | tee /tmp/fit/live.txt
-      - name: Agent Blockhall opened straight at the two smallest sizes
-        env:
-          CHROME: /usr/bin/google-chrome
-        run: |
-          python3 .github/fit-audit/check.py block-cube.html --live --sizes=old-small --base=http://127.0.0.1:8765/ --wait=20000 --out=/tmp/fit/cube320.json
-          python3 .github/fit-audit/check.py block-cube.html --live --sizes=fold-cover --base=http://127.0.0.1:8765/ --wait=20000 --out=/tmp/fit/cube280.json
+          files=$(git diff --name-only 59a90d1c600922bcd00bd367b8da596ef48f5eb5~1 59a90d1c600922bcd00bd367b8da596ef48f5eb5 -- '*.html')
+          n=0; ok=0
+          for f in $files; do
+            n=$((n+1)); want=$(git show origin/main:"$f" | sha256sum | cut -c1-16)
+            fresh=$(curl -s -H 'Cache-Control: no-cache' "https://ordportal.com/$f?v=$RANDOM$RANDOM" | sha256sum | cut -c1-16)
+            plain=$(curl -s "https://ordportal.com/$f" | sha256sum | cut -c1-16)
+            if [ "$want" = "$fresh" ] && [ "$want" = "$plain" ]; then ok=$((ok+1)); echo "LIVE-OK $f"; else echo "LIVE-DIFF $f main=$want fresh=$fresh plain=$plain"; fi
+            sleep 1
+          done
+          echo "LIVE-SUMMARY $ok of $n pages match main"
