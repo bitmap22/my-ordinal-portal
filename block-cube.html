@@ -14240,7 +14240,7 @@ o=vec4(c,1.);}`;
   // board on your left and the live feed board on your right (about 60 degrees round); a console at waist height in front of you (the
   // parcel types, the house button in its middle); what you tap comes out between you and the cube, its facts beside it. In the art
   // view: its own console, the block number (tap it to type one) over the house button. No plate on the floor.
-  const LAY = {row: .26, fw: .14, bAz: 1.05, bEl: .02, bD: 1.8, cEl: -.7, cD: .9, oAz: -.22, oEl: 0, oD: 1, fAz: .36, fD: 1.5, fTop: .09, kEl: -.02, kD: 1.15};
+  const LAY = {row: .26, fw: .14, bAz: 1.05, bEl: .02, bD: 1.8, cEl: -.7, cD: .9, oAz: -.22, oEl: -.05, oD: 1, fAz: .36, fD: 1.5, fTop: .09, kEl: -.02, kD: 1.15};
   const ROOM_KINDS = new Set(['plate', 'say', 'home', 'blk', 'blkf', 'fw', 'board', 'con']);
   // a panel's picture kept in a slot (one picture per slot, made again only when what it shows changes); art: a texture of the art view's own
   function slotCv(slot, key, w, h, draw, art) {
@@ -14256,19 +14256,20 @@ o=vec4(c,1.);}`;
   function segsOf(el, skip) {
     const out = [];
     const walk = n => { for (const k of n.childNodes) { if (k.nodeType === 3) { const t = k.textContent.replace(/\s+/g, ' '); if (t) { const st = getComputedStyle(k.parentElement); out.push({t, c: st.color, b: +st.fontWeight >= 600}); } }
-      else if (k.nodeType === 1 && !(skip && k.matches(skip))) { if (k.tagName === 'I' && !k.childNodes.length) out.push({sq: getComputedStyle(k).backgroundColor}); else { if (parseFloat(getComputedStyle(k).marginLeft) > 0 && out.length) out.push({t: ' '}); walk(k); } } } };
+      else if (k.nodeType === 1 && !(skip && k.matches(skip))) { if (k.tagName === 'BR') out.push({br: 1}); else if (k.tagName === 'I' && !k.childNodes.length) out.push({sq: getComputedStyle(k).backgroundColor}); else { if (parseFloat(getComputedStyle(k).marginLeft) > 0 && out.length) out.push({t: ' '}); walk(k); } } } };
     if (el) walk(el); return out;
   }
   // set words across lines (as wide as w), each part in its own colour; gives back how far down it went
-  function flow(x, segs, x0, y, w, px, lh, maxLines, base) {
-    const words = []; for (const g of segs) { if (g.sq) { words.push({sq: g.sq}); continue; } for (const [k, p] of g.t.split(/( )/).entries()) if (p) words.push({t: p, c: g.c, b: g.b}); }
+  function flow(x, segs, x0, y, w, px, lh, maxLines, base, dry) {
+    const words = []; for (const g of segs) { if (g.br) { words.push({br: 1}); continue; } if (g.sq) { words.push({sq: g.sq}); continue; } for (const p of g.t.split(/( )/)) if (p) words.push({t: p, c: g.c, b: g.b}); }
     let cx = x0, line = 0; x.textBaseline = 'middle'; x.textAlign = 'left';
     for (const wd of words) {
-      if (wd.sq) { if (cx + px > x0 + w) { line++; cx = x0; } if (line >= maxLines) break; x.fillStyle = wd.sq; x.fillRect(cx, y + line * lh - px * .35, px * .7, px * .7); cx += px; continue; }
+      if (wd.br) { if (cx === x0) continue; if (line + 1 >= maxLines) break; line++; cx = x0; continue; }
+      if (wd.sq) { if (cx + px > x0 + w) { if (line + 1 >= maxLines) break; line++; cx = x0; } if (!dry) { x.fillStyle = wd.sq; x.fillRect(cx, y + line * lh - px * .35, px * .7, px * .7); } cx += px; continue; }
       x.font = (wd.b ? '700 ' : '500 ') + px + 'px ' + MONO; const ww = x.measureText(wd.t).width;
-      if (cx + ww > x0 + w && wd.t !== ' ') { line++; cx = x0; if (line >= maxLines) break; }
+      if (cx + ww > x0 + w && wd.t !== ' ') { if (line + 1 >= maxLines) break; line++; cx = x0; }
       if (wd.t === ' ' && cx === x0) continue;
-      x.fillStyle = wd.c || base || '#cbb9a0'; x.fillText(wd.t, cx, y + line * lh); cx += ww;
+      if (!dry) { x.fillStyle = wd.c || base || '#cbb9a0'; x.fillText(wd.t, cx, y + line * lh); } cx += ww;
     }
     return y + (line + 1) * lh;
   }
@@ -14293,17 +14294,19 @@ o=vec4(c,1.);}`;
     const key = A1.map(e => e.textContent).join('|') + '#' + B1.map(e => e.textContent).join('|');
     return slotCv('boardR', key, 1100, 1240, (x, W, H) => {
       frame(x, W, H); x.textBaseline = 'middle'; x.textAlign = 'left';
-      const head = (t, y) => { x.fillStyle = '#ff9d2e'; x.font = '700 42px ' + MONO; x.fillText(t.split('').join(' '), 50, y); x.fillStyle = 'rgba(247,147,26,.25)'; x.fillRect(40, y + 34, W - 80, 3); };
+      const head = (t, y) => { const tt = t.split('').join(' '); let px = 42; x.font = '700 ' + px + 'px ' + MONO; while (px > 24 && x.measureText(tt).width > W - 100) x.font = '700 ' + (px -= 2) + 'px ' + MONO; x.fillStyle = '#ff9d2e'; x.fillText(tt, 50, y); x.fillStyle = 'rgba(247,147,26,.25)'; x.fillRect(40, y + 34, W - 80, 3); };
+      const fits = (e, y, lines, tx, end) => flow(x, segsOf(e, '.tm'), tx ? 70 : 50, y, W - (tx ? 70 : 50) - 200, 38, 52, lines, null, true) - 52 + 30 <= end;
       const item = (e, y, lines, tx) => {
         const tm = e.querySelector('.tm'), t = tm ? tm.textContent.trim() : ''; x.fillStyle = '#9a8670'; x.font = '500 30px ' + MONO; x.textAlign = 'right'; x.fillText(t, W - 50, y); x.textAlign = 'left';
-        if (tx) { x.fillStyle = getComputedStyle(e).borderLeftColor || '#f7931a'; x.fillRect(44, y - 22, 9, lines * 52 - 6); }
-        return flow(x, segsOf(e, '.tm'), tx ? 70 : 50, y, W - (tx ? 70 : 50) - 200, 38, 52, lines);
+        const g = segsOf(e, '.tm'), x0 = tx ? 70 : 50, y1 = flow(x, g, x0, y, W - x0 - 200, 38, 52, lines, null, true);
+        if (tx) { x.fillStyle = getComputedStyle(e).borderLeftColor || '#f7931a'; x.fillRect(44, y - 22, 9, y1 - y - 8); }
+        return flow(x, g, x0, y, W - x0 - 200, 38, 52, lines);
       };
       head('LIVE FEED', 74); let y = 156;
       if (!A1.length) { x.fillStyle = '#9a8a72'; x.font = '500 38px ' + MONO; x.fillText('nothing live to show', 50, y); y += 60; }
-      for (const e of A1) { if (y > 660) break; y = item(e, y, 3) + 22; }
+      for (const e of A1) { if (!fits(e, y, 3, false, 740)) break; y = item(e, y, 3) + 22; }
       head('JOINING THE NEXT BLOCK', 790); y = 872;
-      for (const e of B1) { if (y > H - 110) break; y = item(e, y, 2, true) + 18; }
+      for (const e of B1) { if (!fits(e, y, 2, true, H - 30)) break; y = item(e, y, 2, true) + 18; }
     });
   }
   // THE FEE WEATHER (under the block row): the screen's band of the last day's blocks, in three parts round the curve
@@ -14313,8 +14316,8 @@ o=vec4(c,1.);}`;
     const key = bars.map(b => b.join(',')).join(';') + sum;
     return [0, 1, 2].map(k => slotCv('fw' + k, key, 1000, 170, (x, W, H) => {
       x.fillStyle = 'rgba(10,8,6,.82)'; x.fillRect(0, 0, W, H); x.textBaseline = 'middle';
-      if (k === 0) { x.fillStyle = '#ff9d2e'; x.font = '700 30px ' + MONO; x.textAlign = 'left'; x.fillText('F E E   W E A T H E R', 16, 26); }
-      if (k === 2) { x.fillStyle = '#cbb9a0'; x.font = '500 28px ' + MONO; x.textAlign = 'right'; x.fillText(sum, W - 16, 26); }
+      if (k === 0) { x.fillStyle = '#ff9d2e'; x.font = '700 36px ' + MONO; x.textAlign = 'left'; x.fillText('F E E   W E A T H E R', 16, 28); }
+      if (k === 2) { x.fillStyle = '#cbb9a0'; x.font = '500 32px ' + MONO; x.textAlign = 'right'; x.fillText(sum, W - 16, 28); }
       const part = bars.slice(Math.floor(k * n / 3), Math.floor((k + 1) * n / 3)), bw = W / part.length;
       part.forEach(([hp, c, cu], i) => { const bh = (H - 60) * hp / 100; x.fillStyle = c; x.fillRect(i * bw + 1, H - 8 - bh, bw - 2, bh); if (cu) { x.strokeStyle = '#fff'; x.lineWidth = 3; x.strokeRect(i * bw, 52, bw, H - 58); } });
     }));
