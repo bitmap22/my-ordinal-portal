@@ -1,4 +1,4 @@
-# One-off, test only (run 13: the cube in a headset, part 3, 3D models): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (run 14: the cube in a headset, part 3, 3D models): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (a 3D model inscribed to bitmap22's own wallet), into the cube there, the 3D MODELS
 # chip lit (as on screen) so the model's parcel is easy to find, tap it (it comes out, then the model comes to life), pull to spin it;
@@ -31,10 +31,10 @@ HOME = "(() => { const az = -.42, el = -.5, d = 1.05, ce = Math.cos(el); return 
 STATE = "({art: ART.info().block, cube: cur && cur.height, mode, want, parcels: inst.length, picked: sel ? sel.id : null, card: (document.getElementById('cn') || {}).textContent || '', cardOn: document.body.classList.contains('cardon'), out: ART.info().headsetOut, view: ART.info().headsetView, err: window.__bcFrameErr ? String(window.__bcFrameErr) : null})"
 SCREEN_OFF = "for (const e of document.body.children) if (e.id !== 'c' && e.tagName !== 'SCRIPT') { e.dataset.vis = e.style.visibility; e.style.visibility = 'hidden'; }"
 SCREEN_ON = "for (const e of document.body.children) if (e.dataset.vis !== undefined) { e.style.visibility = e.dataset.vis; delete e.dataset.vis; }"
-FIND = """(() => { const o = [.2, 1.3, -.2];
-  for (let el = -.05; el > -.75; el -= .025) for (let az = 0; az < .6; az += .025) for (const s of [1, -1]) { const a = az * s, d = [Math.sin(a) * Math.cos(el), Math.sin(el), -Math.cos(a) * Math.cos(el)];
-    const t = CUBEVR.pickRoom(o, d); if (t) return {d, a, el, id: t.id}; }
-  return null; })()"""
+FIND = """(id => { const o = [.2, 1.3, -.2];
+  for (let el = -.02; el > -.8; el -= .012) for (let az = 0; az < .75; az += .012) for (const s of [1, -1]) { const a = az * s, d = [Math.sin(a) * Math.cos(el), Math.sin(el), -Math.cos(a) * Math.cos(el)];
+    const t = CUBEVR.pickRoom(o, d); if (t && t.id === id) return {d, a, el, id: t.id}; }
+  return null; })"""
 ROW = "(u => { const az = CUBEVR.facing([0, 1.6, 0]) + u * .165, el = .2, d = 2.4, ce = Math.cos(el); return [Math.sin(az) * ce * d, 1.6 + Math.sin(el) * d, -Math.cos(az) * ce * d]; })"
 KEY = """(k => { const KEYS = ['1','2','3','4','5','6','7','8','9','←','0','GO'], i = KEYS.indexOf(k), u = (140 + (i % 3) * 210) / 700, v = (230 + Math.floor(i / 3) * 160) / 820;
   const az = 0, el = -.35, dist = 1.3, w = .7, h = .82, ce = Math.cos(el), P = [Math.sin(az) * ce * dist, 1.6 + Math.sin(el) * dist, -Math.cos(az) * ce * dist], X = [Math.cos(az), 0, Math.sin(az)], n = [-Math.sin(az) * ce, -Math.sin(el), Math.cos(az) * ce], Y = [n[1] * X[2] - n[2] * X[1], n[2] * X[0] - n[0] * X[2], n[0] * X[1] - n[1] * X[0]];
@@ -55,7 +55,7 @@ async def model_at(pg, h, tag):
     print('SECOND SOURCE', h, json.dumps(await step('ord', pg.evaluate(f"(async () => {{ const t = [...inst, ...ghosts].find(t => t.id === '{id[:64]}'); const m = await galGet('/r/inscription/{id}'); return {{cube: t ? {{ins: t.ins, hasFile: !!t.mdl, fileBytes: t.mdl ? t.mdl.length : 0}} : null, ordinals: m && {{type: m.content_type, height: m.height, number: m.number, length: m.content_length}}}}; }})()"))), flush=True)
     print('LIGHT', json.dumps(await step('light', pg.evaluate(LIGHT))), flush=True); await pg.wait_for_timeout(2500)
     await pg.evaluate(SCREEN_OFF); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(2500); await shot(pg, tag + '1-vr-cube-3d-models-lit')
-    f = await step('find', pg.evaluate(FIND)); print('AIM', json.dumps(f), flush=True)
+    f = await step('find', pg.evaluate(FIND + '(' + json.dumps(id[:64]) + ')')); print('AIM', json.dumps(f), flush=True)
     if not f: return
     await pg.evaluate(f"X.aimDir({json.dumps(f['d'])}); X.tap()"); await pg.wait_for_timeout(400); await shot(pg, tag + '2-vr-coming-out')
     for k in range(40):
