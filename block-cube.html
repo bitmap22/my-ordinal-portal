@@ -6173,7 +6173,7 @@ function drawFrame() {
 // (30 Nov 2026) the cube, its floor, its sky and its living world, drawn into whatever is bound: the screen's frame draws it once,
 // a headset (the art view's VR and AR, CUBEVR) once for each eye. vr: no screen-only things (the floating txid labels); ar: no
 // sky or floor (your own room), the parcels solid; sky: a headset's dome directions
-function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky}) {
+function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky, ptH}) {
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
   if (!ar) { gl.useProgram(bgP.p); gl.uniform1f(bgP.u.uSkyM, SET.sky); gl.uniform1f(bgP.u.uCalm, SET.calm ? 1 : 0); gl.uniform2f(bgP.u.uR, W, H); gl.uniform1f(bgP.u.uNow, tn); gl.uniform1f(bgP.u.uD, dpr); gl.uniform1f(bgP.u.uHt, heatS); goldS += ((room ? room.at && room.at.h === 0 : cur && cur.height === 0) ? 1 - goldS : -goldS) * .04; gl.uniform1f(bgP.u.uGold, goldS);
   if (sky) { gl.uniform1f(bgP.u.uSky, 1); gl.uniform3fv(bgP.u.uF, sky.F); gl.uniform3fv(bgP.u.uX, sky.X); gl.uniform3fv(bgP.u.uY, sky.Y); }   // (a headset: the sky as a dome over you, as in the halls)
@@ -6231,7 +6231,7 @@ function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky}) {
   if (nInst) boxes(0);
   // the living world around the cube, then its glowing specks
   gl.disable(gl.CULL_FACE); lifeDraw(VP, eye, tn, LW, false);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); lifeDust(VP, tn, LW, H); gl.depthMask(true); gl.disable(gl.BLEND);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); lifeDust(VP, tn, LW, ptH || H); gl.depthMask(true); gl.disable(gl.BLEND);
   gl.enable(gl.CULL_FACE);
   if (nGh) {
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false);
@@ -6256,6 +6256,7 @@ function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky}) {
 const CUBEVR = (() => {
   const st = {layer: null, sess: null, yaw: 0, T: [0, 0, -2.4], sc: .14, tex: new Map()};
   let Q = null;
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;   // (for anyone who asks for less motion: what comes out is simply there, and still)
   const VS = `#version 300 es
 in vec2 c;uniform mat4 VP;uniform vec3 P,X,Y;out vec2 uv;void main(){uv=c+.5;gl_Position=VP*vec4(P+X*c.x+Y*c.y,1.);}`;
   const FS = `#version 300 es
@@ -6284,11 +6285,151 @@ else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.7
   const model = () => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), k = st.sc, T = st.T; return [c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, T[0], T[1], T[2], 1]; };
   const toCube = p => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw), d = [p[0] - st.T[0], p[1] - st.T[1], p[2] - st.T[2]]; return [(c * d[0] - s * d[2]) / st.sc, d[1] / st.sc, (s * d[0] + c * d[2]) / st.sc]; };
   const dirToCube = v => { const c = Math.cos(st.yaw), s = Math.sin(st.yaw); return [c * v[0] - s * v[2], v[1], s * v[0] + c * v[2]]; };
+  // ---- (30 Nov 2026, bitmap22: "Same could happen for any block we tap - it could come out in front of us and spin slowly - the
+  // information card beside it"; "Tap a model and see it in vr", "the model comes to life", "VR is the ultimate way to view models so
+  // we make it cool") WHAT YOU TAP COMES OUT: the parcel flies out of the cube to just in front of you, about 40 cm across, drawn by
+  // the cube's own parcel drawing (its colour, its picture), on a soft shadow, turning slowly (pull to turn it yourself). A 3D model's
+  // parcel then comes to life: the model itself takes its place, about 60 cm across, and one that moves by itself plays its moves,
+  // drawn for each eye with the hall's own showcase light (MDL_SHADE: its full materials, the photo studio's lights turning with you,
+  // its soft shadow under it). Only numbers and pictures are read from its file: nothing of it runs. Not drawn here: the soft halo
+  // round what glows (its glow itself shows).
+  const MV = `#version 300 es
+layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec2 aU;layout(location=3) in vec4 aK;
+uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;void main(){vec4 w=uW*vec4(aP,1.);vW=w.xyz;vN=mat3(uW)*aN;vU=aU;vK=aK;gl_Position=uM*w;}`;
+  const MU = 10;   // (its pictures on texture units 10 to 15, clear of the cube's own)
+  let MP = null;
+  function mInit() {
+    if (MP) return MP; const p = prog(MV, MDL_SHADE), L = Object.assign({}, p.u, {uTT: gl.getUniformLocation(p.p, 'uTT')});
+    gl.useProgram(p.p); ['tB', 'tMR', 'tN', 'tO', 'tE', 'tS'].forEach((u, i) => gl.uniform1i(L[u], MU + i));
+    gl.activeTexture(gl.TEXTURE0 + MU); const W = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, W); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    const sT = gl.createTexture(), qv = gl.createVertexArray(), qb = gl.createBuffer(), qa = gl.createBuffer(); gl.bindVertexArray(qv);
+    gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.bufferData(gl.ARRAY_BUFFER, 72, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, qa); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
+    return MP = {p: p.p, L, W, sT, qv, qb, X: {g: gl, an: gl.getExtension('EXT_texture_filter_anisotropic')}};
+  }
+  // the parcel itself: one box of the cube's, drawn on its own (its own copy of the box's numbers)
+  let P1 = null;
+  function oneInit() {
+    if (P1) return P1; const vao = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cubeVB); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, IST, gl.DYNAMIC_DRAW);
+    [[2, 3, 0], [3, 3, 12], [4, 4, 24], [5, 4, 40], [6, 1, 56], [7, 4, 60]].forEach(([loc, sz, off]) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, IST, off); gl.vertexAttribDivisor(loc, 1); });
+    gl.bindVertexArray(null); return P1 = {vao, b};
+  }
+  const C0 = [S / 2, S * .6, 0];   // (where its copy stands in the cube's own numbers: at the glass, above the floor, so it is lit as an outer box)
+  function oneFill(t) { const d = fill([t]); if (d.length < NF) return null; d[0] = d[10] = C0[0]; d[1] = d[11] = C0[1]; d[2] = d[12] = C0[2]; d[9] = -1e6; d[13] = 0; const B = oneInit(); gl.bindBuffer(gl.ARRAY_BUFFER, B.b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); return d; }
+  function pPut(t, at) {
+    mFree(); if (!t || !at) return; const d = oneFill(t); if (!d) return; const tt = performance.now(), P = mInit();
+    gl.bindBuffer(gl.ARRAY_BUFFER, P.qb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1]));
+    st.m = {kind: 'parcel', t, big: Math.max(d[3], d[4], d[5]), half: d[4] / 2, ctr: C0, P: at.P, from: at.from || at.P, at: (at.from || at.P).slice(), born: tt, spin: 0, held: false, last: tt, refill: tt, shOk: true, k: 0, W: null};
+  }
+  function pDraw(PV, eye, tn, ar) {
+    const m = st.m, c = Math.cos(m.a), s = Math.sin(m.a), q = [eye[0] - m.at[0], eye[1] - m.at[1], eye[2] - m.at[2]];
+    const E = [C0[0] + (c * q[0] - s * q[2]) / m.k, C0[1] + q[1] / m.k, C0[2] + (s * q[0] + c * q[2]) / m.k];   // (your eye, in the box's own numbers)
+    gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, mul(PV, m.W)); gl.uniform3fv(parP.u.uE, E); gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, 0); gl.uniform1f(parP.u.uMir, 0); gl.uniform1f(parP.u.uXr, 0);
+    gl.uniform1i(parP.u.uSel, -1); gl.uniform1f(parP.u.uOp, ar ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1i(parP.u.uArt, 2); gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
+    gl.bindVertexArray(oneInit().vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, 1); gl.bindVertexArray(null); gl.disable(gl.CULL_FACE);
+  }
+  const ease = u => 1 - Math.pow(1 - u, 3), pop = u => { const c = 1.6; return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2); };   // (it lands with a little bounce)
+  // o: {T, j, gltf, imgs} a still model, or {A} one that moves by itself (as the hall plays it); at: {P: where it comes to, from: where
+  // it comes out of}; null: none
+  function mPut(o, at) {
+    const was = st.m; if (o && !at && was) at = {P: was.P, from: was.at.slice(), spin: was.spin, held: was.held};
+    mFree(); if (!o || !at) return; const P = mInit(), A = o.A || null, groups = A ? A.groups : o.T.groups, D = [];
+    for (const [key, G] of groups) {
+      const vao = gl.createVertexArray(), b = {}; gl.bindVertexArray(vao);
+      [['p', G.p, 3], ['n', A ? G.nm : G.n, 3], ['u', G.u, 2], ['k', G.k, 4]].forEach(([a, arr, k], i) => { b[a] = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b[a]); gl.bufferData(gl.ARRAY_BUFFER, arr instanceof Float32Array ? arr : new Float32Array(arr), A && i < 2 ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, k, gl.FLOAT, false, 0, 0); });
+      D.push({key, n: A ? G.n : G.p.length / 3, vao, b, G});
+    }
+    gl.bindVertexArray(null);
+    const j = A ? {materials: A.mats, textures: A.tj, samplers: A.sj} : o.j || {}, gltf = A ? true : !!o.gltf, mats = j.materials || [], MM = new Map();
+    for (const d of D) if (!MM.has(d.key)) MM.set(d.key, mdlMat(mats[d.key], gltf));
+    D.sort((a, b) => (MM.get(a.key).mode === 2 || MM.get(a.key).tr > 0) - (MM.get(b.key).mode === 2 || MM.get(b.key).tr > 0));   // (see-through parts last)
+    const lo = A ? A.lo : o.T.lo, hi = A ? A.hi : o.T.hi, t = performance.now();
+    st.m = {A, j, gltf, own: !A, imgs: (A ? A.tx2 : o.imgs) || new Map(), cache: new Map(), D, MM, lo, hi, ctr: [0, 1, 2].map(a => (lo[a] + hi[a]) / 2), R: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 || 1,
+      kind: 'model', P: at.P, from: at.from || at.P, born: t, spin: at.spin || 0, held: !!at.held, last: t, ai: 0, t0: t, pose: 0, shAt: -1e9, shOk: false, k: 0, W: null};
+    st.m.at = st.m.from.slice();
+  }
+  function mFree() {
+    const m = st.m; st.m = null; if (!m || m.kind !== 'model') return;
+    for (const d of m.D) { gl.deleteVertexArray(d.vao); for (const b of Object.values(d.b)) gl.deleteBuffer(b); }
+    for (const t of m.cache.values()) if (t) gl.deleteTexture(t);
+    if (m.own) for (const im of m.imgs.values()) if (im && im.close) im.close();   // (a still model's pictures are its own; a moving one's are the hall's, kept with it)
+    if (m.D2) { const g = m.D2.g; if (!g.isContextLost()) for (const d of m.D2.D) for (const b of Object.values(d.b)) g.deleteBuffer(b); }
+  }
+  // its soft shadow: made by the hall's own model drawing (the model from straight above as a dark shape, softened), then laid under it
+  // here; a moving model's twice a second
+  function mShadow(m) {
+    const X2 = mdlCtx2(); if (!X2 || !('filter' in X2.scx)) return; const g = X2.g;
+    if (!m.D2 || m.D2.g !== g) m.D2 = {g, D: m.D.map(d => { const b = {}; for (const [a, arr] of [['p', d.G.p], ['n', m.A ? d.G.nm : d.G.n], ['u', d.G.u], ['k', d.G.k]]) { b[a] = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b[a]); g.bufferData(g.ARRAY_BUFFER, arr instanceof Float32Array ? arr : new Float32Array(arr), g.DYNAMIC_DRAW); } return {key: d.key, n: d.n, b, G: d.G}; })};
+    else if (m.A) for (const d of m.D2.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }
+    const I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); X2.sOk = false;
+    try { mdlRender2(X2, m.j, m.gltf, m.D2.D, new Map(), new Map(), {VP: I, eye: [0, 0, 3], s: [1, 0, 0], up: [0, 1, 0], bk: [0, 0, 1]}, m.lo, m.hi, 256, m.shC || (m.shC = document.createElement('canvas')), {}); } catch (e) { return; }
+    if (!X2.sOk) return; const P = mInit();
+    gl.activeTexture(gl.TEXTURE0 + MU + 5); gl.bindTexture(gl.TEXTURE_2D, P.sT); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, X2.sc); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.activeTexture(gl.TEXTURE0);
+    const lo = m.lo, hi = m.hi, cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2, h = Math.max(hi[0] - lo[0], hi[2] - lo[2], 1e-6) * .5 * 1.45, y = lo[1] - (hi[1] - lo[1]) * .002;   // (as the hall lays it)
+    gl.bindBuffer(gl.ARRAY_BUFFER, P.qb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([cx - h, y, cz + h, cx + h, y, cz + h, cx + h, y, cz - h, cx - h, y, cz + h, cx + h, y, cz - h, cx - h, y, cz - h]));
+    m.shOk = true;
+  }
+  // once a frame: where it is, how far it has come out, its turning, its moves, and the studio's lights from where you stand
+  function mFrame(head) {
+    const m = st.m; if (!m) return; const t = performance.now(), dt = Math.min(.1, (t - m.last) / 1000), still = calm(); m.last = t;
+    const u = still ? 1 : Math.min(1, (t - m.born) / 650), g = still ? 1 : Math.max(.02, pop(u)); m.k = (m.kind === 'parcel' ? .4 / m.big : .3 / m.R) * g;
+    const e = ease(u); m.at = [0, 1, 2].map(a => m.from[a] + (m.P[a] - m.from[a]) * e);
+    if (!m.held && !still) m.spin += dt * .35;
+    if (m.kind === 'parcel' && t - m.refill > 1000) { m.refill = t; oneFill(m.t); }   // (its picture's place in the cube's sheet can move as pictures come)
+    if (m.A && t - m.pose >= 40) {   // (its moves, 25 pictures a second: each move for about 4 seconds, whole times over, then the next)
+      const A = m.A, N = A.anims.length, span = a => a.dur * Math.max(1, Math.ceil(4 / a.dur)); m.pose = t;
+      let tt = (t - m.t0) / 1000; if (N > 1 && tt >= span(A.anims[m.ai])) { m.ai = (m.ai + 1) % N; m.t0 = t; tt = 0; }
+      try { mdlAnimPose(A, m.ai, tt % A.anims[m.ai].dur); for (const d of m.D) { gl.bindBuffer(gl.ARRAY_BUFFER, d.b.p); gl.bufferData(gl.ARRAY_BUFFER, d.G.p, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, d.b.n); gl.bufferData(gl.ARRAY_BUFFER, d.G.nm, gl.DYNAMIC_DRAW); } } catch (er) { m.A = null; }
+    }
+    if (m.kind === 'model' && (!m.shOk || (m.A && t - m.shAt > 500))) { m.shAt = t; mShadow(m); }
+    // its front (glTF's +Z) toward you, turned as it turns
+    const a = m.a = Math.atan2(head[0] - m.at[0], head[2] - m.at[2]) + m.spin, c = Math.cos(a), s = Math.sin(a), k = m.k, C = m.ctr;
+    m.W = new Float32Array([c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, m.at[0] - k * (c * C[0] + s * C[2]), m.at[1] - k * C[1], m.at[2] - k * (-s * C[0] + c * C[2]), 1]);
+    const bk = nrm([head[0] - m.at[0], 0, head[2] - m.at[2]]), sd = nrm([bk[2], 0, -bk[0]]), up = [0, 1, 0], mx = w => nrm([0, 1, 2].map(i => sd[i] * w[0] + up[i] * w[1] + bk[i] * w[2]));
+    m.L = {up, key: mx([.6, .65, .85]), fill: mx([-.8, .15, .55]), rim: mx([-.45, .5, -.75])};
+    if (m.kind === 'parcel') { const r = .4 * .72 * g; m.SW = new Float32Array([r, 0, 0, 0, 0, 1, 0, 0, 0, 0, r, 0, m.at[0], m.at[1] - k * m.half - .004, m.at[2], 1]); }   // (its shadow: a soft round one under it)
+  }
+  function mDraw(PV, eye, tn, ar) {
+    const m = st.m; if (!m || !m.W) return; const P = mInit(), L = P.L;
+    gl.useProgram(P.p); gl.uniformMatrix4fv(L.uM, false, PV); gl.uniformMatrix4fv(L.uW, false, m.SW || m.W); gl.uniform3fv(L.uEye, eye);
+    gl.uniform3fv(L.uUp, m.L.up); gl.uniform3fv(L.uKey, m.L.key); gl.uniform3fv(L.uFill, m.L.fill); gl.uniform3fv(L.uRim, m.L.rim);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
+    if (m.shOk) {   // (the shadow first: under everything, writing no depth)
+      gl.bindVertexArray(P.qv); gl.vertexAttrib3f(1, 0, 1, 0); gl.vertexAttrib4f(3, 1, 1, 1, 1);
+      gl.activeTexture(gl.TEXTURE0 + MU + 5); gl.bindTexture(gl.TEXTURE_2D, m.kind === 'parcel' ? P.W : P.sT); gl.uniform1i(L.uPass, 3); gl.uniform1f(L.uShA, m.kind === 'parcel' ? .7 : .85);
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+    if (m.kind === 'parcel') { gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); pDraw(PV, eye, tn, ar); return; }
+    gl.uniform1i(L.uPass, 0); gl.uniformMatrix4fv(L.uW, false, m.W);
+    for (const d of m.D) {
+      const mt = m.MM.get(d.key), bl = mt.mode === 2 || mt.tr > 0; let has = 0;
+      for (let i = 0; i < 5; i++) {
+        const ti = mt.slots[i], tc = ti && (ti.extensions && ti.extensions.KHR_texture_transform && ti.extensions.KHR_texture_transform.texCoord != null ? ti.extensions.KHR_texture_transform.texCoord : ti.texCoord || 0);
+        gl.activeTexture(gl.TEXTURE0 + MU + i); const tx = ti && ti.index != null && tc === 0 ? mdlGlTex(P.X, m.j, m.cache, m.imgs, ti.index, MDL_SLOT[i][1]) : null;
+        gl.bindTexture(gl.TEXTURE_2D, tx || P.W); if (tx) has |= 1 << i;
+      }
+      gl.uniformMatrix3fv(L.uTT, false, new Float32Array([].concat(...mt.slots.map(mdlTT))));
+      gl.uniform1i(L.uHas, has); gl.uniform1i(L.uUnlit, mt.unlit ? 1 : 0); gl.uniform1i(L.uMode, mt.mode); gl.uniform4fv(L.uBase, mt.base); gl.uniform3fv(L.uEm, mt.em); gl.uniform3fv(L.uSheen, mt.sheen); gl.uniform3fv(L.uF0, mt.f0);
+      gl.uniform1f(L.uMet, mt.met); gl.uniform1f(L.uRough, mt.rough); gl.uniform1f(L.uNs, mt.ns); gl.uniform1f(L.uOs, mt.os); gl.uniform1f(L.uCut, mt.cut); gl.uniform1f(L.uTr, mt.tr); gl.uniform1f(L.uCc, mt.cc); gl.uniform1f(L.uCcR, mt.ccR);
+      if (bl) { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); } else { gl.disable(gl.BLEND); gl.depthMask(true); }
+      gl.bindVertexArray(d.vao); gl.drawArrays(gl.TRIANGLES, 0, d.n);
+    }
+    gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+  }
+  // does a ray (in the room) meet the model? (a tap on it is not a tap on the cube behind it)
+  function mHit(o, d) { const m = st.m; if (!m) return false; const r = .3 * 1.05, q = [m.at[0] - o[0], m.at[1] - o[1], m.at[2] - o[2]], t = q[0] * d[0] + q[1] * d[1] + q[2] * d[2]; return t > 0 && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] - t * t < r * r; }
   // the parcel a ray (in the room) meets, or none
   function pickRoom(o, d) { const e = toCube(o), dr = nrm(dirToCube(d)); return pickRay(e, dr); }
   // one frame for each eye: the cube's own drawing, then the panels and the controller rays
   function draw(views, panels, rays, ar) {
     const L = st.layer; if (!L) return; const tn = now(), oa = openAmt(tn), si = sel ? inst.indexOf(sel) : -1, M = model();
+    if (st.m) { const hd = [0, 1, 2].map(a => views.reduce((n, v) => n + v.eye[a], 0) / views.length); try { mFrame(hd); } catch (e) { mFree(); } }
     gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, ar ? 0 : 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST);
     for (const v of views) {
       const [x, y, w, h] = v.vp; gl.viewport(x, y, w, h); gl.scissor(x, y, w, h);
@@ -6296,7 +6437,8 @@ else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.7
       // the sky's directions for this eye, in the cube's own world (the dome over you, as in the halls)
       const R = [0, 1, 2].map(a => [VM[a * 4] / st.sc, VM[a * 4 + 1] / st.sc, VM[a * 4 + 2] / st.sc]), tr = q => [0, 1, 2].map(a => R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]);
       const sky = ar ? null : {F: tr([P[8] / P[0], P[9] / P[5], -1]), X: tr([1 / P[0], 0, 0]), Y: tr([0, 1 / P[5], 0])};
-      cubeScene({VP, eye: toCube(v.eye), ty: 0, tn, oa, si, W: w, H: h, dpr: 1, cubeR: null, vr: true, ar, sky});
+      cubeScene({VP, eye: toCube(v.eye), ty: 0, tn, oa, si, W: w, H: h, dpr: 1, cubeR: null, vr: true, ar, sky, ptH: st.sc * h / 2 * P[5] / 1.3});   // (ptH: the floor's specks sized for a headset's eye: the cube's units are 14 cm here)
+      if (st.m) try { mDraw(PV, v.eye, tn, ar); } catch (e) { mFree(); }
       // the panels, facing you, over everything; the rays from your hands
       const q = quadInit(); gl.useProgram(q.p.p); gl.bindVertexArray(q.vao); gl.uniformMatrix4fv(q.p.u.VP, false, PV); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(q.p.u.T, 0);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
@@ -6309,8 +6451,11 @@ else{float a=exp(-pow((uv.x-.5)*7.,2.))*smoothstep(0.,.25,uv.y)*smoothstep(1.,.7
     // pictures of panels no longer up: let go
     const live = new Set(panels.map(pn => pn.tex && pn.tex.cv).filter(Boolean)); for (const [cv, t] of st.tex) if (!live.has(cv)) { gl.deleteTexture(t); st.tex.delete(cv); }
   }
-  function end() { for (const t of st.tex.values()) gl.deleteTexture(t); st.tex.clear(); st.layer = null; st.sess = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
-  return {layer, place, draw, pickRoom, end, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; }};
+  function end() { mFree(); for (const t of st.tex.values()) gl.deleteTexture(t); st.tex.clear(); st.layer = null; st.sess = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  return {layer, place, draw, pickRoom, end, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
+    facing: C => Math.atan2(st.T[0] - C[0], -(st.T[2] - C[2])),   // (which way the cube stands from you)
+    out: pPut, model: mPut, modelOn: () => !!st.m, modelHit: mHit, get spin() { return st.m ? st.m.spin : 0; }, set spin(v) { if (st.m) st.m.spin = v; }, hold(on) { if (st.m) st.m.held = !!on; },
+    outInfo: () => st.m && {kind: st.m.kind, moving: !!st.m.A, size: +(st.m.k * (st.m.kind === 'parcel' ? st.m.big : st.m.R * 2)).toFixed(3), at: st.m.at.map(e => +e.toFixed(3)), shadow: !!st.m.shOk, parts: st.m.D ? st.m.D.length : 1}};
 })();
 
 /* ---------- walk-in room: the block's parcels set out on library shelves, walked through in first person ---------- */
@@ -13300,13 +13445,13 @@ const FEED = (() => {
     F.W = F.H = 0; size();
     load(h != null && h >= 0 ? h : mode === 'block' && want >= 0 ? want : tipH);
   }
-  function close(toHall = true) {
+  function close(toHall = true, here = false) {   // (here: the cube stays at the block it shows, the card you picked up with it)
     if (!F.on) return; const hb = toHall && F.hall != null ? F.hall : null; F.hall = null;
     F.on = false; window.__feedOn = false; F.ask++; closeFacts(); wipe(); status(''); if (F.gal) { F.h = F.gal.back.h; F.gal = null; } $i.blur(); $y.classList.remove('on'); $b.style.transform = '';
     document.body.classList.remove('feed'); $th.classList.remove('on'); thSay();
     if (paused && !document.hidden) { paused = false; lastFT = 0; requestAnimationFrame(frame); }   // (the cube rested while the feed was up)
     if (hb != null) roomEnter(hb);   // (it was opened from a hall's bitmap sign: back into that hall)
-    else if (F.h >= 0) go(F.h);
+    else if (F.h >= 0 && !here) go(F.h);
   }
   if (window.ResizeObserver) new ResizeObserver(() => { if (F.on) size(); }).observe($s); else addEventListener('resize', () => { if (F.on) size(); });
   // the feed's page never slides: a box being typed in or a link reached with Tab is not allowed to scroll it (cards wait off to the sides, and would be dragged into view)
@@ -13972,7 +14117,7 @@ o=vec4(c,1.);}`;
     $f.scrollTop = 0; $f.classList.add('on');
   }
   function unpick() { A.sel = null; $f.classList.remove('on'); if (A.xr) dropPanels(q => q.kind === 'facts'); }
-  function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex && q.kind !== 'plate') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
+  function dropPanels(f) { const X = A.xr; if (!X) return; for (const q of X.panels) if (f(q) && q.tex && q.kind !== 'plate' && q.kind !== 'blk') gl.deleteTexture(q.tex); X.panels = X.panels.filter(q => !f(q)); }
 
   /* ---- a block ---- */
   function say(a, b) { $y.innerHTML = a ? vwEsc(a) + (b ? '<small>' + vwEsc(b) + '</small>' : '') : ''; $y.classList.toggle('on', !!a); A.said = a ? [a, b || ''] : null; if (A.xr) A.xr.say = A.said; }
@@ -14017,7 +14162,7 @@ o=vec4(c,1.);}`;
     cancelAnimationFrame(A.raf); A.raf = 0; unpick();
     s.addEventListener('end', () => { const X = A.xr; A.xr = null; try { CUBEVR.end(); } catch (e) {}
       if (X && X.homeTex) for (const t of Object.values(X.homeTex)) gl.deleteTexture(t);
-      if (X && X.mode === 'cube') { close(); try { if (FEED.on()) FEED.close(false); } catch (e) {} return; }   // (out of the headset at the cube: the cube on screen, its card up)
+      if (X && X.mode === 'cube') { const t = X.selT; close(); try { if (FEED.on()) FEED.close(false, true); } catch (e) {} try { if (t && inst.includes(t)) select(t); } catch (e) {} return; }   // (out of the headset at the cube: the cube on screen, the card of what you picked up)
       if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.plateTex) gl.deleteTexture(X.plateTex); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
     s.addEventListener('selectstart', e => xrSel(e, 'start')); s.addEventListener('selectend', e => xrSel(e, 'end')); s.addEventListener('select', e => xrSel(e, 'tap'));
     s.requestAnimationFrame(xrFrame);
@@ -14025,13 +14170,19 @@ o=vec4(c,1.);}`;
   const rayOf = (fr, src) => { const P = fr.getPose(src.targetRaySpace, A.xr.ref); if (!P) return null; const m = P.transform.matrix; return {o: [m[12], m[13], m[14]], d: [-m[8], -m[9], -m[10]]}; };
   function xrSel(e, how) {
     const X = A.xr; if (!X || !X.C) return; const R = rayOf(e.frame, e.inputSource); if (!R) return;
-    if (how === 'start') { X.hold = {src: e.inputSource, az: Math.atan2(R.d[0], -R.d[2]), spin0: A.spin, yaw0: X.mode === 'cube' ? CUBEVR.yaw : 0, moved: false}; return; }
-    if (how === 'end') { X.hold = null; return; }
+    const outOn = X.mode === 'cube' && CUBEVR.modelOn();
+    const onRow = X.mode === 'cube' && X.panels.some(pn => pn.kind === 'blk' && panelHit(pn, R));
+    if (how === 'start') { X.hold = {src: e.inputSource, az: Math.atan2(R.d[0], -R.d[2]), spin0: A.spin, yaw0: X.mode === 'cube' ? CUBEVR.yaw : 0, out: outOn && !onRow, spin1: outOn ? CUBEVR.spin : 0, row: onRow ? X.rowOff : null, moved: false}; if (outOn && !onRow) CUBEVR.hold(true); return; }
+    if (how === 'end') { if (X.hold && X.hold.row != null) X.rowTo = Math.round(X.rowOff); X.hold = null; if (X.mode === 'cube') CUBEVR.hold(false); return; }
     if (X.hold && X.hold.moved) return;   // (a pull that turned the art round you, not a tap)
     // the keypad, the block plate, a facts panel, then a piece
-    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'home') return swap(); if (pn.kind === 'facts' && X.mode === 'cube') { X.selT = null; try { select(null); } catch (e) {} return unpick(); } if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
+    for (const pn of X.panels.slice().reverse()) { const u = panelHit(pn, R); if (!u) continue; if (pn.kind === 'kp') return kpPress(u); if (pn.kind === 'home') return swap(); if (pn.kind === 'blk') { if (pn.it.cur) return kpOpen(); if (pn.it.go) { cubeBack(); pn.it.go(); } return; } if (pn.kind === 'facts' && X.mode === 'cube') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3] && X.mdlSt && X.mdlSt.id) { A.showOk.add(X.mdlSt.id); return cubeModel(X.selT, true); } return cubeBack(); } if (pn.kind === 'facts') { const b = pn.btn; if (b && u[0] >= b[0] && u[0] <= b[2] && u[1] >= b[1] && u[1] <= b[3]) { A.showOk.add(pn.p.id); xrFacts(pn.p); return; } return unpick(); } }
     if (plateHit(R)) return kpOpen();
-    if (X.mode === 'cube') { const t = CUBEVR.pickRoom(R.o, R.d); if (!t || t === X.selT) { X.selT = null; try { select(null); } catch (e) {} return unpick(); } X.selT = t; try { select(t); } catch (e) {} return cubeFacts(R); }
+    if (X.mode === 'cube') {
+      if (CUBEVR.modelHit(R.o, R.d)) return;   // (a tap on what is out: it stays out)
+      const t = CUBEVR.pickRoom(R.o, R.d); if (!t || t === X.selT) return cubeBack();
+      X.selT = t; X.mdlSt = null; try { select(t); } catch (e) {} cubeFacts(R); return cubeOut(t, R);
+    }
     const p = hit(R.o, R.d, X.C); if (!p || p === A.sel) return unpick(); pick(p);
   }
   function panelHit(pn, R) {
@@ -14081,31 +14232,143 @@ o=vec4(c,1.);}`;
     const az = (X.anch || 0) - .42, a = calm() ? 1 : .78 + .22 * Math.sin(t / 1000 * 2.2);
     return Object.assign(panelAt(az, -.5, 1.05, .2, .2), {kind: 'home', tex: X.homeTex[k], a, round: true});
   }
-  async function cubeTo(h) { try { if (room) await roomExit(); if (h >= 0 && !(cur && cur.height === h)) go(h); } catch (e) {} }   // (the cube shows the block; out of a hall first)
+  async function cubeTo(h) { try { if (A.xr && A.xr.mode === 'cube' && h !== (cur && cur.height)) cubeBack(); if (room) await roomExit(); if (h >= 0 && !(cur && cur.height === h)) go(h); } catch (e) {} }   // (the cube shows the block; out of a hall first)
   function swap() {
     const X = A.xr; if (!X || typeof CUBEVR === 'undefined') return; const s = X.s;
-    dropPanels(q => q.kind === 'facts' || q.kind === 'kp'); unpick(); X.selT = null;
+    dropPanels(q => q.kind === 'facts' || q.kind === 'kp'); unpick(); X.selT = null; X.mdlSt = null; X.mdlAsk = (X.mdlAsk || 0) + 1; CUBEVR.model(null);
     if (X.mode !== 'cube') {
       try { s.updateRenderState({baseLayer: CUBEVR.layer(s, X.ar)}); } catch (e) { return; }
       X.mode = 'cube'; CUBEVR.place(X.C, X.look || 0, X.floorY); cubeTo(A.h);
     } else { try { select(null); } catch (e) {} X.mode = 'art'; s.updateRenderState({baseLayer: X.artLayer}); }
   }
-  function cubeFacts(R) {   // the card the screen now shows for the parcel, as a panel beside where you pointed
-    const X = A.xr; dropPanels(q => q.kind === 'facts'); const cn = document.getElementById('cn'), cr = document.getElementById('cr'), F = [];
+  function cubeFacts(R) {   // the card the screen now shows for the parcel, as a panel beside what came out (a 3D model's state first)
+    const X = A.xr; if (!X || !R) return; X.factsR = R; dropPanels(q => q.kind === 'facts'); const cn = document.getElementById('cn'), cr = document.getElementById('cr'), F = [];
     if (cr) for (const r of cr.children) { const p = [...r.children].map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean); if (p.length) F.push(p.length > 1 ? [p[0], p.slice(1).join(' ')] : ['', p[0]]); }
-    const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', L = F.slice(0, 12), Hc = 140 + L.length * 64 + 40, cut = v => v.length > 46 ? v.slice(0, 20) + '…' + v.slice(-20) : v;
+    const S = X.mdlSt; if (S && S.line) F.unshift(['3D model', S.line]);
+    const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', L = F.slice(0, 12), btn = !!(S && S.btn), Hc = 140 + L.length * 64 + (btn ? 110 : 40), MONO = 'ui-monospace,Menlo,monospace';
+    const fit = (x, v, w, px) => { let f = px; x.font = '600 ' + f + 'px ' + MONO; while (x.measureText(v).width > w && f > 18) x.font = '600 ' + --f + 'px ' + MONO; if (x.measureText(v).width <= w) return v; let n = v.length; while (n > 8 && x.measureText(v.slice(0, n >> 1) + '…' + v.slice(-(n >> 1))).width > w) n -= 2; return v.slice(0, n >> 1) + '…' + v.slice(-(n >> 1)); };   // (a long value: smaller, then cut in its middle, never over its name)
     const tex = canvasPanel(1024, Hc, x => {
-      x.textBaseline = 'middle'; x.font = '700 30px ui-monospace,Menlo,monospace'; x.fillStyle = '#ffb04a'; x.fillText(cut(T.toUpperCase()), 44, 64);
-      L.forEach(([a, b], k) => { const y = 140 + k * 64; x.fillStyle = '#9a8a72'; x.font = '600 24px ui-monospace,Menlo,monospace'; x.textAlign = 'left'; x.fillText(cut(a.toUpperCase()).slice(0, 22), 44, y); x.fillStyle = '#f3ead8'; x.font = '600 26px ui-monospace,Menlo,monospace'; x.textAlign = 'right'; x.fillText(cut(b), 980, y); x.textAlign = 'left'; });
+      x.textBaseline = 'middle'; x.fillStyle = '#ffb04a'; x.fillText(fit(x, T.toUpperCase(), 936, 30), 44, 64);
+      L.forEach(([a, b], k) => { const y = 140 + k * 64; x.fillStyle = '#9a8a72'; const lb = fit(x, a.toUpperCase(), 330, 24); x.textAlign = 'left'; x.fillText(lb, 44, y); const lw = a ? x.measureText(lb).width + 28 : 0; x.fillStyle = k === 0 && S && S.line ? '#ffd29a' : '#f3ead8'; const vv = fit(x, b, 936 - lw, 26); x.textAlign = 'right'; x.fillText(vv, 980, y); x.textAlign = 'left'; });
+      if (btn) { const y = 140 + L.length * 64 + 30; x.fillStyle = 'rgba(247,147,26,.16)'; x.fillRect(372, y - 4, 280, 68); x.fillStyle = '#ffd29a'; x.font = '700 28px ' + MONO; x.textAlign = 'center'; x.fillText('SHOW IT', 512, y + 30); x.textAlign = 'left'; }
     });
     const az = Math.atan2(R.d[0], -R.d[2]), el = Math.max(-.4, Math.min(.4, Math.asin(Math.max(-1, Math.min(1, R.d[1])))));
-    X.panels.push(Object.assign(panelAt(az + .38, el, 1.5, 1.1, Hc / 1024 * 1.1), {kind: 'facts', tex, p: null, btn: null}));
+    X.panels.push(Object.assign(panelAt(az + .38, el, 1.5, 1.1, Hc / 1024 * 1.1), {kind: 'facts', tex, p: null, btn: btn ? [372 / 1024, (Hc - 84) / Hc, 652 / 1024, (Hc - 16) / Hc] : null}));
+  }
+  // (30 Nov 2026, bitmap22: "the blocks at the top including the current block could sit up above so we can drag them and select them
+  // too or enter a block number on current block number") THE BLOCK ROW IN A HEADSET: the screen's row of blocks (the ones still
+  // waiting on the left, NEXT, then the mined ones going back) as cards in a curve above the cube. Pull it sideways to go along it
+  // (older blocks are asked of mempool.space as they come into it, fifteen at a time, as the screen's row asks); tap a card for its
+  // block in the cube; tap the card of the block the cube shows to type a block number
+  const ROW_N = 9, ROW_MID = 4, ROW_STEP = .165, ROW_W = .35, ROW_H = .42;
+  function rowAll() {   // what the row holds: the waiting blocks (up to four), then the mined ones from the newest down
+    const nf = Math.min(futBlocks.length, 4), top0 = pastBlocks.length ? pastBlocks[0].height : tipH;
+    const curI = mode === 'live' ? (wsLive && liveIdx < nf ? nf - 1 - liveIdx : nf - 1) : want >= 0 && top0 >= 0 ? nf + top0 - want : -1;
+    return {nf, top0, n: nf + Math.max(0, top0 + 1), curI};
+  }
+  function rowItem(R, i) {
+    if (i < 0 || i >= R.n) return null;
+    if (i < R.nf) {
+      const k = R.nf - 1 - i, m = futBlocks[k]; if (!m) return null; const full = m.blockVSize / BLOCK_VB, over = full > 1.02, lo = m.feeRange[0], hi = m.feeRange[m.feeRange.length - 1], hv = !over && tipH >= 0 && isHalving(tipH + 1 + k);
+      return {key: 'f' + k + '|' + m.medianFee + '|' + m.nTx + '|' + (i === R.curI), head: k === 0 ? 'NEXT' : over ? '+' + fmt(Math.ceil(full)) + ' blocks' : '+' + k, lines: ['~' + r1(m.medianFee) + ' sat/vB', r1(lo) + '-' + r1(hi), (m.blockSize / 1e6).toFixed(2) + ' MB', fmt(m.nTx) + ' txs'],
+        col: hv ? TILE_HALVING : k === 0 ? TILE_NEXT : TILE_WAIT, fill: full, cur: i === R.curI, go: over ? null : () => goLiveIdx(k)};
+    }
+    const h = R.top0 - (i - R.nf), b = blockAt(h), col = isHalving(h) ? TILE_HALVING : TILE_MINED;
+    if (!b) return {key: 'p' + h + '|-|' + (i === R.curI), h, head: fmt(h), lines: ['loading…'], col, fill: 1, cur: i === R.curI, go: () => go(h), want: true};
+    const x = b.extras || {}, fr = x.feeRange || [];
+    return {key: 'p' + h + '|' + x.medianFee + '|' + (i === R.curI), h, head: fmt(h), lines: [x.medianFee != null ? '~' + r1(x.medianFee) + ' sat/vB' : '', fr.length ? r1(fr[0]) + '-' + r1(fr[fr.length - 1]) : '', (b.size / 1e6).toFixed(2) + ' MB', fmt(b.tx_count) + ' txs'].filter(Boolean),
+      col, fill: b.weight / 4e6, cur: i === R.curI, go: () => go(h)};
+  }
+  function rowCard(it) {   // a card's picture, as the screen's: its colour, filled as far as the block is full, its words; the block the cube shows lit up
+    const X = A.xr, C = X.rowCv || (X.rowCv = new Map()); let c = C.get(it.key); if (c) { c.used = performance.now(); return c; }
+    c = document.createElement('canvas'); c.width = 300; c.height = 360; const x = c.getContext('2d'), W = 300, H = 360, f = Math.max(.04, Math.min(1, it.fill || 0)), M = 'ui-monospace,Menlo,monospace';
+    x.fillStyle = 'rgba(10,8,6,.96)'; x.fillRect(0, 0, W, H);
+    x.fillStyle = it.col; x.globalAlpha = .9; x.fillRect(0, 0, W, 26); x.globalAlpha = 1;   // (its top, as the screen's card's lid)
+    const g = x.createLinearGradient(0, H, 0, 26 + (H - 26) * (1 - f)); g.addColorStop(0, 'rgba(0,0,0,.25)'); g.addColorStop(1, it.col); x.fillStyle = g; x.globalAlpha = .85; x.fillRect(0, 26 + (H - 26) * (1 - f), W, (H - 26) * f); x.globalAlpha = 1;
+    x.lineWidth = it.cur ? 10 : 4; x.strokeStyle = it.cur ? '#fff4dc' : it.col; x.strokeRect(it.cur ? 5 : 2, it.cur ? 5 : 2, W - (it.cur ? 10 : 4), H - (it.cur ? 10 : 4));
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.shadowColor = 'rgba(0,0,0,.85)'; x.shadowBlur = 6;
+    x.fillStyle = '#fff'; x.font = '800 44px ' + M; let hd = it.head; while (x.measureText(hd).width > W - 24 && x.font.match(/(\d+)px/)[1] > 22) x.font = '800 ' + (+x.font.match(/(\d+)px/)[1] - 2) + 'px ' + M; x.fillText(hd, W / 2, 82);
+    x.font = '700 30px ' + M; it.lines.forEach((l, k) => x.fillText(l, W / 2, 150 + k * 48));
+    c.used = performance.now(); C.set(it.key, c);
+    if (C.size > 64) { const L = [...C.entries()].sort((a, b) => a[1].used - b[1].used); for (const [k] of L.slice(0, C.size - 48)) C.delete(k); }
+    return c;
+  }
+  function rowPanels(t) {
+    const X = A.xr, R = rowAll(); if (!(R.n > 0)) return;
+    const key = R.curI + '|' + (cur ? cur.height : -1); if (X.rowKey !== key) { X.rowKey = key; X.rowTo = R.curI >= 0 ? R.curI - ROW_MID : X.rowTo != null ? X.rowTo : R.nf - ROW_MID; if (X.rowOff == null) X.rowOff = X.rowTo; }   // (a new block in the cube: the row comes round to it)
+    const held = X.hold && X.hold.row != null; X.rowTo = Math.max(-ROW_MID, Math.min(R.n - 1 - ROW_MID, X.rowTo));
+    if (!held) X.rowOff += (X.rowTo - X.rowOff) * (calm() ? 1 : .18);
+    const az0 = CUBEVR.facing(X.C), i0 = Math.floor(X.rowOff) - 1; let ask = null;
+    for (let i = i0; i <= i0 + ROW_N + 1; i++) {
+      const it = rowItem(R, i); if (!it) continue; const u = i - X.rowOff - ROW_MID, a = Math.max(0, 1 - Math.max(0, Math.abs(u) - ROW_MID + .5) / 1.2); if (a <= .02) continue;
+      if (it.want && ask == null) ask = it.h;
+      const pn = Object.assign(panelAt(az0 + u * ROW_STEP, .2, 2.4, ROW_W, ROW_H), {kind: 'blk', it, tex: {cv: rowCard(it)}, a: a * .97});
+      X.panels.splice(1, 0, pn);   // (under the panels you open, over the plate)
+    }
+    if (ask != null && performance.now() - (X.rowAsk || 0) > 1500) { X.rowAsk = performance.now(); wantOlder(ask); }   // (gently: one ask at a time)
+  }
+  function cubeBack() {   // what is out goes back, its facts with it
+    const X = A.xr; if (!X) return; X.selT = null; X.mdlSt = null; X.mdlAsk = (X.mdlAsk || 0) + 1; try { CUBEVR.model(null); } catch (e) {} try { select(null); } catch (e) {} unpick();
+  }
+  // (30 Nov 2026, bitmap22: "Same could happen for any block we tap - it could come out in front of us and spin slowly - the
+  // information card beside it") the parcel you tap flies out of the cube to just in front of you, a little to the left of where you
+  // pointed, its facts to the right; a 3D model's then comes to life
+  function cubeOut(t, R) {
+    const X = A.xr, H = X.head || X.C, az = Math.atan2(R.d[0], -R.d[2]) - .3, el = -.08, ce = Math.cos(el);
+    const P = [H[0] + Math.sin(az) * ce, H[1] + Math.sin(el), H[2] - Math.cos(az) * ce], from = R.o.map((e, a) => e + R.d[a] * 2.2);
+    try { CUBEVR.out(t, {P, from}); } catch (e) {}
+    cubeModel(t, false);
+  }
+  // the 3D model a parcel holds: {id, ct, bytes} (bytes: its file, when it came with the block), or none. A delegate that shows a model:
+  // that model (its type asked of ordinals.com once, for the first delegate in it)
+  async function modelIn(t) {
+    const ins = t.ins || [], ids = t.ordIds || []; let dg = false;
+    for (let k = 0; k < ins.length; k++) {
+      const e = ins[k], ct = String(e.ct || '').split(';')[0].trim().toLowerCase();
+      if (MODEL.test(ct)) return {id: ids[k] || t.id + 'i' + e.i, ct, bytes: t.mdl || null};
+      if (e.del && e.dg && !dg) { dg = true; const m = await galGet('/r/inscription/' + e.dg), c2 = String(m && m.content_type || '').split(';')[0].trim().toLowerCase(); if (MODEL.test(c2)) return {id: e.dg, ct: c2, bytes: null}; }
+    }
+    return null;
+  }
+  // a model's file, read for drawing: one that moves by itself as the hall plays it; else still, with its full materials
+  async function modelFrom(u8) {
+    const mv = mdlMoving(u8);
+    if (mv) { const M2 = await mdlAnim(u8); if (M2 && !M2.big && M2.anims && M2.anims.length) return {A: M2}; }
+    const gltf = u8.length >= 4 && new DataView(u8.buffer, u8.byteOffset, 4).getUint32(0, true) === 0x46546c67 || /^(\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...u8.subarray(0, 16)));
+    const M = gltf ? mdlParse(u8) : {j: {}}; if (!M) return null;
+    if (M.dr && !(await mdlUndraco(M))) return null;
+    const T = await mdlShrink(gltf ? await mdlTris(M) : await (objLike(u8) ? objTris(u8) : stlTris(u8))); if (!T) return null;
+    return {T, j: M.j, gltf, imgs: gltf ? await mdlTexAll(M, M.j.materials || [], T.groups.keys()) : new Map(), big: !!mv};
+  }
+  // (30 Nov 2026, bitmap22: "Tap a model and see it in vr", "the model comes to life") read only (nothing in it runs); shown only once the
+  // Family Guard has checked the pictures inside it, as everywhere: one that may be adult never shows; in Family mode, or when it
+  // could not be checked, it waits for SHOW IT on its facts
+  async function cubeModel(t, force) {
+    const X = A.xr; if (!X || !t) return; const my = X.mdlAsk = (X.mdlAsk || 0) + 1, live = () => A.xr === X && X.mdlAsk === my && X.selT === t && X.mode === 'cube';
+    const set = (line, btn, id) => { if (!live()) return; X.mdlSt = line ? {line, btn: !!btn, id} : null; cubeFacts(X.factsR); };
+    let M = null; try { M = await modelIn(t); } catch (e) {} if (!live() || !M) return;
+    let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…');
+    try {
+      const K = await mdlKind(id); if (!live()) return;
+      if (K && K.empty) return set('a 3D file with no shape in it');
+      if (K && K.ptr) { id = K.ptr.id; ct = String(K.ptr.ct || '').split(';')[0].trim().toLowerCase(); bytes = null; if (!MODEL.test(ct)) return set('it points to a file that is not a 3D model'); }
+      if (!force) set('checking it first…');
+      const v = window.FamilyGuard ? await mdlVerdict(id, ct) : /^model\/(stl|obj)\b/.test(ct) ? 'ok' : 'unchecked'; if (!live()) return;
+      if (v === 'adult') return set('hidden: it may be adult (18+)');
+      if (!A.showOk.has(id) && (v !== 'ok' || (window.FamilyGuard && FamilyGuard.strict()))) return set(v !== 'ok' ? 'hidden: it could not be checked' : 'hidden: Family mode is on', true, id);
+      set('reading it…');
+      const b = bytes || await galGet('/content/' + id, 'bytes'), u8 = b instanceof Uint8Array ? b : new Uint8Array(b); if (!live()) return;
+      const o = await modelFrom(u8);
+      if (!live()) { if (o && o.imgs) for (const im of o.imgs.values()) if (im && im.close) im.close(); return; }
+      if (!o) return set('its file could not be read');
+      CUBEVR.model(o); set(o.big ? 'it moves by itself, but is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles)' : '');
+    } catch (e) { set('its file could not be read just now'); }
   }
   function xrFrame(t, fr) {
     const X = A.xr; if (!X) return; X.s.requestAnimationFrame(xrFrame);
     const pose = fr.getViewerPose(X.ref); if (!pose) return;
     const m = pose.transform.matrix, head = [m[12], m[13], m[14]], fw = [-m[8], -m[9], -m[10]];
-    if (!X.C) { X.C = head.slice(); X.floorY = X.floor ? 0 : head[1] - 1.6; }
+    if (!X.C) { X.C = head.slice(); X.floorY = X.floor ? 0 : head[1] - 1.6; } X.head = head;
     // round and round: your turning, kept whole (never jumping back at the half turn); a held pull turns the art round you
     // (the block plate and the house button stay where they are as you look about, and come round with you only when you turn well
     // away from them: more than 40 degrees)
@@ -14115,16 +14378,16 @@ o=vec4(c,1.);}`;
     for (const src of X.s.inputSources) {
       const R = rayOf(fr, src); if (!R) continue;
       if (src.targetRayMode === 'tracked-pointer') { const az = Math.atan2(R.d[0], -R.d[2]), el = Math.asin(Math.max(-1, Math.min(1, R.d[1]))), X1 = [Math.cos(az), 0, Math.sin(az)]; X.rays.push({P: R.o.map((e, j) => e + R.d[j] * .6), X: X1, Y: R.d, len: 1.2}); }
-      if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; if (X.mode === 'cube') CUBEVR.yaw = X.hold.yaw0 - d * 2.5; else A.spin = X.hold.spin0 - d * 2.5; }
-      const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) { if (X.mode === 'cube') CUBEVR.turn(-gp.axes[2] * 1.6 / 60); else A.spin += gp.axes[2] * 1.6 / 60; }
+      if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; if (X.mode === 'cube') { if (X.hold.row != null) X.rowOff = X.rowTo = X.hold.row - d / ROW_STEP; else if (X.hold.out && CUBEVR.modelOn()) CUBEVR.spin = X.hold.spin1 + d * 2.5; else if (!X.hold.out) CUBEVR.yaw = X.hold.yaw0 - d * 2.5; } else A.spin = X.hold.spin0 - d * 2.5; }
+      const gp = src.gamepad; if (gp && gp.axes && gp.axes.length >= 4 && Math.abs(gp.axes[2]) > .2) { if (X.mode === 'cube') { if (CUBEVR.modelOn()) CUBEVR.spin += gp.axes[2] * 1.6 / 60; else CUBEVR.turn(-gp.axes[2] * 1.6 / 60); } else A.spin += gp.axes[2] * 1.6 / 60; }
     }
     // the block plate, on the floor in front of you; and a word while a block is read (or has no art), in front of you
-    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say' && q.kind !== 'home');
+    X.panels = X.panels.filter(q => q.kind !== 'plate' && q.kind !== 'say' && q.kind !== 'home' && q.kind !== 'blk');
     if (X.say) { const key = X.say.join('|'); if (!X.sayP || X.sayP.key !== key) { if (X.sayP) gl.deleteTexture(X.sayP.tex); const [a, b] = X.say; X.sayP = {key, tex: canvasPanel(1024, 200, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 40px ui-monospace,Menlo,monospace'; x.fillText(a, 512, b ? 78 : 100); if (b) { x.fillStyle = '#9a8a72'; x.font = '600 28px ui-monospace,Menlo,monospace'; x.fillText(b, 512, 138); } })}; }
       X.panels.push(Object.assign(panelAt(yw, -.08, 1.6, 1.1, .215), {kind: 'say', tex: X.sayP.tex})); }
     else if (X.sayP) { gl.deleteTexture(X.sayP.tex); X.sayP = null; }
     { const az = X.anch || 0, P = [X.C[0] + Math.sin(az) * .8, X.floorY + .01, X.C[2] - Math.cos(az) * .8]; X.panels.unshift({kind: 'plate', P, X: [Math.cos(az), 0, Math.sin(az)], Y: [Math.sin(az), 0, -Math.cos(az)], w: .7, h: .2, tex: plateTex()}); }
-    if (typeof CUBEVR !== 'undefined') X.panels.push(homePanel(t));
+    if (typeof CUBEVR !== 'undefined') { if (X.mode === 'cube') try { rowPanels(t); } catch (e) {} X.panels.push(homePanel(t)); }
     const L = fr.session.renderState.baseLayer, views = pose.views.map((v, k) => { const vp = L.getViewport(v); return {fb: L.framebuffer, vp: [vp.x, vp.y, vp.width, vp.height], Pm: Array.from(v.projectionMatrix), V: Array.from(v.transform.inverse.matrix), eye: [v.transform.position.x, v.transform.position.y, v.transform.position.z], clear: k === 0, floor: X.floorY}; });
     if (X.mode === 'cube') { try { CUBEVR.draw(views, X.panels, X.rays, X.ar); } catch (e) { frameErr(e); } return; }
     frameDraw(views, X.C, [yw, Math.asin(Math.max(-1, Math.min(1, fw[1])))], X.ar);
@@ -14154,7 +14417,7 @@ o=vec4(c,1.);}`;
     const S = A.on ? slots() : [], one = p => ({n: p.n, block: p.h, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined}), B = [];
     for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) if (B[B.length - 1] !== p.h) B.push(p.h); }
     return {open: A.on, block: A.on && A.h >= 0 ? A.h : null, reading: A.on ? (A.readR != null ? A.readR : A.readL != null ? A.readL : null) : null, notReadYet: A.on ? [A.failL, A.failR].filter(Boolean).map(f => f.h) : undefined, error: A.on && A.err || undefined, said: A.on && A.said ? A.said.filter(Boolean).join(': ') : undefined,
-      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, blocks: B, newestReached: A.on ? A.newest : null, firstInscriptionReached: A.on ? !!A.oldest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
+      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, headsetView: A.xr ? A.xr.mode || 'art' : null, headsetOut: A.xr && A.xr.mode === 'cube' && typeof CUBEVR !== 'undefined' ? CUBEVR.outInfo() : null, blocks: B, newestReached: A.on ? A.newest : null, firstInscriptionReached: A.on ? !!A.oldest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
       ahead: A.front ? one(A.front) : null, placed: S.map(s => one(s.p)),
       picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
@@ -21282,7 +21545,7 @@ window.AgentKit = window.AgentKit || (() => {
         await wait(600); await until(() => { const c = FEED.state().card; return !c || c.shows !== 'still being read'; }, 5000);   // (28 Nov 2026: the card says what it shows once its file type is known; a slow one is given as "still being read")
         if (facts === true) { if (!FEED.factsOn()) FEED.facts(); } else if (facts === false) FEED.closeFacts();
         return FEED.state(); }},
-    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
+    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, headsetView, headsetOut, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (headset: VR or AR while a person wears one; headsetView: art or cube (in a headset the glowing house button, low on the left, swaps them: the cube stands on the floor in front of the person, a tap brings a parcel out in front of them with its facts beside it, a 3D model’s parcel its model itself, and the block row floats above the cube); headsetOut: what is out in front of them, {kind: parcel or model, moving}; block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
       run: async ({open, block, pick, facts}) => {
         if (open === false || open === 'false') { ART.close(); await wait(400); return ART.info(); }
         if (tipH < 0) return {ok: false, error: 'the newest block is not known yet'};
