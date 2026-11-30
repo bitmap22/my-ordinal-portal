@@ -1,4 +1,4 @@
-# One-off, test only (piece 2: the console lower, growing down, whole names, a balanced last row; branch vr-console-fit): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (piece 3: the floor under you; branch vr-floor): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -94,20 +94,11 @@ async def main():
         await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
         await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
         await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
-        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'c1-front-cube-whole')
-        await pg.evaluate('X.turn(0, -0.35)'); await pg.wait_for_timeout(2000); await shot(pg, 'c2-front-looking-down')
-        for k, nm in [(1, 'tokens'), (2, 'transactions'), (0, 'inscriptions')]:
-            await pg.evaluate('X.turn(0, -0.35)'); await pg.wait_for_timeout(800); await tapAt(pg, await pg.evaluate(CONAT + f'({610 + k * 390}, 71)')); await pg.wait_for_timeout(2500)
-            await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(1500); await shot(pg, f'c3{k}-front-{nm}-tab')
-            await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(1500); await shot(pg, f'c4{k}-console-{nm}-tab')
-            if k == 2:   # a type on the short last row (right side, set in the middle)
-                for nmc in ['regular', 'coinbase']:
-                    at = await step('chipat', pg.evaluate(CHIPAT + f"('{nmc}')")); print('CHIP', nmc, json.dumps(at), flush=True)
-                    await tapAt(pg, at); await pg.wait_for_timeout(2500)
-                    print('PIN', nmc, await step('pin', pg.evaluate('pinK != null ? TYPES[pinK].name : null')), json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
-                await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'c5-coinbase-out')
-        await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(1000); await tapAt(pg, await pg.evaluate(HOMEAT)); await pg.wait_for_timeout(3000)
-        print('HOUSE', await step('v', pg.evaluate('ART.info().headsetView')), flush=True)
-        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(2000)
+        await pg.evaluate('X.turn(0, -1.35)'); await pg.wait_for_timeout(2500); await shot(pg, 'f1-at-your-feet')
+        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(2000); await shot(pg, 'f2-front')
+        await pg.evaluate('X.turn(-1.6, -0.6)'); await pg.wait_for_timeout(2000); await shot(pg, 'f3-left-down')
+        await pg.evaluate('X.turn(3.1416, -0.6)'); await pg.wait_for_timeout(2000); await shot(pg, 'f4-behind-down')
+        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(4000)
+        await pg.evaluate("FEED.close && FEED.close()"); await pg.wait_for_timeout(3000); await shot(pg, 'f5-screen-cube-as-before')
         await c.close(); await b.close()
 asyncio.run(main())
