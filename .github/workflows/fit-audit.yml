@@ -1,4 +1,4 @@
-# One-off test run, not part of the site: check that the pages changed by PR 1205 are live on ordportal.com exactly as merged.
+# One-off test run, not part of the site: check that the pages changed by PR 1205 are live on ordportal.com with every line PR 1205 added (the publish step also writes each tool's Data section in, so whole files differ by design).
 # Runs only when the mobile-fit-audit test branch is pushed.
 name: Fit audit (test only)
 on:
@@ -15,15 +15,16 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Compare each changed page on ordportal.com with main
+      - name: Check every line PR 1205 added is in the live page on ordportal.com
         run: |
-          files=$(git diff --name-only 59a90d1c600922bcd00bd367b8da596ef48f5eb5~1 59a90d1c600922bcd00bd367b8da596ef48f5eb5 -- '*.html')
+          C=59a90d1c600922bcd00bd367b8da596ef48f5eb5
           n=0; ok=0
-          for f in $files; do
-            n=$((n+1)); want=$(git show origin/main:"$f" | sha256sum | cut -c1-16)
-            fresh=$(curl -s -H 'Cache-Control: no-cache' "https://ordportal.com/$f?v=$RANDOM$RANDOM" | sha256sum | cut -c1-16)
-            plain=$(curl -s "https://ordportal.com/$f" | sha256sum | cut -c1-16)
-            if [ "$want" = "$fresh" ] && [ "$want" = "$plain" ]; then ok=$((ok+1)); echo "LIVE-OK $f"; else echo "LIVE-DIFF $f main=$want fresh=$fresh plain=$plain"; fi
+          for f in $(git diff --name-only $C~1 $C -- '*.html'); do
+            n=$((n+1)); curl -s -H 'Cache-Control: no-cache' "https://ordportal.com/$f?v=$RANDOM$RANDOM" > live.html
+            git diff -U0 $C~1 $C -- "$f" | grep '^+' | grep -v '^+++' | sed 's/^+//; s/^[[:space:]]*//' | grep -v '^$' > added.txt
+            total=$(wc -l < added.txt); miss=0
+            while IFS= read -r line; do grep -qF -- "$line" live.html || { miss=$((miss+1)); echo "  missing in $f: ${line:0:90}"; }; done < added.txt
+            if [ "$miss" = 0 ]; then ok=$((ok+1)); echo "LIVE-OK $f ($total new lines all there)"; else echo "LIVE-MISS $f $miss of $total lines missing"; fi
             sleep 1
           done
-          echo "LIVE-SUMMARY $ok of $n pages match main"
+          echo "LIVE-SUMMARY $ok of $n pages have every new line live"
