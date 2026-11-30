@@ -1,4 +1,4 @@
-# One-off, test only (run 5): the LIVE test copy after PR 1207 (ordportal.com/test/), with its real art list, played like a person;
+# One-off, test only (run 6, a look at why the computer's first pictures wait): the LIVE test copy after PR 1207 (ordportal.com/test/), with its real art list, played like a person;
 # the visit counter is stopped.
 import asyncio, os, json, mimetypes, urllib.request
 from urllib.parse import urlparse, unquote
@@ -38,7 +38,17 @@ async def main():
         c = await b.new_context(viewport={'width': 1600, 'height': 900}, device_scale_factor=1); await c.route('**/*', route); pg = await c.new_page()
         pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
         await step('load', pg.goto('https://ordportal.com/test/block-cube.html#art', wait_until='domcontentloaded', timeout=120000))
-        i = await settle(pg, 120); await shot(pg, '1-newest-art')
+        pg.on('console', lambda m: print('CONSOLE', m.type, m.text[:200], flush=True) if m.type in ('error', 'warning') else None)
+        await pg.wait_for_timeout(20000)
+        D = '''async () => { const i = ART.info(), id = i.placed[0] && i.placed[0].inscription, out = {id, rr: !!window.rr, rrGet: !!(window.rr && window.rr.get), family: !!window.FamilyGuard, cap: !!window.ContentCap};
+          try { const t0 = performance.now(), b = await galGet('/content/' + id, 'bytes'); out.bytes = b && b.length; out.ms = Math.round(performance.now() - t0); out.head = b ? Array.from(b.slice(0, 16)).map(x => x.toString(16).padStart(2, '0')).join('') : null;
+            try { const bm = await createImageBitmap(new Blob([b], {type: 'image/avif'})); out.bitmap = [bm.width, bm.height]; } catch (e) { out.bitmapErr = String(e).slice(0, 160); }
+            try { out.big = window.ContentCap && ContentCap.bigPic(b); out.dims = window.ContentCap && ContentCap.dims(b); } catch (e) { out.capErr = String(e).slice(0, 120); }
+            try { const v = await Promise.race([FamilyGuard.check({bytes: b, type: 'image/avif'}, 'diag-' + id, {soon: true}), new Promise(r => setTimeout(() => r('TIMEOUT 30s'), 30000))]); out.verdict = v; } catch (e) { out.guardErr = String(e).slice(0, 160); }
+          } catch (e) { out.getErr = String(e).slice(0, 200); }
+          return out; }'''
+        print('DIAG', json.dumps(await pg.evaluate(D)), flush=True)
+        i = await settle(pg, 60); await shot(pg, '1-newest-art')
         await c.close()
         # 2. a phone, the same link
         c = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route); pg = await c.new_page()
