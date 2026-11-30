@@ -1,4 +1,4 @@
-# One-off, test only (piece 5: the words on a parcel face; branch parcel-words-fit): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (the console gets the screen's bar: back, LIVE, on, FEES, eye, layers; branch vr-console-nav): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -80,13 +80,14 @@ async def chip(pg, name=None):
     if at: await tapAt(pg, at)
     return n
 STRIPAT = """(k => { """ + PANEL + """ const az = CUBEVR.facing([0, 1.6, 0]) + .36, ph = .8, p = panelAt(az, .09 - ph / 2 / 1.5, 1.5, .95, ph); return at(p, k ? 950 / 1024 : 74 / 1024, 52 / 1024 * .95 / ph); })"""
+NAVST = "({mode, h: cur && cur.height, lens, xray, open: openD, op: document.getElementById('op').classList.contains('on'), eye: document.getElementById('xr').classList.contains('on'), live: document.getElementById('lv').classList.contains('on')})"
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
         await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
         pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-        await step('load', pg.goto(BASE + 'block-cube.html#art=969214', wait_until='domcontentloaded', timeout=120000))
+        await step('load', pg.goto(BASE + 'block-cube.html#art=969219', wait_until='domcontentloaded', timeout=120000))
         for k in range(50):
             await pg.wait_for_timeout(3000)
             try:
@@ -94,16 +95,26 @@ async def main():
                 if i.get('placed') and i.get('reading') is None: break
             except Exception: pass
         await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
-        await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969214', 180)
+        await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
         await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
-        await tab(pg, 0); await chip(pg, 'text'); await outWait(pg, 'OUT text 1')
-        print('WORD', json.dumps(await step('w', pg.evaluate('sel && sel.word'))), flush=True)
-        await pg.evaluate('X.turn(-0.1, -0.08)'); await pg.wait_for_timeout(4000); await shot(pg, 'w1-text-face')
-        for k in range(3):
-            await tapAt(pg, await pg.evaluate(STRIPAT + '(1)')); await pg.wait_for_timeout(3500)
-            print('WORD', k + 2, json.dumps(await step('w', pg.evaluate('sel && sel.word'))), flush=True)
-            await shot(pg, f'w{k + 2}-text-face-next')
-        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(4000)
-        await pg.evaluate("FEED.close && FEED.close()"); await pg.wait_for_timeout(3000); await shot(pg, 'w9-screen-cube')
+        print('START', json.dumps(await step('n', pg.evaluate(NAVST))), flush=True)
+        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(2000); await shot(pg, 'd1-front')
+        await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(2000); await shot(pg, 'd2-console-with-bar')
+        async def press(i, label, look=-0.2, wait=4000):
+            await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(800); await tapAt(pg, await pg.evaluate(NAVAT + f'({i})')); await pg.wait_for_timeout(wait)
+            print(label, json.dumps(await step('n', pg.evaluate(NAVST))), flush=True)
+            await pg.evaluate(f'X.turn(0, {look})'); await pg.wait_for_timeout(2500)
+        await press(4, 'EYE ON'); await shot(pg, 'd3-eye-on')
+        await press(5, 'LAYERS OPEN'); await shot(pg, 'd4-layers-open-and-eye')
+        await press(4, 'EYE OFF'); await shot(pg, 'd5-layers-open-eye-off')
+        await press(5, 'LAYERS SHUT')
+        await press(3, 'LENS SWITCHED'); await shot(pg, 'd6-lens-switched')
+        await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(1500); await shot(pg, 'd7-console-lens-switched')
+        await press(3, 'LENS BACK')
+        await press(0, 'BLOCK BEFORE', wait=3000); await waitCube(pg, 'CUBE AFTER PREV', 120)
+        await press(2, 'BLOCK AFTER', wait=3000); await waitCube(pg, 'CUBE AFTER NEXT', 120)
+        await press(1, 'LIVE', wait=8000); await shot(pg, 'd8-live')
+        await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(1500); await shot(pg, 'd9-console-live')
+        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(2000)
         await c.close(); await b.close()
 asyncio.run(main())
