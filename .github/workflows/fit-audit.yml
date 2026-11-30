@@ -1,5 +1,6 @@
-# One-off test run, not part of the site: real screenshots of the art view on the test copy (branch art-view), with live block
-# data (served on 127.0.0.1, so no visit is counted). Runs only when the mobile-fit-audit test branch is pushed.
+# One-off test run, not part of the site: the art view's stream on the test copy (branch art-view), with live data: the art list
+# made as the GitHub job will make it (the last 18 blocks only, to be gentle), checked against ordinals.com, then real screenshots
+# (served on 127.0.0.1, so no visit is counted). Runs only when the mobile-fit-audit test branch is pushed.
 name: Fit audit (test only)
 on:
   push:
@@ -9,20 +10,29 @@ permissions:
 jobs:
   shots:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           ref: art-view
           path: site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install playwright==1.63.0
+      - name: Make the art list for the last 18 blocks (as the job does, in a folder of its own)
+        run: |
+          sed 's/KEEP = 144, MAX_READ = 150/KEEP = 18, MAX_READ = 18/' site/.github/shelves/build-shelves.js > site/.github/shelves/build-test.js
+          grep -q 'KEEP = 18' site/.github/shelves/build-test.js
+          node site/.github/shelves/build-test.js artdata
+          node -e "const j=require('./artdata/btc/art.json'); console.log('ART-LIST', j.upTo, j.blocks.length, JSON.stringify(j.blocks.map(b=>[b.height, b.art&&b.art.length, b.r])))"
       - name: Serve the site
         run: (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) ; sleep 2
-      - name: Take the screenshots
+      - name: Check the list and take the screenshots
         run: python3 .github/shots/shots.py
       - name: Print the pictures into the log (no files kept)
         if: always()
