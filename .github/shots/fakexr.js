@@ -1,7 +1,7 @@
 // Test only: a headset emulator (the test browser pretends to be a headset), enough of WebXR to drive the art view. The blocks and art are real.
 window.__fakeXR = () => {
   const persp = (f, n, fa) => { const t = 1 / Math.tan(f / 2); return new Float32Array([t, 0, 0, 0, 0, t, 0, 0, 0, 0, (fa + n) / (n - fa), -1, 0, 0, 2 * fa * n / (n - fa), 0]); };
-  const PM = persp(1.6, .05, 100);
+  let PM = persp(1.6, .05, 100);   // (X.fov(f, a): a narrower view, for a close look at a headset's pixel density; a: width over height of an eye)
   const st = {yaw: 0, pitch: 0, head: [0, 1.6, 0], ray: {o: [.2, 1.3, -.2], d: [0, 0, -1]}};
   const rigid = (R, t) => {   // R: 3 columns (camera to world), t: position
     const m = new Float32Array([R[0][0], R[0][1], R[0][2], 0, R[1][0], R[1][1], R[1][2], 0, R[2][0], R[2][1], R[2][2], 0, t[0], t[1], t[2], 1]);
@@ -24,6 +24,7 @@ window.__fakeXR = () => {
   const fire = n => (s.ev[n] || []).forEach(f => f({frame, inputSource: src}));
   return {
     size: (w, h) => { W = w; H = h; },
+    fov: (f, a) => { PM = persp(f, .05, 100); if (a) PM[0] = PM[5] / a; },
     turn: (yaw, pitch) => { st.yaw = yaw; st.pitch = pitch || 0; },
     aimAt: (p) => { const d = p.map((e, a) => e - st.ray.o[a]); st.ray.d = d; },
     aimDir: (d) => { st.ray.d = d; },

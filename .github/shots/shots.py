@@ -1,4 +1,4 @@
-# One-off, test only (resolution review at a Quest 3's pixel density: the cube's tiles, panels; before on main, after on vr-sharp-2): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (resolution review, each eye at 24 pixels a degree like a Quest 3: before on main, after on vr-sharp-2): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -101,17 +101,21 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         for tag, base in [('before', 'http://127.0.0.1:8766/'), ('after', BASE)]:
-            # TEST ONLY: the emulator drawn at a Quest 3's pixel density (2208 x 2208 for each eye over a 92 degree view: 24 pixels a degree; a Quest 3 has 25)
-            c = await b.new_context(viewport={'width': 4416, 'height': 2208}, device_scale_factor=1, user_agent=UA_QUEST); await c.route('**/*', route)
-            await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR(); window.X.size(4416, 2208);')
+            c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, user_agent=UA_QUEST); await c.route('**/*', route)
+            await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
             pg = await room(c, base, tag, '978238')
-            await pg.evaluate('X.turn(-0.05, -0.2)'); await pg.wait_for_timeout(3000); await shot(pg, f'v1-cube-close-{tag}')
-            await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(2000); await shot(pg, f'v2-console-{tag}')
-            await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1000); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
-            await pg.evaluate('X.turn(0, -0.05)'); await pg.wait_for_timeout(1500); await shot(pg, f'v3-keypad-{tag}')
-            await tapAt(pg, await pg.evaluate(KEYAT + "('GO')")); await pg.wait_for_timeout(1500)
-            await tab(pg, 0); await chip(pg, 'images'); await outWait(pg, 'OUT ' + tag); await pg.wait_for_timeout(4000)
-            await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, f'v4-facts-{tag}')
+            # TEST ONLY: each eye shows 30 degrees over 720 pixels: 24 pixels a degree, close to a Quest 3's 25, so what is seen here is about as sharp as in one
+            Q = "X.fov(30 * Math.PI / 180, 640 / 720)"
+            await pg.evaluate(Q); await pg.evaluate('X.turn(-0.09, -0.28)'); await pg.wait_for_timeout(4000); await shot(pg, f'v1-cube-pictures-{tag}')
+            await pg.evaluate('X.turn(-0.18, -0.92)'); await pg.wait_for_timeout(3000); await shot(pg, f'v2-console-{tag}')
+            await pg.evaluate('X.fov(1.6)'); await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1500); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
+            await pg.evaluate(Q); await pg.evaluate('X.turn(0, -0.02)'); await pg.wait_for_timeout(3000); await shot(pg, f'v3-keypad-{tag}')
+            await pg.evaluate('X.fov(1.6)'); await pg.evaluate('X.turn(0, -0.05)'); await pg.wait_for_timeout(800); await tapAt(pg, await pg.evaluate(KEYAT + "('GO')")); await pg.wait_for_timeout(1500)
+            await tab(pg, 0); await chip(pg, 'images'); await outWait(pg, 'OUT ' + tag); await pg.wait_for_timeout(5000)
+            await pg.evaluate(Q); await pg.evaluate('X.turn(0.36, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, f'v4-facts-{tag}')
+            await pg.evaluate('X.turn(-0.21, -0.05)'); await pg.wait_for_timeout(2500); await shot(pg, f'v5-out-parcel-{tag}')
+            await pg.evaluate('X.turn(-0.05, 0.27)'); await pg.wait_for_timeout(2500); await shot(pg, f'v6-row-tiles-{tag}')
+            await pg.evaluate('X.fov(1.6)')
             await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(9000)
             print('TILES AFTER LEAVING', tag, json.dumps(await step('t', pg.evaluate(TILES))), flush=True)
             await c.close()
