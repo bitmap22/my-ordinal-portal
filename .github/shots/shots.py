@@ -1,6 +1,7 @@
-# One-off, test only (run 21): real screenshots of bitmap22's walking robot cat (a GLB inscribed in block 969,219) in the hall, on a phone,
+# One-off, test only (run 22): real screenshots of bitmap22's walking robot cat (a GLB inscribed in block 969,219) in the hall, on a phone,
 # before (main, as live) and after (branch vr-types-hall-cats): block 969,219 in the cube (the kit's block), the 3D MODELS
-# chip tapped (its first parcel's card opens: the cat), then the card's VIEW BIG button, then VIEW BIG. Served on 127.0.0.1, live data, no visit counted.
+# chip tapped (its first parcel's card opens: the cat), then the tablet's own model player (as the hall's tablet and VIEW
+# BIG call it) drawn into a test frame on the page, then VIEW BIG. Served on 127.0.0.1, live data, no visit counted.
 import asyncio, os, json, mimetypes
 from urllib.parse import urlparse, unquote
 from playwright.async_api import async_playwright
@@ -41,8 +42,11 @@ async def run(b, base, site, tag):
     await step('tap', pg.evaluate("(() => { const i = TYPES.findIndex(T => T.name === '3D models'); kChips.find(c => c.i === i).el.click(); return true; })()")); await pg.wait_for_timeout(6000)   # (the chip's own tap)
     print(tag, 'CARD', json.dumps(await step('state', pg.evaluate("({sel: sel && sel.id, card: document.body.classList.contains('cardon'), mv: sel && sel.mdlMv || null})"))), flush=True)
     await shot(pg, tag + '-1-card-cat')
-    await step('vb', pg.evaluate("document.getElementById('cvw').click()"));   # (the card's VIEW BIG button) await pg.wait_for_timeout(12000); await shot(pg, tag + '-2-view-big-walking-cat')
-    await pg.wait_for_timeout(6000); await shot(pg, tag + '-3-view-big-walking-cat-later')
+    # the tablet's own model player (mdlMvPlay, as the hall's tablet and VIEW BIG call it), drawn into a test frame on the page
+    await step('play', pg.evaluate("""(() => { const cv = document.createElement('canvas'); cv.width = cv.height = 720; Object.assign(cv.style, {position: 'fixed', left: '15px', top: '230px', width: '360px', height: '360px', zIndex: 99999, background: '#120c08', border: '2px solid #f7931a', borderRadius: '14px'}); document.body.append(cv);
+      mdlMvPlay(cv, sel.mdl, {hidden: () => false, info: (nm, i, N) => { window.__mv = {nm, i, N}; }, fail: A => { window.__mv = {fail: A && A.big ? 'big' : 'x'}; }}); return true; })()"""))
+    await pg.wait_for_timeout(15000); print(tag, 'PLAYER', json.dumps(await step('mv', pg.evaluate('window.__mv || null'))), flush=True); await shot(pg, tag + '-2-tablet-player-walking-cat')
+    await pg.wait_for_timeout(5000); await shot(pg, tag + '-3-tablet-player-later')
     await c.close()
 async def main():
     async with async_playwright() as p:
