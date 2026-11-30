@@ -1,4 +1,4 @@
-# One-off, test only (review run 1: behind you, at your feet, every tab, each kind of parcel out, the newest block and live): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (piece 1: the facts card, every word kept, the strip with its arrows; branch vr-facts-step): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -78,6 +78,7 @@ async def chip(pg, name=None):
     at = await step('chipat', pg.evaluate(CHIPAT + f"('{n}')")); print('CHIP', n, json.dumps(at), flush=True)
     if at: await tapAt(pg, at)
     return n
+STRIPAT = """(k => { """ + PANEL + """ const az = CUBEVR.facing([0, 1.6, 0]) + .36, ph = .8, p = panelAt(az, .09 - ph / 2 / 1.5, 1.5, .95, ph); return at(p, k ? 950 / 1024 : 74 / 1024, 52 / 1024 * .95 / ph); })"""
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
@@ -92,45 +93,24 @@ async def main():
                 if i.get('placed') and i.get('reading') is None: break
             except Exception: pass
         await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
-        await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
+        # the art view: tap the piece straight ahead, its facts
+        await pg.evaluate('X.aimAt([0, 1.75, -3]); X.tap()'); await pg.wait_for_timeout(2500)
+        print('ART PICKED', json.dumps(await step('a', pg.evaluate('ART.info().picked'))), flush=True); await shot(pg, 'p1-art-view-facts')
+        await pg.evaluate('X.aimAt([0, 1.75, -3]); X.tap()'); await pg.wait_for_timeout(1200)
+        await pg.evaluate('X.turn(0, 0)'); await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE 969219', 180)
         await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
-        await pg.evaluate('X.turn(3.1416, 0)'); await pg.wait_for_timeout(2500); await shot(pg, 'r01-behind-you')
-        await pg.evaluate('X.turn(1.9, 0)'); await pg.wait_for_timeout(2000); await shot(pg, 'r02-behind-right')
-        await pg.evaluate('X.turn(0, -1.35)'); await pg.wait_for_timeout(2000); await shot(pg, 'r03-at-your-feet')
-        # the three tabs, a parcel of each
-        for k, nm in [(1, 'tokens'), (2, 'transactions'), (0, 'inscriptions')]:
-            await tab(pg, k); await shot(pg, f'r1{k}-console-{nm}-tab')
-            if k == 0: n = await chip(pg, 'images')
-            else: n = await chip(pg)
-            if n:
-                o = await outWait(pg, 'OUT ' + n); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, f'r2{k}-out-{nm}')
-                if o and o['out'] and k == 0:
-                    await tapAt(pg, o['out']['at']); await pg.wait_for_timeout(3500); print('AFTER TAP ON OUT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True); await shot(pg, 'r30-out-tapped-next')
-        await tab(pg, 0); n = await chip(pg, 'text'); await outWait(pg, 'OUT text'); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, 'r31-out-text')
-        await pg.evaluate('X.turn(-0.35, -0.05)'); await pg.wait_for_timeout(1500); await shot(pg, 'r32-out-text-close')
-        await tab(pg, 0); n = await chip(pg, 'JSON'); await outWait(pg, 'OUT json'); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, 'r33-out-json')
-        await tab(pg, 0); n = await chip(pg, 'bitmaps'); await outWait(pg, 'OUT bitmap'); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(3000); await shot(pg, 'r34-out-bitmap')
+        await tab(pg, 0); await chip(pg, 'bitmaps'); await outWait(pg, 'OUT bitmap'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, 'p2-bitmap-facts')
+        await tab(pg, 1); await chip(pg, 'BRC-20'); await outWait(pg, 'OUT brc20'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, 'p3-brc20-facts')
+        await tab(pg, 0); await chip(pg, 'images'); await outWait(pg, 'OUT image 1'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, 'p4-image-strip')
+        print('STRIP', await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True)
+        await tapAt(pg, await pg.evaluate(STRIPAT + '(1)')); await pg.wait_for_timeout(3000)
+        print('AFTER NEXT', json.dumps(await step('state', pg.evaluate(STATE))), await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True); await shot(pg, 'p5-after-next')
+        await tapAt(pg, await pg.evaluate(STRIPAT + '(0)')); await pg.wait_for_timeout(3000)
+        print('AFTER BACK', json.dumps(await step('state', pg.evaluate(STATE))), await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True)
+        await tapAt(pg, await pg.evaluate(STRIPAT + '(0)')); await pg.wait_for_timeout(3000)
+        print('BACK AGAIN (round to the last)', await step('s', pg.evaluate("document.getElementById('csl').textContent")), flush=True); await shot(pg, 'p6-back-round-to-last')
+        await tab(pg, 0); await chip(pg, '3D models'); await outWait(pg, 'OUT cat'); await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(3500); await shot(pg, 'p7-cat-facts')
         await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(3000)
-        # the newest block, then live
-        pg2 = await c.new_page(); pg2.on('pageerror', lambda e: print('PAGEERROR2', str(e)[:300], flush=True)); await pg.close(); pg = pg2
-        await step('load2', pg.goto(BASE + 'block-cube.html#art', wait_until='domcontentloaded', timeout=120000))
-        for k in range(50):
-            await pg.wait_for_timeout(3000)
-            try:
-                i = await pg.evaluate('ART.info()')
-                if i.get('placed') and i.get('reading') is None: break
-            except Exception: pass
-        print('ART2', json.dumps(await step('a', pg.evaluate('({block: ART.info().block, tip: tipH})'))), flush=True)
-        await step('vr2', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
-        await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE NEWEST', 180)
-        await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
-        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'r40-newest-front')
-        await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1000); await tapAt(pg, await pg.evaluate(ROWAT + '(-1)')); await pg.wait_for_timeout(3000)
-        await waitCube(pg, 'CUBE LIVE', 120)
-        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(4000); await shot(pg, 'r41-live-front')
-        await pg.evaluate('X.turn(-1.12, 0)'); await pg.wait_for_timeout(2500); await shot(pg, 'r42-live-left-board')
-        await pg.evaluate('X.turn(1.12, 0)'); await pg.wait_for_timeout(2500); await shot(pg, 'r43-live-right-board')
-        await pg.evaluate('X.turn(0, 0.2)'); await pg.wait_for_timeout(2000); await shot(pg, 'r44-live-row')
-        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(3000)
+        print('LEFT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
         await c.close(); await b.close()
 asyncio.run(main())
