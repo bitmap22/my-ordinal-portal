@@ -17,8 +17,13 @@ async def route(r):
         return await r.continue_()
     except Exception: pass
 async def shot(pg, name):
-    try: await pg.screenshot(path=f'{OUT}/{name}.jpg', type='jpeg', quality=88); print('SHOT', name, flush=True)
+    try: await pg.screenshot(path=f'{OUT}/{name}.jpg', type='jpeg', quality=88, timeout=120000); print('SHOT', name, flush=True)
     except Exception as e: print('NOSHOT', name, e, flush=True)
+async def press(pg, label, js):   # a real button of the page, pressed (its own click handler runs, as a person's tap does)
+    try: r = await pg.evaluate(js); print('PRESSED', label, r, flush=True)
+    except Exception as e: print('FAIL', label, str(e)[:200], flush=True)
+BTN = lambda sel: "(() => { const b = document.querySelector(%r); if (!b) return 'missing'; b.click(); return 'ok'; })()" % sel
+FEES = "(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'FEES' && b.getClientRects().length); if (!b) return 'missing'; b.click(); return 'ok'; })()"
 async def step(label, coro):
     try: await coro
     except Exception as e: print('FAIL', label, str(e)[:200], flush=True)
@@ -29,23 +34,23 @@ async def main():
         c = await b.new_context(viewport={'width': 1600, 'height': 900}, device_scale_factor=1.5); await c.route('**/*', route); pg = await c.new_page()
         await step('cube load', pg.goto(BASE + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await pg.wait_for_timeout(35000)
         await shot(pg, 'cube-fees')
-        await step('fees button', pg.get_by_role('button', name=re.compile(r'^\s*FEES\s*$')).first.click(timeout=10000)); await pg.wait_for_timeout(6000); await shot(pg, 'cube-ordinals')
+        await press(pg, 'fees button', FEES); await pg.wait_for_timeout(6000); await shot(pg, 'cube-ordinals')
         await step('map key', pg.keyboard.press('m')); await pg.wait_for_timeout(8000); await shot(pg, 'map-2d')
-        await step('map 3d', pg.locator('[aria-label="the map in 3D: fly over the blocks"]').first.click(timeout=10000)); await pg.wait_for_timeout(12000); await shot(pg, 'map-3d')
+        await press(pg, 'map 3d', BTN('[aria-label="the map in 3D: fly over the blocks"]')); await pg.wait_for_timeout(12000); await shot(pg, 'map-3d')
         await c.close()
         # 2. the genesis block on a computer: its hall, then its feed
-        c = await b.new_context(viewport={'width': 1600, 'height': 900}, device_scale_factor=1.5); await c.route('**/*', route); pg = await c.new_page()
+        c = await b.new_context(viewport={'width': 1600, 'height': 900}, device_scale_factor=1); await c.route('**/*', route); pg = await c.new_page()
         await step('genesis load', pg.goto(BASE + 'block-cube.html#block=0', wait_until='domcontentloaded', timeout=120000)); await pg.wait_for_timeout(25000)
         await shot(pg, 'cube-genesis')
-        await step('house 1', pg.locator('#th').click(timeout=10000)); await pg.wait_for_timeout(30000); await shot(pg, 'hall-genesis')
-        await step('house 2', pg.locator('#th').click(timeout=10000)); await pg.wait_for_timeout(12000); await shot(pg, 'feed-genesis-desktop')
+        await press(pg, 'house 1', BTN('#th')); await pg.wait_for_timeout(30000); await shot(pg, 'hall-genesis')
+        await press(pg, 'house 2', BTN('#th')); await pg.wait_for_timeout(12000); await shot(pg, 'feed-genesis-desktop')
         await c.close()
         # 3. on a phone: the newest block's cube, and the genesis block's feed
-        c = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=3, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route); pg = await c.new_page()
+        c = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route); pg = await c.new_page()
         await step('phone load', pg.goto(BASE + 'block-cube.html#block=0', wait_until='domcontentloaded', timeout=120000)); await pg.wait_for_timeout(25000)
         await shot(pg, 'phone-cube-genesis')
-        await step('phone house 1', pg.locator('#th').click(timeout=10000)); await pg.wait_for_timeout(25000); await shot(pg, 'phone-hall-genesis')
-        await step('phone house 2', pg.locator('#th').click(timeout=10000)); await pg.wait_for_timeout(12000); await shot(pg, 'phone-feed-genesis')
+        await press(pg, 'phone house 1', BTN('#th')); await pg.wait_for_timeout(25000); await shot(pg, 'phone-hall-genesis')
+        await press(pg, 'phone house 2', BTN('#th')); await pg.wait_for_timeout(12000); await shot(pg, 'phone-feed-genesis')
         await c.close()
         # 4. the front page's tools, on a computer
         c = await b.new_context(viewport={'width': 1600, 'height': 900}, device_scale_factor=1.5); await c.route('**/*', route); pg = await c.new_page()
