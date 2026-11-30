@@ -1,6 +1,6 @@
-# One-off, test only (run 17): real screenshots of bitmap22's walking robot cat (a GLB inscribed in block 969,219) in the hall, on a phone,
-# before (main, as live) and after (branch vr-types-hall-cats): the link #find=<its inscription> opens the tablet with it, GO on the result
-# (the kit's go, as a person presses GO), pick the cat's parcel up (the kit's hold), then VIEW BIG. Served on 127.0.0.1, live data, no visit counted.
+# One-off, test only (run 18): real screenshots of bitmap22's walking robot cat (a GLB inscribed in block 969,219) in the hall, on a phone,
+# before (main, as live) and after (branch vr-types-hall-cats): the link #block=969219 walks into its hall, pick the cat's
+# parcel up (the kit's hold, as a person walks up and clicks it), then VIEW BIG. Served on 127.0.0.1, live data, no visit counted.
 import asyncio, os, json, mimetypes
 from urllib.parse import urlparse, unquote
 from playwright.async_api import async_playwright
@@ -29,9 +29,7 @@ async def run(b, base, site, tag):
     SITE = site
     c = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-    await step('load', pg.goto(base + 'block-cube.html#find=' + CAT, wait_until='domcontentloaded', timeout=120000))
-    await pg.wait_for_timeout(20000)
-    print(tag, 'GO', json.dumps(await step('go', pg.evaluate('(async () => { const r = await agent.go({n: 1}); return r && {ok: r.ok, error: r.error, where: r.where}; })()'))), flush=True)
+    await step('load', pg.goto(base + 'block-cube.html#block=969219', wait_until='domcontentloaded', timeout=120000))   # (the link that walks straight into a block's hall)
     for k in range(40):
         await pg.wait_for_timeout(3000)
         s = await step('state', pg.evaluate("({room: !!room, ready: !!(room && cur && cur.scan && cur.scan.ok), block: cur && cur.height})"))
