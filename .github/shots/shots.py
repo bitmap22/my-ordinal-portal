@@ -1,6 +1,6 @@
-# One-off, test only (run 18): real screenshots of bitmap22's walking robot cat (a GLB inscribed in block 969,219) in the hall, on a phone,
-# before (main, as live) and after (branch vr-types-hall-cats): the link #block=969219 walks into its hall, pick the cat's
-# parcel up (the kit's hold, as a person walks up and clicks it), then VIEW BIG. Served on 127.0.0.1, live data, no visit counted.
+# One-off, test only (run 20): real screenshots of bitmap22's walking robot cat (a GLB inscribed in block 969,219) in the hall, on a phone,
+# before (main, as live) and after (branch vr-types-hall-cats): block 969,219 in the cube (the kit's block), the 3D MODELS
+# chip tapped (its first parcel's card opens: the cat), then the card's VIEW BIG button, then VIEW BIG. Served on 127.0.0.1, live data, no visit counted.
 import asyncio, os, json, mimetypes
 from urllib.parse import urlparse, unquote
 from playwright.async_api import async_playwright
@@ -29,18 +29,20 @@ async def run(b, base, site, tag):
     SITE = site
     c = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-    await step('load', pg.goto(base + 'block-cube.html#block=969219', wait_until='domcontentloaded', timeout=120000))   # (the link that walks straight into a block's hall)
-    for k in range(40):
+    await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await pg.wait_for_timeout(8000)
+    print(tag, 'BLOCK', json.dumps(await step('block', pg.evaluate('(async () => { const r = await agent.block({height: 969219}); return {ok: r.ok, error: r.error}; })()'))), flush=True)
+    for k in range(50):
         await pg.wait_for_timeout(3000)
-        s = await step('state', pg.evaluate("({room: !!room, ready: !!(room && cur && cur.scan && cur.scan.ok), block: cur && cur.height})"))
-        if s and s['room'] and s['ready'] and s['block'] == 969219: break
-    print(tag, 'HALL', json.dumps(s), flush=True)
-    print(tag, 'HOLD', json.dumps(await step('hold', pg.evaluate("(async () => { const r = await agent.hold({txid: '" + CAT[:64] + "'}); return {ok: r.ok, error: r.error}; })()"))), flush=True)
-    await pg.wait_for_timeout(25000); print(tag, 'HELD', json.dumps(await step('state', pg.evaluate("({sel: sel && sel.id, mv: sel && sel.mdlMv || null, card: document.body.classList.contains('cardon')})"))), flush=True)
-    await shot(pg, tag + '-1-tablet-walking-cat')
-    print(tag, 'VIEWBIG', json.dumps(await step('vb', pg.evaluate('(async () => { const r = await agent.viewBig(); return {ok: r.ok, error: r.error}; })()'))), flush=True)
-    await pg.wait_for_timeout(10000); await shot(pg, tag + '-2-view-big-walking-cat')
-    await pg.wait_for_timeout(5000); await shot(pg, tag + '-3-view-big-walking-cat-later')
+        s = await step('state', pg.evaluate("({ready: !!(cur && cur.scan && cur.scan.ok), block: cur && cur.height})"))
+        if s and s['ready'] and s['block'] == 969219: break
+    print(tag, 'CUBE', json.dumps(s), flush=True)
+    # the 3D MODELS chip, tapped as a person taps it (its first parcel's card opens: the cat)
+    await step('chip', pg.evaluate("(() => { const i = TYPES.findIndex(T => T.name === '3D models'), c = kChips.find(c => c.i === i); c.el.scrollIntoView(); return true; })()"))
+    await step('tap', pg.locator('#kl .kd', has_text='3D models').first.click(timeout=20000)); await pg.wait_for_timeout(6000)
+    print(tag, 'CARD', json.dumps(await step('state', pg.evaluate("({sel: sel && sel.id, card: document.body.classList.contains('cardon'), mv: sel && sel.mdlMv || null})"))), flush=True)
+    await shot(pg, tag + '-1-card-cat')
+    await step('vb', pg.locator('#cvw').click(timeout=20000)); await pg.wait_for_timeout(12000); await shot(pg, tag + '-2-view-big-walking-cat')
+    await pg.wait_for_timeout(6000); await shot(pg, tag + '-3-view-big-walking-cat-later')
     await c.close()
 async def main():
     async with async_playwright() as p:
