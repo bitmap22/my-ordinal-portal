@@ -1,4 +1,4 @@
-# One-off, test only: real screenshots of the art view on the TEST copy (test/block-cube.html, branch art-view), played like a
+# One-off, test only (run 2): real screenshots of the art view on the TEST copy (test/block-cube.html, branch art-view), played like a
 # person (taps, keys, drags), with live block data. The site is served on 127.0.0.1, so no visit is counted on ordportal.com.
 import asyncio, os, json, mimetypes
 from urllib.parse import urlparse, unquote
@@ -34,17 +34,27 @@ async def settle(pg, secs):   # wait until the block is read and the pieces roun
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        # 1. a computer: the link straight into the art view (the newest block), then back a block at a time to one with plenty of art
+        # 1. a computer: the link straight into the art view (the newest block), then, by the block box as a person types it, blocks
+        #    from early 2023 (when people inscribed pictures most) until one has plenty of art
         c = await b.new_context(viewport={'width': 1600, 'height': 900}, device_scale_factor=1); await c.route('**/*', route); pg = await c.new_page()
         pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
         await step('load', pg.goto(BASE + 'test/block-cube.html#art', wait_until='domcontentloaded', timeout=120000))
         i = await settle(pg, 90); await shot(pg, '1-desktop-newest')
-        tries = 0
-        while i and i.get('pieces', 0) < 25 and tries < 6:
-            tries += 1; h = i['block'] - 1
-            await step('block box', pg.fill('#ari', str(h))); await step('go', pg.click('#arg')); i = await settle(pg, 75)
+        for h in [777777, 780000, 776500, 790000, 800000]:
+            if i and i.get('pieces', 0) >= 40: break
+            await step('block box', pg.fill('#ari', str(h))); await step('go', pg.click('#arg')); i = await settle(pg, 90)
         await shot(pg, '2-desktop-block')
-        await step('drag', pg.mouse.move(800, 450)); await pg.mouse.down(); await pg.mouse.move(560, 430, steps=12); await pg.mouse.up(); await pg.wait_for_timeout(6000)
+        # a second source: ord's own record (ordinals.com) of a few of the pieces: the block each was made in and its type
+        try:
+            full = await pg.evaluate("ART.info().placed.slice(0, 8).map(p => [p.inscription, p.type, p.shows || null])")
+            import urllib.request
+            for iid, ty, sh in full:
+                r = json.loads(urllib.request.urlopen(urllib.request.Request('https://ordinals.com/r/inscription/' + iid, headers={'Accept': 'application/json'}), timeout=30).read())
+                r2 = json.loads(urllib.request.urlopen(urllib.request.Request('https://ordinals.com/r/inscription/' + sh, headers={'Accept': 'application/json'}), timeout=30).read()) if sh else None
+                print('CHECK', iid[:12], 'ours:', i['block'], ty, '| ord:', r.get('height'), r.get('content_type'), ('| shows ' + str(r2.get('content_type'))) if r2 else '', flush=True)
+                await asyncio.sleep(1)
+        except Exception as e: print('CHECKFAIL', str(e)[:200], flush=True)
+        await step('drag', pg.mouse.move(800, 450)); await pg.mouse.down(); await pg.mouse.move(560, 430, steps=12); await pg.mouse.up(); await pg.wait_for_timeout(8000)
         await shot(pg, '3-desktop-looked-round')
         await step('tap', pg.mouse.click(800, 450)); await pg.wait_for_timeout(1500); print('PICKED', json.dumps((await pg.evaluate(INFO))['picked']), flush=True)
         await shot(pg, '4-desktop-facts')
@@ -56,11 +66,14 @@ async def main():
         await step('phone load', pg.goto(BASE + 'test/block-cube.html' + ('#block=%d' % H if H else ''), wait_until='domcontentloaded', timeout=120000)); await pg.wait_for_timeout(30000)
         await step('house', pg.evaluate("document.getElementById('th').click()")); await pg.wait_for_timeout(14000)
         if not await pg.evaluate('FEED.on()'): await step('house again', pg.evaluate("document.getElementById('th').click()")); await pg.wait_for_timeout(14000)
-        print('FEED', await pg.evaluate('FEED.on()'), await pg.evaluate("[...document.querySelectorAll('.fdch')].map(b => b.textContent).slice(0, 4)"), flush=True)
+        print('FEED', await pg.evaluate('FEED.on()'), await pg.evaluate('FEED.state().block'), json.dumps(await pg.evaluate('FEED.state().shelves')), flush=True)
         await shot(pg, '5-phone-feed-chip')
         await step('chip', pg.tap('.fdch.fdar')); i = await settle(pg, 75)
         await shot(pg, '6-phone-art')
-        await step('phone tap', pg.touchscreen.tap(110, 400)); await pg.wait_for_timeout(1500); print('PICKED', json.dumps((await pg.evaluate(INFO))['picked']), flush=True)
+        for x in (110, 280, 195):
+            await step('phone tap', pg.touchscreen.tap(x, 420)); await pg.wait_for_timeout(1500); pk = (await pg.evaluate(INFO))['picked']
+            if pk: break
+        print('PICKED', json.dumps(pk), flush=True)
         await shot(pg, '7-phone-facts')
         await c.close(); await b.close()
 asyncio.run(main())
