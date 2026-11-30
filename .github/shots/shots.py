@@ -1,7 +1,8 @@
-# One-off, test only (run 12: the cube in a headset, part 2): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (run 13: the cube in a headset, part 3, 3D models): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
-# like a person: into the cube, the block row above it, tap a parcel (it comes out), pull to spin it, tap an older block on the row,
-# tap the cube's own block and type 777777 on the keypad, tap a parcel there, then leave VR (the screen should show its card).
+# like a person: the art view at block 969,219 (a 3D model inscribed to bitmap22's own wallet), into the cube there, the 3D MODELS
+# chip lit (as on screen) so the model's parcel is easy to find, tap it (it comes out, then the model comes to life), pull to spin it;
+# then the keypad to 969,211 for the other model.
 # (The emulator draws onto the page's own canvases, so in the headset the page's screen buttons are put aside for the pictures.)
 import asyncio, os, json, math, mimetypes
 from urllib.parse import urlparse, unquote
@@ -45,48 +46,52 @@ async def waitCube(pg, label, secs=150):
         if s and s['parcels'] > 0 and k > 2 and s['cube'] == (s['want'] if s['mode'] == 'block' else s['cube']): break
     s = await step('state', pg.evaluate(STATE)); print(label, json.dumps(s), flush=True); return s
 async def tapAt(pg, p): await pg.evaluate(f'X.aimAt({json.dumps(p)}); X.tap()')
+
+MODELS = {969219: '77f8ee1f1443846fd85ec54d725db393329711d31ba09ff949304745fb72f90ci0', 969211: 'd54987227b4c4c835ebc4b557c5a0dcbe8a551dad8e2e3b6de35c6ae06df7a3bi0'}
+LIGHT = "(() => { const i = TYPES.findIndex(T => T.name === '3D models'), c = kChips.find(c => c.i === i); if (pinK !== i) c.el.click(); return {lit: pinK === i, solid: inst.length}; })()"
+async def model_at(pg, h, tag):
+    s = await waitCube(pg, 'CUBE ' + str(h), 180)
+    id = MODELS[h]
+    print('SECOND SOURCE', h, json.dumps(await step('ord', pg.evaluate(f"(async () => {{ const t = [...inst, ...ghosts].find(t => t.id === '{id[:64]}'); const m = await galGet('/r/inscription/{id}'); return {{cube: t ? {{ins: t.ins, hasFile: !!t.mdl, fileBytes: t.mdl ? t.mdl.length : 0}} : null, ordinals: m && {{type: m.content_type, height: m.height, number: m.number, length: m.content_length}}}}; }})()"))), flush=True)
+    print('LIGHT', json.dumps(await step('light', pg.evaluate(LIGHT))), flush=True); await pg.wait_for_timeout(2500)
+    await pg.evaluate(SCREEN_OFF); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(2500); await shot(pg, tag + '1-vr-cube-3d-models-lit')
+    f = await step('find', pg.evaluate(FIND)); print('AIM', json.dumps(f), flush=True)
+    if not f: return
+    await pg.evaluate(f"X.aimDir({json.dumps(f['d'])}); X.tap()"); await pg.wait_for_timeout(400); await shot(pg, tag + '2-vr-coming-out')
+    for k in range(40):
+        await pg.wait_for_timeout(3000); o = await step('state', pg.evaluate(STATE))
+        if o and o['out'] and o['out']['kind'] == 'model': break
+    print('OUT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
+    await pg.evaluate(f"X.turn({f['a'] - .3}, -0.12)"); await pg.wait_for_timeout(2500); await shot(pg, tag + '3-vr-model-come-to-life')
+    await pg.evaluate(f"X.turn({f['a'] - .05}, -0.05)"); await pg.wait_for_timeout(1500); await shot(pg, tag + '4-vr-model-and-facts')
+    await pg.evaluate("X.aimDir([0, -.2, -1]); X.down()")
+    for k in range(1, 14): await pg.evaluate(f'X.aimDir([{math.sin(k * .07)}, -.2, {-math.cos(k * .07)}])'); await pg.wait_for_timeout(70)
+    await pg.evaluate('X.up()'); await pg.evaluate(f"X.turn({f['a'] - .3}, -0.12)"); await pg.wait_for_timeout(1500); await shot(pg, tag + '5-vr-model-spun-round')
+    await pg.evaluate(SCREEN_ON)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
         await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
         pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-        await step('load', pg.goto(BASE + 'block-cube.html#art', wait_until='domcontentloaded', timeout=120000))
+        await step('load', pg.goto(BASE + 'block-cube.html#art=969219', wait_until='domcontentloaded', timeout=120000))
         for k in range(50):
             await pg.wait_for_timeout(3000)
             try:
                 i = await pg.evaluate('ART.info()')
                 if i.get('placed') and i.get('reading') is None: break
             except Exception: pass
-        await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(4000)
+        await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
+        print('ART', json.dumps(await step('art', pg.evaluate("(() => { const i = ART.info(); return {block: i.block, models: i.models, ahead: i.ahead, model: i.placed.filter(p => p.kind === '3D model')}; })()"))), flush=True)
+        await pg.evaluate('X.turn(0, 0.05)'); await pg.wait_for_timeout(4000); await shot(pg, 'g0-vr-art-view-969219')
         await pg.evaluate('X.turn(0, -0.35)'); await pg.wait_for_timeout(1500)
-        await tapAt(pg, await pg.evaluate(HOME)); await waitCube(pg, 'CUBE')
-        await pg.evaluate(SCREEN_OFF); await pg.evaluate('X.turn(0, 0.05)'); await pg.wait_for_timeout(3000); await shot(pg, 'f1-vr-cube-and-block-row')
-        # a parcel: tap it, it comes out
-        f = await step('find', pg.evaluate(FIND)); print('AIM', json.dumps(f), flush=True)
-        if f:
-            await pg.evaluate(f"X.turn(0, -0.1); X.aimDir({json.dumps(f['d'])}); X.tap()"); await pg.wait_for_timeout(350); await shot(pg, 'f2-vr-parcel-coming-out')
-            await pg.wait_for_timeout(3000); print('OUT', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
-            await pg.evaluate(f"X.turn({f['a'] - .05}, -0.08)"); await pg.wait_for_timeout(2000); await shot(pg, 'f3-vr-parcel-out-facts-beside')
-            await pg.evaluate("X.aimDir([0, .3, -1]); X.down()")
-            for k in range(1, 12): await pg.evaluate(f'X.aimDir([{math.sin(k * .06)}, .3, {-math.cos(k * .06)}])'); await pg.wait_for_timeout(70)
-            await pg.evaluate('X.up()'); await pg.wait_for_timeout(1500); await shot(pg, 'f4-vr-parcel-pulled-round')
-        # the row: tap the card two to the right (an older block)
+        await tapAt(pg, await pg.evaluate(HOME))
+        await model_at(pg, 969219, 'g')
+        # the keypad, from the cube's own card on the row: 969211
+        await pg.evaluate("X.aimDir([0.9, -0.3, -0.3]); CUBEVR.pickRoom = (() => { const f = CUBEVR.pickRoom; return f; })(); X.tap()"); await pg.wait_for_timeout(800)
         await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(800)
-        await tapAt(pg, await pg.evaluate(ROW + '(2)')); s = await waitCube(pg, 'ROW TAP')
-        await pg.evaluate('X.turn(0, 0.12)'); await pg.wait_for_timeout(3000); await shot(pg, 'f5-vr-older-block-from-row')
-        # the cube's own block on the row: the keypad; type 777777, GO
         await tapAt(pg, await pg.evaluate(ROW + '(0)')); await pg.wait_for_timeout(1500)
-        await pg.evaluate('X.turn(0, -0.3)'); await pg.wait_for_timeout(1200); await shot(pg, 'f6-vr-keypad-from-row')
-        for k in ['7', '7', '7', '7', '7', '7', 'GO']: await tapAt(pg, await pg.evaluate(KEY + f"({json.dumps(k)})")); await pg.wait_for_timeout(400)
-        s = await waitCube(pg, 'KEYPAD 777777', 180)
-        await pg.evaluate('X.turn(0, 0.12)'); await pg.wait_for_timeout(4000); await shot(pg, 'f7-vr-block-777777-row-there')
-        # a parcel at 777,777, then out of VR: its card on screen
-        f = await step('find', pg.evaluate(FIND))
-        if f: await pg.evaluate(f"X.aimDir({json.dumps(f['d'])}); X.tap()"); await pg.wait_for_timeout(2500)
-        print('PICKED', json.dumps(await step('state', pg.evaluate(STATE))), flush=True)
-        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(5000)
-        print('LEFT', json.dumps(await step('state', pg.evaluate(STATE))), 'art open', await pg.evaluate('ART.on()'), flush=True)
-        await shot(pg, 'f8-left-vr-card-on-screen')
+        for k in list('969211') + ['GO']: await tapAt(pg, await pg.evaluate(KEY + f"({json.dumps(k)})")); await pg.wait_for_timeout(400)
+        await model_at(pg, 969211, 'h')
         await c.close(); await b.close()
 asyncio.run(main())
