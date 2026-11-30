@@ -29,10 +29,14 @@ async def main():
         c = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
         pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
         await step('load', pg.goto(BASE + 'block-cube.html#find=' + CAT, wait_until='domcontentloaded', timeout=120000))
+        await pg.wait_for_timeout(15000)
+        await step('go', pg.get_by_role('button', name='GO', exact=True).first.click(timeout=20000)); print('GO pressed', flush=True)   # (as a person presses GO on the tablet)
         for k in range(60):
             await pg.wait_for_timeout(3000)
             s = await step('state', pg.evaluate("({room: !!room, block: room && room.h, sel: sel && sel.id, mv: sel && sel.mdlMv || null, card: document.body.classList.contains('cardon')})"))
             if s and s['sel'] and s['card'] and k > 4: break
+        if not (s and s['sel']):
+            print('HOLD', json.dumps(await step('hold', pg.evaluate("(async () => { const r = await agent.hold({tx: '" + CAT[:64] + "'}); return {ok: r.ok, error: r.error}; })()"))), flush=True); await pg.wait_for_timeout(15000)
         await pg.wait_for_timeout(8000); print('HALL', json.dumps(await step('state', pg.evaluate("({room: !!room, block: room && room.h, sel: sel && sel.id, mv: sel && sel.mdlMv || null})"))), flush=True)
         await shot(pg, 'k1-hall-tablet-walking-cat')
         print('VIEWBIG', json.dumps(await step('vb', pg.evaluate('(async () => { const r = await agent.viewBig(); return {ok: r.ok, error: r.error}; })()'))), flush=True)
