@@ -1,4 +1,4 @@
-# One-off, test only (sharp headset: a Quest 3's pixels, and the step down when frames come late: the test says 240 Hz): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (resolution review: the cube's tiles, panels; before on main, after on vr-sharp-2): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -81,37 +81,38 @@ async def chip(pg, name=None):
     return n
 STRIPAT = """(k => { """ + PANEL + """ const az = CUBEVR.facing([0, 1.6, 0]) + .36, ph = .8, p = panelAt(az, .09 - ph / 2 / 1.5, 1.5, .95, ph); return at(p, k ? 950 / 1024 : 74 / 1024, 52 / 1024 * .95 / ph); })"""
 UA_QUEST = 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/38.0.0.0 Chrome/132.0.0.0 VR Safari/537.36'
-async def room(c, base, tag):
+TILES = "(() => { const h = {}; for (const t of inst) if (t.artR && t.artG === artGen) { const n = Math.round(t.artR[2] * ATLAS); h[n] = (h[n] || 0) + 1; } return {artSharp: typeof artSharp === 'undefined' ? null : artSharp, tiles: h}; })()"
+async def room(c, base, tag, blk):
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
-    await step('load', pg.goto(base + 'block-cube.html#art=969219', wait_until='domcontentloaded', timeout=120000))
+    await step('load', pg.goto(base + 'block-cube.html#art=' + blk, wait_until='domcontentloaded', timeout=120000))
     for k in range(50):
         await pg.wait_for_timeout(3000)
         try:
             i = await pg.evaluate('ART.info()')
             if i.get('placed') and i.get('reading') is None: break
         except Exception: pass
+    print('TILES SCREEN', tag, json.dumps(await step('t', pg.evaluate(TILES))), flush=True)
     await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
     await tapAt(pg, await pg.evaluate(HOMEAT)); await waitCube(pg, 'CUBE ' + tag, 180)
-    await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
+    await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(12000)
+    print('TILES HEADSET', tag, json.dumps(await step('t', pg.evaluate(TILES))), flush=True)
     return pg
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        for tag, base in []:
-            c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
+        for tag, base in [('before', 'http://127.0.0.1:8766/'), ('after', BASE)]:
+            c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, user_agent=UA_QUEST); await c.route('**/*', route)
             await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
-            pg = await room(c, base, tag)
-            for nm in ['images', 'text']:
-                await tab(pg, 0); await chip(pg, nm); await outWait(pg, 'OUT ' + nm + ' ' + tag); await pg.wait_for_timeout(5000)
-                await pg.evaluate('X.turn(-0.22, -0.05)'); await pg.wait_for_timeout(3000); await shot(pg, f's-{nm}-out-{tag}')
+            pg = await room(c, base, tag, '978238')
+            await pg.evaluate('X.turn(-0.05, -0.2)'); await pg.wait_for_timeout(3000); await shot(pg, f'v1-cube-close-{tag}')
+            await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(2000); await shot(pg, f'v2-console-{tag}')
+            await pg.evaluate('X.turn(0, 0.15)'); await pg.wait_for_timeout(1000); await tapAt(pg, await pg.evaluate(ROWAT + '(0)')); await pg.wait_for_timeout(2000)
+            await pg.evaluate('X.turn(0, -0.05)'); await pg.wait_for_timeout(1500); await shot(pg, f'v3-keypad-{tag}')
+            await tapAt(pg, await pg.evaluate(KEYAT + "('GO')")); await pg.wait_for_timeout(1500)
+            await tab(pg, 0); await chip(pg, 'images'); await outWait(pg, 'OUT ' + tag); await pg.wait_for_timeout(4000)
+            await pg.evaluate('X.turn(0.3, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, f'v4-facts-{tag}')
+            await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(9000)
+            print('TILES AFTER LEAVING', tag, json.dumps(await step('t', pg.evaluate(TILES))), flush=True)
             await c.close()
-        # a Quest 3 (as its browser says it is): how sharp it draws, and whether it steps down when frames come late (this emulator is slow)
-        c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, user_agent=UA_QUEST); await c.route('**/*', route)
-        # TEST ONLY: the session says its screen runs at 240 Hz, so this emulator's frames (about 60 a second) come late, as a too-slow headset's would
-        await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR(); { const rq = navigator.xr.requestSession.bind(navigator.xr); navigator.xr.requestSession = async (...a) => { const s = await rq(...a); s.frameRate = 240; return s; }; }')
-        pg = await room(c, BASE, 'quest')
-        for k in range(12):
-            print('QUEST PIXELS', k * 4, 's', json.dumps(await step('px', pg.evaluate('ART.info().headsetPixels'))), flush=True); await pg.wait_for_timeout(4000)
-        await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(2000); await shot(pg, 's-quest-room')
-        await c.close(); await b.close()
+        await b.close()
 asyncio.run(main())
