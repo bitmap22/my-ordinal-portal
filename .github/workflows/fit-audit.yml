@@ -1,5 +1,5 @@
-# One-off test run, not part of the site: check that the pages changed by PR 1205 are live on ordportal.com with every line PR 1205 added (the publish step also writes each tool's Data section in, so whole files differ by design).
-# Runs only when the mobile-fit-audit test branch is pushed.
+# One-off test run, not part of the site: real screenshots of Agent Blockhall and the portal for an X post (live block data;
+# main served on 127.0.0.1, so no visit is counted). Runs only when the mobile-fit-audit test branch is pushed.
 name: Fit audit (test only)
 on:
   push:
@@ -7,24 +7,23 @@ on:
 permissions:
   contents: read
 jobs:
-  live:
+  shots:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
-      - name: Check every line PR 1205 added is in the live page on ordportal.com
-        run: |
-          C=59a90d1c600922bcd00bd367b8da596ef48f5eb5
-          n=0; ok=0
-          for f in $(git diff --name-only $C~1 $C -- '*.html'); do
-            n=$((n+1)); curl -s -H 'Cache-Control: no-cache' "https://ordportal.com/$f?v=$RANDOM$RANDOM" > live.html
-            git diff -U0 $C~1 $C -- "$f" | grep '^+' | grep -v '^+++' | sed 's/^+//; s/^[[:space:]]*//' | grep -v '^$' > added.txt
-            total=$(wc -l < added.txt); miss=0
-            while IFS= read -r line; do grep -qF -- "$line" live.html || { miss=$((miss+1)); echo "  missing in $f: ${line:0:90}"; }; done < added.txt
-            if [ "$miss" = 0 ]; then ok=$((ok+1)); echo "LIVE-OK $f ($total new lines all there)"; else echo "LIVE-MISS $f $miss of $total lines missing"; fi
-            sleep 1
-          done
-          echo "LIVE-SUMMARY $ok of $n pages have every new line live"
+          path: site
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.63.0
+      - name: Serve the site
+        run: (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) ; sleep 2
+      - name: Take the screenshots
+        run: python3 .github/shots/shots.py
+      - name: Print the pictures into the log (no files kept)
+        if: always()
+        run: for f in out/*.jpg; do n=$(basename $f); echo "IMGSTART $n $(stat -c%s $f)"; base64 -w 6000 $f | sed "s#^#IMG $n #"; done
