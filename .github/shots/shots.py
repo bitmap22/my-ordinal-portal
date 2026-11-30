@@ -1,4 +1,4 @@
-# One-off, test only (run 26: the whole room played: keypad, row pull, card kept): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (run 27, final: the whole room played: keypad, row pull, card kept): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -84,8 +84,8 @@ async def main():
         await pg.evaluate(SCREEN_OFF); await pg.wait_for_timeout(1500)
         await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(3500); await shot(pg, 'q2-room-front')
         await pg.evaluate('X.turn(0, 0.2)'); await pg.wait_for_timeout(2000); await shot(pg, 'q3-room-row-and-fee-weather')
-        await pg.evaluate('X.turn(-1.05, 0)'); await pg.wait_for_timeout(2500); await shot(pg, 'q4-room-left-mined-block-board')
-        await pg.evaluate('X.turn(1.05, 0)'); await pg.wait_for_timeout(2500); await shot(pg, 'q5-room-right-live-feed-board')
+        await pg.evaluate('X.turn(-1.12, 0)'); await pg.wait_for_timeout(2500); await shot(pg, 'q4-room-left-mined-block-board')
+        await pg.evaluate('X.turn(1.12, 0)'); await pg.wait_for_timeout(2500); await shot(pg, 'q5-room-right-live-feed-board')
         await pg.evaluate('X.turn(0, -0.62)'); await pg.wait_for_timeout(2000); await shot(pg, 'q6-room-console')
         ch = await step('chip', pg.evaluate(CHIPAT + "('3D models')")); print('CHIP AT', json.dumps(ch), flush=True)
         if ch: await tapAt(pg, ch)
