@@ -1,6 +1,6 @@
-# One-off test run, not part of the site: real screenshots reviewing the headset room, emulator (live
-# main), served on 127.0.0.1 with live data and the real art list, so no visit is counted. Runs only when the
-# mobile-fit-audit test branch is pushed.
+# One-off test run, not part of the site: check that the files changed by PR 1216 are live on ordportal.com with every line it
+# added (the publish step also writes each tool's Data section in, so whole files can differ by design).
+# Runs only when the mobile-fit-audit test branch is pushed.
 name: Fit audit (test only)
 on:
   push:
@@ -8,23 +8,28 @@ on:
 permissions:
   contents: read
 jobs:
-  shots:
+  live:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
         with:
-          ref: vr-feed-live
-          path: site
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install playwright==1.63.0
-      - name: Serve the site
-        run: (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) ; sleep 2
-      - name: Take the screenshots
-        run: python3 .github/shots/shots.py
-      - name: Print the pictures into the log (no files kept)
-        if: always()
-        run: python3 .github/shots/dump.py
+          ref: main
+          fetch-depth: 0
+      - name: Check every line PR 1216 added is in the live file on ordportal.com
+        run: |
+          C=c73d4b9f82e6df4ae79e62591bcb08f6f99fbcb2
+          for round in 1 2 3 4 5 6 7 8; do
+            n=0; ok=0
+            for f in $(git diff --name-only $C~1 $C -- '*.html' 'llms.txt'); do
+              n=$((n+1)); curl -s -H 'Cache-Control: no-cache' "https://ordportal.com/$f?v=$RANDOM$RANDOM" > live.txt
+              git diff -U0 $C~1 $C -- "$f" | grep '^+' | grep -v '^+++' | sed 's/^+//; s/^[[:space:]]*//' | grep -v '^$' > added.txt
+              total=$(wc -l < added.txt); miss=0
+              while IFS= read -r line; do grep -qF -- "$line" live.txt || { miss=$((miss+1)); [ $round = 8 ] && echo "  missing in $f: ${line:0:90}"; }; done < added.txt
+              if [ "$miss" = 0 ]; then ok=$((ok+1)); echo "LIVE-OK $f ($total new lines all there)"; else echo "LIVE-MISS $f $miss of $total lines missing"; fi
+              sleep 1
+            done
+            echo "LIVE-SUMMARY round $round: $ok of $n files have every new line live"
+            [ "$ok" = "$n" ] && break
+            sleep 60
+          done
