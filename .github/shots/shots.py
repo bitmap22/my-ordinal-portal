@@ -1,4 +1,4 @@
-# One-off, test only (the home page's VR/AR button, on the live code: the test browser says it can do VR and AR): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (a tour of every portal page on a phone, live code and live data): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -80,21 +80,21 @@ async def chip(pg, name=None):
     if at: await tapAt(pg, at)
     return n
 STRIPAT = """(k => { """ + PANEL + """ const az = CUBEVR.facing([0, 1.6, 0]) + .36, ph = .8, p = panelAt(az, .09 - ph / 2 / 1.5, 1.5, .95, ph); return at(p, k ? 950 / 1024 : 74 / 1024, 52 / 1024 * .95 / ph); })"""
+PAGES = ['index.html', 'block-manifest.html?block=978300', 'provenance-check.html', 'daily.html', 'track.html', 'safety-scan.html', 'truth-league.html', 'claim-race.html', 'collection-check.html', 'earned-traits.html', 'rune-proof.html', 'second-opinion.html', 'stuck-transaction.html', 'blockspace-share.html', 'recursion-map.html', 'code-read.html', 'inscription-cost-calculator.html', 'hall-visits.html', 'source-health.html', 'sentinel-id-viewer.html', 'ordinal-view-tester.html', 'legal.html']
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        for tag, vp, mob in [('pc', {'width': 1440, 'height': 900}, False), ('phone', {'width': 390, 'height': 844}, True)]:
-            c = await b.new_context(viewport=vp, device_scale_factor=2, is_mobile=mob, has_touch=mob, user_agent=UA_PHONE if mob else None); await c.route('**/*', route)
-            # TEST ONLY: the browser says it can do VR and AR (as a Quest or an Android phone does), so the button shows
-            await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
-            pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-            await step('load', pg.goto(BASE + 'index.html', wait_until='domcontentloaded', timeout=120000)); await pg.wait_for_timeout(8000)
-            info = await step('btn', pg.evaluate("(() => { const e = document.getElementById('xr-go'); if (!e) return null; const r = e.getBoundingClientRect(); return {hidden: e.hidden, x: r.x, y: r.y, w: r.width, h: r.height, label: e.getAttribute('aria-label'), text: e.textContent.trim()}; })()"))
-            print('BUTTON', tag, json.dumps(info), flush=True)
-            await step('scroll', pg.evaluate("document.getElementById('xr-go').scrollIntoView({block: 'center'})")); await pg.wait_for_timeout(2500)
-            await shot(pg, f'b1-home-{tag}')
-            info = await step('btn', pg.evaluate("(() => { const e = document.getElementById('xr-go'), r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; })()")); print('BUTTON AT', tag, json.dumps(info), flush=True)
-            await step('hover', pg.hover('#xr-go')); await pg.wait_for_timeout(800); await shot(pg, f'b2-home-{tag}-pointer-on-it')
-            await c.close()
-        await b.close()
+        c = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
+        pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:200], flush=True))
+        for u in PAGES:
+            nm = u.split('.html')[0]
+            await step('load ' + nm, pg.goto(BASE + u, wait_until='domcontentloaded', timeout=120000)); await pg.wait_for_timeout(9000)
+            H = await step('h', pg.evaluate('document.documentElement.scrollHeight')); print('PAGE', nm, 'height', H, flush=True)
+            await shot(pg, f't-{nm}-1')
+            if nm == 'index':
+                for k in range(2, 12):
+                    await pg.evaluate(f'window.scrollTo(0, {(k - 1) * 780})'); await pg.wait_for_timeout(1500); await shot(pg, f't-index-{k}')
+            else:
+                await pg.evaluate('window.scrollTo(0, 780)'); await pg.wait_for_timeout(1500); await shot(pg, f't-{nm}-2')
+        await c.close(); await b.close()
 asyncio.run(main())
