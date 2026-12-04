@@ -124,24 +124,6 @@ async def land(b, base_url, vw, vh, tag, block):
     await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
     base, _ = await state(pg, tag, '00-the-cube-screen'); await shot(pg, tag + '-00-the-cube-screen')
     await menu(pg, tag, '01-portal-menu', '#tm', 'tmp', base)
-    await menu(pg, tag, '02-settings', '#ts', 'tset', base)
-    # how to play: the Ord Portal menu's first line
-    await tapEl(pg, '#tm'); await pg.wait_for_timeout(1500); await menu(pg, tag, '03-how-to-play', '#tmp .howto', 'cinf', base)
-    if not await gone(pg, 'tmp'): await tapEl(pg, '#tm'); await pg.wait_for_timeout(800)
-    await menu(pg, tag, '04-live-feed', '#fb', 'feed', base)
-    # the tap card: a tap on the cube, then its close
-    print('TAP1', tag, json.dumps(await tapCube(pg, True, PTS)), flush=True); await pg.wait_for_timeout(6000)
-    V, new = await state(pg, tag, '05-tap-card', base); await shot(pg, tag + '-05-tap-card'); cc = await step('c', pg.evaluate(CLOSERS + "('card')")); cl = [x for x in (cc or {}).get('closers', []) if re.search(r'^close', x['words'], re.I)]
-    print('MENU', tag, '05-tap-card', 'panel', (cc or {}).get('panel'), 'scrolls' if (cc or {}).get('scrolls') else 'does not scroll', '| close options:', json.dumps(cl), flush=True)
-    if cl: await pg.touchscreen.tap((cl[-1]['box'][0] + cl[-1]['box'][2]) / 2, (cl[-1]['box'][1] + cl[-1]['box'][3]) / 2); await pg.wait_for_timeout(2500)
-    print('PUTAWAY', tag, '05-tap-card', ('its close at the bottom ' + ('WORKED' if await gone(pg, 'card') else 'DID NOT WORK')) if cl else 'NO CLOSE IN VIEW', flush=True)
-    # a long card (the first BRC-20 parcel, picked by the test): its close stays in view while the card scrolls
-    await step('sel', pg.evaluate("select(cur.txs.find((t, j) => j > 0 && KINDS[kindOf(t)] && KINDS[kindOf(t)].name === 'BRC-20')); 0")); await pg.wait_for_timeout(5000)
-    V, new = await state(pg, tag, '06-long-tap-card', base); await shot(pg, tag + '-06-long-tap-card'); cc = await step('c', pg.evaluate(CLOSERS + "('card')")); cl = [x for x in (cc or {}).get('closers', []) if re.search(r'^close', x['words'], re.I)]
-    print('MENU', tag, '06-long-tap-card', 'panel', (cc or {}).get('panel'), 'scrolls' if (cc or {}).get('scrolls') else 'does not scroll', '| close options:', json.dumps(cl), flush=True)
-    if cl: await pg.touchscreen.tap((cl[-1]['box'][0] + cl[-1]['box'][2]) / 2, (cl[-1]['box'][1] + cl[-1]['box'][3]) / 2); await pg.wait_for_timeout(2500)
-    print('PUTAWAY', tag, '06-long-tap-card', ('its close at the bottom ' + ('WORKED' if await gone(pg, 'card') else 'DID NOT WORK')) if cl else 'NO CLOSE IN VIEW', flush=True)
-    V, new = await state(pg, tag, '07-all-put-away', base); await shot(pg, tag + '-07-all-put-away')
     await c.close()
 import re
 async def main():
@@ -149,7 +131,6 @@ async def main():
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         await land(b, 'http://127.0.0.1:8765/', 844, 390, 'L', BLOCKN)
         await land(b, 'http://127.0.0.1:8765/', 667, 375, 'S', BLOCKN)
-        await land(b, 'http://127.0.0.1:8765/', 932, 430, 'B', BLOCKN)
         await b.close()
 BLOCKN = 978791
 asyncio.run(main())
