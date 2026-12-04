@@ -1,7 +1,7 @@
 # One-off, test only (4 Dec: how long the art view takes to fill with pictures as you turn through it). Live code (main), real
 # blocks and real pictures, in the headset emulator (the test browser pretends to be a headset), served on 127.0.0.1 so no visit is
 # counted. Nothing in the site is changed: the test only watches the clock. It notes when each file is asked for and when it comes
-# back, and five times a second how many of the pieces round you are showing.
+# back, and five times a second how many of the pieces round you are showing. (Run 2: blocks more than a day old.)
 import asyncio, os, json, math, mimetypes
 from urllib.parse import urlparse, unquote
 from playwright.async_api import async_playwright
@@ -60,29 +60,26 @@ async def main():
         await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();\n' + SAMPLER)
         pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
         pg.on('request', on_req); pg.on('requestfinished', lambda r: on_done(r, True)); pg.on('requestfailed', lambda r: on_done(r, False))
-        # ---- A: open the newest art (as the home page's VR/AR button does), on the screen
+        # ---- open the newest art, into the headset (not timed here: run 1 timed it)
         mark('A-open'); await step('load', pg.goto(BASE + 'block-cube.html#art', wait_until='domcontentloaded', timeout=120000))
-        await settle(pg, 'A newest art, ring of 80', 150)
-        print('READER', json.dumps(await step('r', pg.evaluate("({from: window.rr && rr.from, gap: window.rr && rr.opt && rr.opt.gap, bigGap: window.rr && rr.opt && rr.opt.bigGap, hosts: window.rr && rr.opt && rr.opt.hosts, asked: window.rr && rr.count && rr.count.asked, tip: typeof tipH === 'number' ? tipH : null, info: (i => ({block: i.block, blocks: i.blocks.length, pieces: i.pieces, pictures: i.pictures, models: i.models}))(ART.info())})"))), flush=True)
-        # ---- into the headset
-        mark('VR'); await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
-        await settle(pg, 'VR on', 60); await shot(pg, 'p0-before-turning')
-        y = 0
-        # ---- B: a quarter turn (4 new columns, 20 new pieces, which come in behind you)
-        mark('B-quarter'); y = await spin(pg, y, math.pi / 2, .7); await settle(pg, 'B quarter turn (20 new)', 90)
-        # ---- C: a whole turn, quickly: everything round you is new (80 new pieces)
-        mark('C-page'); y = await spin(pg, y, 2 * math.pi, 2.6)
-        await pg.wait_for_timeout(600); await shot(pg, 'p1-just-after-a-whole-turn'); await pg.wait_for_timeout(4400); await shot(pg, 'p2-5s-after'); await pg.wait_for_timeout(10000); await shot(pg, 'p3-15s-after')
-        await settle(pg, 'C whole turn (80 new)', 180); await shot(pg, 'p4-all-there')
-        # ---- D: another whole turn, to see it is the same each time
-        mark('D-page'); y = await spin(pg, y, 2 * math.pi, 2.6); await settle(pg, 'D whole turn again (80 new)', 180)
-        # ---- E: back a whole turn (pieces seen before: their files are kept, so nothing is asked for again)
-        mark('E-back'); y = await spin(pg, y, -2 * math.pi, 2.6); await settle(pg, 'E back a whole turn (seen before)', 120)
-        print('READER', json.dumps(await step('r', pg.evaluate("({asked: rr.count.asked, kept: rr.count.kept, info: (i => ({block: i.block, blocks: i.blocks.length, pieces: i.pieces}))(ART.info())})"))), flush=True)
+        for k in range(40):
+            await pg.wait_for_timeout(1000); s = await step('tl', last(pg))
+            if s and s[2] >= 10: break
+        mark('VR'); await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(4000)
         # ---- F: an older block (more than a day back: GitHub's list does not have it, so each block is read here)
         old = await pg.evaluate('tipH - 600'); mark('F-old'); print('OLD BLOCK', old, flush=True); await pg.evaluate(f'ART.load({old})')
-        await settle(pg, 'F older block, ring of 80', 240); await shot(pg, 'p5-older-blocks')
-        mark('G-old-page'); y = await spin(pg, y, 2 * math.pi, 2.6); await settle(pg, 'G older blocks, whole turn (80 new)', 240)
+        t0 = time.time()
+        while time.time() - t0 < 120:   # (wait for the old block to take the place of what was showing)
+            await pg.wait_for_timeout(300); i = await step('i', pg.evaluate('(i => ({b: i.blocks, said: i.said || ""}))(ART.info())'))
+            if i and i['b'] and max(i['b']) <= old: break
+        print('OLD IN', round(time.time() - t0, 1), json.dumps(i)[:200], flush=True)
+        await settle(pg, 'F older block, ring of 80', 300); await shot(pg, 'q1-older-blocks')
+        print('READER', json.dumps(await step('r', pg.evaluate("({asked: rr.count.asked, info: (i => ({block: i.block, blocks: i.blocks, pieces: i.pieces, pictures: i.pictures, models: i.models}))(ART.info())})"))), flush=True)
+        mark('G-old-page'); y = await spin(pg, 0, 2 * math.pi, 2.6)
+        await pg.wait_for_timeout(600); await shot(pg, 'q2-older-just-after-a-whole-turn'); await pg.wait_for_timeout(14400); await shot(pg, 'q3-older-15s-after')
+        t0 = time.time(); ok = 0   # (the ring must be new pieces: wait for it to fill again, whatever was there)
+        await settle(pg, 'G older blocks, whole turn (80 new)', 400); await shot(pg, 'q4-older-all-there')
+        print('READER', json.dumps(await step('r', pg.evaluate("({asked: rr.count.asked, info: (i => ({block: i.block, blocks: i.blocks.length, oldest: Math.min(...i.blocks), newest: Math.max(...i.blocks), pieces: i.pieces, pictures: i.pictures, models: i.models}))(ART.info())})"))), flush=True)
         mark('END')
         tl = await pg.evaluate('__tl')
         for k in range(0, len(tl), 60): print('TL', json.dumps(tl[k:k + 60], separators=(',', ':')), flush=True)
