@@ -45,7 +45,6 @@ async def goBlock(pg, block):
         await pg.wait_for_timeout(2000)
         if await step('scan', pg.evaluate(f"!!(cur && cur.height === {block} && cur.txs && inst.length > 0 && cur.scan && cur.scan.ok)")): break
     await pg.wait_for_timeout(3000)
-SEEN = "({name: (document.getElementById('cn').textContent || '').trim().slice(0, 40), sel: sel ? sel.id.slice(0, 10) : null, cardon: document.body.classList.contains('cardon'), cls: document.body.className.split(' ').filter(c => /^(ph|pl|cka|cta|cps|cp2)$/.test(c)).join(' '), card: (r => [r.left, r.top, r.right, r.bottom].map(Math.round))(document.getElementById('card').getBoundingClientRect()), kinds: getComputedStyle(document.getElementById('kinds')).visibility, top: getComputedStyle(document.getElementById('top')).visibility, strip: getComputedStyle(document.getElementById('strip')).visibility, free: freeRect().map(Math.round)})"
 async def tapCube(pg, touch, pts):
     f = await pg.evaluate('freeRect()'); cx = (f[0] + f[2]) / 2; cy = (f[1] + f[3]) / 2; was = await pg.evaluate('sel ? sel.id : null')
     for dx, dy in pts:
@@ -56,64 +55,81 @@ async def tapCube(pg, touch, pts):
         if now and now != was: return [cx + dx, cy + dy]
     return None
 PTS = [(0, 0), (-30, 0), (30, 0), (0, -25), (0, 25), (-30, -25), (30, 25), (-60, 0), (60, 0)]
-SCREEN_OFF = "for (const e of document.body.children) if (e.id !== 'c' && e.tagName !== 'SCRIPT') { e.dataset.vis = e.style.visibility; e.style.visibility = 'hidden'; }"
-SCREEN_ON = "for (const e of document.body.children) if (e.dataset.vis !== undefined) { e.style.visibility = e.dataset.vis; delete e.dataset.vis; }"
-PANEL = """const panelAt = (az, el, d, w, h) => { const C = [0, 1.6, 0], ce = Math.cos(el), P = [C[0] + Math.sin(az) * ce * d, C[1] + Math.sin(el) * d, C[2] - Math.cos(az) * ce * d], X = [Math.cos(az), 0, Math.sin(az)], n = [-Math.sin(az) * ce, -Math.sin(el), Math.cos(az) * ce], Y = [n[1] * X[2] - n[2] * X[1], n[2] * X[0] - n[0] * X[2], n[0] * X[1] - n[1] * X[0]]; return {P, X, Y, w, h}; };
-  const at = (p, u, v) => [0, 1, 2].map(a => p.P[a] + p.X[a] * (u - .5) * p.w + p.Y[a] * (.5 - v) * p.h);"""
-HOMEAT = """(() => { """ + PANEL + """
-  const cube = ART.info().headsetView === 'cube';
-  if (!cube) { const H = 460, p = panelAt(0, -.7, .9, .56, H / 900 * .56); return at(p, .5, 336 / H); }
-  const K = kChips.filter(c => TYPES[c.i].g === tabG && c.el.style.display !== 'none').length, rows = Math.max(1, Math.ceil(K / 6)), H = 150 + rows * 120 + 126 + 26, p = panelAt(CUBEVR.facing([0, 1.6, 0]), Math.max(-1.15, Math.min(-.45, CUBEVR.baseEl([0, 1.6, 0]) - .04) - Math.atan(H / 2000 * 1.3 / 2 / .9)), .9, 1.3, H / 2000 * 1.3);
-  return at(p, .5, (150 + rows * 120 / 2) / H); })()"""
-async def tapAt(pg, p): await pg.evaluate(f'X.aimAt({json.dumps(p)}); X.tap()')
-async def look(b, base, vw, vh, tag, block, touch):
-    kw = dict(viewport={'width': vw, 'height': vh}, device_scale_factor=1)
-    if touch: kw.update(is_mobile=True, has_touch=True, user_agent=UA_PHONE)
-    c = await b.new_context(**kw); await c.route('**/*', route)
+
+# what a person can see: every panel-like thing on the screen (fixed in place, big enough to be a panel or a control), with its box
+VIS = """(() => { const out = [], W = innerWidth, H = innerHeight;
+  for (const e of document.querySelectorAll('body > *, #tools > *, #top > *, #nav > *')) {
+    if (e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.id === 'c') continue; const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < .05) continue;
+    const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.right <= 0 || r.bottom <= 0 || r.left >= W || r.top >= H) continue;
+    out.push({id: e.id || (e.className && String(e.className).split(' ')[0]) || e.tagName, par: e.parentElement === document.body ? '' : e.parentElement.id, box: [r.left, r.top, r.right, r.bottom].map(Math.round), pe: cs.pointerEvents, pos: cs.position, z: cs.zIndex, txt: (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 40)}); }
+  return out; })()"""
+# the close options inside a panel: any button or link whose words or name say close, back, done, hide or less (or a cross)
+CLOSERS = """(id => { const P = document.getElementById(id); if (!P) return null; const pr = P.getBoundingClientRect(), out = [];
+  for (const b of P.querySelectorAll('button, a, [role=button], summary')) { const cs = getComputedStyle(b); if (cs.display === 'none' || cs.visibility === 'hidden') continue; const r = b.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
+    const t = ((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || '')).replace(/\\s+/g, ' ').trim(); if (!/close|\\u00d7|\\u2715|\\u2716|\\bback\\b|\\bdone\\b|\\bhide\\b|\\bless\\b|cancel/i.test(t)) continue;
+    out.push({words: t.slice(0, 30), id: b.id, box: [r.left, r.top, r.right, r.bottom].map(Math.round), onScreen: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, inLowerHalf: (r.top + r.bottom) / 2 > (Math.max(0, pr.top) + Math.min(innerHeight, pr.bottom)) / 2}); }
+  return {panel: [pr.left, pr.top, pr.right, pr.bottom].map(Math.round), scrolls: P.scrollHeight - P.clientHeight > 4, closers: out}; })"""
+def overlaps(V, ignore=()):
+    # pairs of things on the screen whose boxes cross by more than a sliver (a thing and what is inside it do not count)
+    out = []
+    for i in range(len(V)):
+        for j in range(i + 1, len(V)):
+            a, b = V[i], V[j]
+            if a['id'] == b['par'] or b['id'] == a['par'] or (a['par'] and a['par'] == b['par'] and a['par'] in ('top',)): continue
+            if a['id'] in ignore or b['id'] in ignore: continue
+            w = min(a['box'][2], b['box'][2]) - max(a['box'][0], b['box'][0]); h = min(a['box'][3], b['box'][3]) - max(a['box'][1], b['box'][1])
+            if w > 4 and h > 4: out.append([a['id'], b['id'], w, h])
+    return out
+async def state(pg, tag, label, base=None):
+    V = await step('vis', pg.evaluate(VIS)) or []
+    new = [v for v in V if base is not None and v['id'] not in {b['id'] for b in base}]
+    print('STATE', tag, label, '| on screen:', ' '.join(sorted({v['id'] for v in V if not v['par']})), flush=True)
+    if base is not None: print('NEW', tag, label, json.dumps([[v['id'], v['box'], v['txt']] for v in new]), flush=True)
+    print('OVERLAP', tag, label, json.dumps(overlaps(V)), flush=True)
+    return V, new
+async def opener(pg, tag, name, sel_, base, panels, touch=True):
+    r = await tapEl(pg, sel_)
+    if not r: print('MENU', tag, name, 'NOT ON SCREEN (its button is not showing)', flush=True); return
+    await pg.wait_for_timeout(2500); V, new = await state(pg, tag, name, base); await shot(pg, f'{tag}-{name}')
+    ids = [p for p in panels if any(v['id'] == p for v in V)] or [v['id'] for v in new if (v['box'][2] - v['box'][0]) * (v['box'][3] - v['box'][1]) > 12000]
+    for p in ids:
+        c = await step('closers', pg.evaluate(CLOSERS + f"('{p}')")); print('MENU', tag, name, 'panel', p, json.dumps(c), flush=True)
+    if not ids: print('MENU', tag, name, 'NO PANEL CAME UP', json.dumps([[v['id'], v['box']] for v in new]), flush=True)
+    # put it away again: its own close option if it has one on the screen, else Escape, else its button again
+    closed = False
+    for p in ids:
+        c = await step('closers', pg.evaluate(CLOSERS + f"('{p}')"))
+        ok = [x for x in (c or {}).get('closers', []) if x['onScreen'] and re.search(r'close|×|done|hide', x['words'], re.I)]
+        if ok: await pg.touchscreen.tap((ok[-1]['box'][0] + ok[-1]['box'][2]) / 2, (ok[-1]['box'][1] + ok[-1]['box'][3]) / 2); await pg.wait_for_timeout(1500); closed = True
+    V2 = await step('vis', pg.evaluate(VIS)) or []
+    still = [p for p in ids if any(v['id'] == p for v in V2)]
+    if still: await pg.keyboard.press('Escape'); await pg.wait_for_timeout(1200); V2 = await step('vis', pg.evaluate(VIS)) or []; still2 = [p for p in ids if any(v['id'] == p for v in V2)]; print('PUTAWAY', tag, name, 'own close option did not put it away' if closed else 'no close option to tap', '| Escape', 'worked' if not still2 else 'did not work', flush=True); still = still2
+    if still: await tapEl(pg, sel_); await pg.wait_for_timeout(1500); V2 = await step('vis', pg.evaluate(VIS)) or []; print('PUTAWAY', tag, name, 'its own button again', 'worked' if not any(v['id'] in still for v in V2) else 'DID NOT WORK', flush=True)
+    elif closed: print('PUTAWAY', tag, name, 'its own close option worked', flush=True)
+PANELS = ['card', 'tset', 'sr', 'vw', 'rs', 'dl', 'feed', 'cinf', 'tmp', 'crt', 'cmd', 'emp', 'clw', 'fol', 'gdask', 'gduw', 'fgd']
+async def land(b, base_url, vw, vh, tag, block):
+    c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
-    await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
-    print('TAP1', tag, json.dumps(await tapCube(pg, touch, PTS)), flush=True); await pg.wait_for_timeout(8000)
-    await card(pg, tag + ' menu open'); print('SEEN', tag, 'menu open', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-menu-open')
-    # another parcel, tapped on the cube where it now is
-    print('TAP2', tag, json.dumps(await tapCube(pg, touch, [(20, 10), (-20, 10), (30, -20), (-30, -20), (0, 30), (40, 30), (-40, 30)])), flush=True); await pg.wait_for_timeout(5000)
-    await card(pg, tag + ' another parcel'); print('SEEN', tag, 'another parcel', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True)
-    await step('sel', pg.evaluate("select(cur.txs.find(t => t.id.startsWith('fe39f05115'))); 0")); await pg.wait_for_timeout(5000); await card(pg, tag + ' ten-line card'); await shot(pg, tag + '-1b-ten-line-card')
-    # (to measure only) a card with a preview: the first BRC-20 parcel
+    await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
+    base, _ = await state(pg, tag, '00-the-cube-screen'); await shot(pg, tag + '-00-the-cube-screen')
+    print('BUTTONS', tag, json.dumps(await step('b', pg.evaluate("[...document.querySelectorAll('button')].filter(b => { const r = b.getBoundingClientRect(), cs = getComputedStyle(b); return r.width > 6 && r.height > 6 && cs.visibility !== 'hidden' && cs.display !== 'none' && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }).map(b => (b.id || '?') + ':' + ((b.getAttribute('aria-label') || b.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 22)))"))), flush=True)
+    for name, sel_ in [('01-info', '#ti'), ('02-portal-menu', '#tm'), ('03-settings', '#ts'), ('04-flip-back', '#tp'), ('05-download', '#tc'), ('06-map', '#tmap'), ('07-tablet', '#tsr'), ('08-play-together', '#pt'), ('09-family-mode', '#tf'), ('10-live-feed', '#fb'), ('11-block-details-more', '#top .pfm, #top [data-more], #ot')]:
+        await opener(pg, tag, name, sel_, base, PANELS)
+        # (should anything be left open, the page is loaded again so the next menu starts clean)
+        if await step('cardon', pg.evaluate("document.body.classList.contains('room') || !!document.querySelector('#vw.on, #sr.on, #cinf.on')")): await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
+    # the tap card, then VIEW BIG from it (a parcel with a picture or words: the first BRC-20 one, picked by the test)
+    print('TAP1', tag, json.dumps(await tapCube(pg, True, PTS)), flush=True); await pg.wait_for_timeout(6000)
+    V, new = await state(pg, tag, '12-tap-card', base); await shot(pg, tag + '-12-tap-card'); print('MENU', tag, '12-tap-card', 'panel card', json.dumps(await step('c', pg.evaluate(CLOSERS + "('card')"))), flush=True)
     await step('sel', pg.evaluate("select(cur.txs.find((t, j) => j > 0 && KINDS[kindOf(t)] && KINDS[kindOf(t)].name === 'BRC-20')); 0")); await pg.wait_for_timeout(5000)
-    await card(pg, tag + ' card with a preview'); await shot(pg, tag + '-2-card-with-a-preview')
-    # closed again (Escape on a desktop; on a phone a tap on the empty ground beside the cube)
-    if touch:
-        f = await pg.evaluate('freeRect()'); await pg.touchscreen.tap(f[2] - 6, f[3] - 6)
-    else: await pg.keyboard.press('Escape')
-    await pg.wait_for_timeout(7000); print('SEEN', tag, 'closed', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-3-closed')
+    V, new = await state(pg, tag, '13-tap-card-with-a-preview', base); await shot(pg, tag + '-13-tap-card-with-a-preview'); print('MENU', tag, '13-tap-card-with-a-preview', 'panel card', json.dumps(await step('c', pg.evaluate(CLOSERS + "('card')"))), flush=True)
+    await opener(pg, tag, '14-view-big', '#cvw', base, PANELS)
     await c.close()
-async def arLook(b, base, tag):
-    # AR in the headset emulator: the cube's room, the floor's season set to water by the test (so the pond's things are there to see)
-    c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
-    await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
-    pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
-    await step('load', pg.goto(base + 'block-cube.html#art', wait_until='domcontentloaded', timeout=120000))
-    for k in range(40):
-        await pg.wait_for_timeout(3000)
-        i = await step('i', pg.evaluate('ART.info()'))
-        if i and i.get('placed') and i.get('reading') is None: break
-    await step('ar', pg.evaluate("(() => { const B = [...document.querySelectorAll('#arv button')]; (B.find(e => /AR/.test(e.textContent)) || B[B.length - 1]).click(); })()")); await pg.wait_for_timeout(6000)
-    await pg.evaluate('X.turn(0, -0.6)'); await pg.wait_for_timeout(1500); await tapAt(pg, await pg.evaluate(HOMEAT)); await pg.wait_for_timeout(400)
-    await pg.evaluate("document.documentElement.style.background = document.body.style.background = '#6b7a86'"); await pg.evaluate(SCREEN_OFF)
-    for k in range(50):
-        await pg.wait_for_timeout(3000)
-        if await step('cube', pg.evaluate("inst.length > 0 && !!(cur && cur.scan && cur.scan.ok)")): break
-    await step('water', pg.evaluate("heatT = 1; heatS = 1; 0")); await pg.wait_for_timeout(6000)
-    print('AR', tag, json.dumps(await step('i', pg.evaluate("({headset: ART.info().headset, view: ART.info().headsetView, heatS: Math.round(heatS * 100) / 100, heatT})"))), flush=True)
-    for name, yaw, pitch in [('front', 0, -0.45), ('left', -0.9, -0.5), ('right', 0.9, -0.5)]:
-        await pg.evaluate(f'X.turn({yaw}, {pitch})'); await pg.wait_for_timeout(2500); await shot(pg, f'{tag}-{name}')
-    await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(1500); await c.close()
+import re
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        new, old = 'http://127.0.0.1:8765/', 'http://127.0.0.1:8766/'
-        await look(b, new, 667, 375, 'new-sideways-small', BLOCKN, True)
-        await look(b, new, 844, 390, 'new-sideways', BLOCKN, True)
+        await land(b, 'http://127.0.0.1:8766/', 844, 390, 'L', BLOCKN)
+        await land(b, 'http://127.0.0.1:8766/', 667, 375, 'S', BLOCKN)
         await b.close()
 BLOCKN = 978791
 asyncio.run(main())
