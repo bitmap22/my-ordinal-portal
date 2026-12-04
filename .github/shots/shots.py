@@ -74,16 +74,16 @@ async def desk(b, base, tag, block):
     c = await b.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
     await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
-    print('TAP1', tag, json.dumps(await tapCube(pg, False, PTS)), flush=True); await pg.wait_for_timeout(7000)
-    await card(pg, tag + ' card'); print('SEEN', tag, 'card', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-card')
-    await step('eye', pg.click('#xr', timeout=8000, no_wait_after=True)); await pg.wait_for_timeout(5000); await shot(pg, tag + '-2-see-through')
+    # one parcel, the same for both looks (picked by the test, so the two can be set side by side): transaction 1,756
+    await step('pick', pg.evaluate("select(cur.txs.find(t => t.id.startsWith('72aee8dedc'))); 0")); await pg.wait_for_timeout(8000)
+    print('SEEN', tag, 'card', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-picked')
+    await step('eye', pg.evaluate("document.getElementById('xr').click(); 0")); await pg.wait_for_timeout(6000)
+    print('NOTE', tag, 'see-through', json.dumps(await step('x', pg.evaluate("document.getElementById('xr').className"))), flush=True); await shot(pg, tag + '-2-see-through')
     await c.close()
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         new, old = 'http://127.0.0.1:8765/', 'http://127.0.0.1:8766/'
-        await phone(b, new, 390, 844, 'new-phone', BLOCKN)
-        await phone(b, new, 360, 640, 'new-small', BLOCKN)
         await desk(b, new, 'new-desk', BLOCKN)
         await desk(b, old, 'old-desk', BLOCKN)
         await b.close()
