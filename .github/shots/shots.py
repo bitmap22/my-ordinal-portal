@@ -76,9 +76,12 @@ async def desk(b, base, tag, block):
     await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
     # one parcel, the same for both looks (picked by the test, so the two can be set side by side): transaction 1,756
     await step('pick', pg.evaluate("select(cur.txs.find(t => t.id.startsWith('72aee8dedc'))); 0")); await pg.wait_for_timeout(8000)
-    print('SEEN', tag, 'card', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-picked')
-    await step('eye', pg.evaluate("document.getElementById('xr').click(); 0")); await pg.wait_for_timeout(6000)
-    print('NOTE', tag, 'see-through', json.dumps(await step('x', pg.evaluate("document.getElementById('xr').className"))), flush=True); await shot(pg, tag + '-2-see-through')
+    # (test only) the cube is held at the same angle for each picture, so the two builds can be set side by side
+    for y in ['0.75', '0.95', '1.15']:
+        await pg.evaluate(f"cam.yaw = {y}; 0"); await pg.wait_for_timeout(900); await shot(pg, f"{tag}-1-picked-{y.replace('.', '')}")
+    await step('eye', pg.evaluate("document.getElementById('xr').click(); 0")); await pg.wait_for_timeout(5000)
+    for y in ['0.75', '0.95', '1.15']:
+        await pg.evaluate(f"cam.yaw = {y}; 0"); await pg.wait_for_timeout(900); await shot(pg, f"{tag}-2-see-through-{y.replace('.', '')}")
     await c.close()
 async def main():
     async with async_playwright() as p:
