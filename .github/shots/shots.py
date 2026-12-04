@@ -59,7 +59,7 @@ async def play(b, base, vw, vh, tag, block, kinds):
             if await pg.evaluate('!!sel'): got = [x, y]; break
         if got: break
     print('TAPPED', tag, json.dumps(got), json.dumps(box), flush=True); await pg.wait_for_timeout(3500)
-    await card(pg, tag + ' tapped default'); await shot(pg, tag + '-02-tapped-card')
+    await card(pg, tag + ' tapped default'); await shot(pg, tag + '-02-tapped-card'); print('NOTE', tag, 'free', json.dumps(await step('f', pg.evaluate('freeRect()'))), flush=True)
     await step('more', tapEl(pg, '#cm')); await pg.wait_for_timeout(1200); await card(pg, tag + ' tapped more'); await shot(pg, tag + '-03-tapped-card-more')
     await step('less', tapEl(pg, '#cm')); await pg.wait_for_timeout(800)
     # to measure only: the first parcel of each type in this block, its card as it comes up and with "more"
@@ -72,6 +72,8 @@ async def play(b, base, vw, vh, tag, block, kinds):
         await step('more', tapEl(pg, '#cm')); await pg.wait_for_timeout(1200); await card(pg, f'{tag} kind {name} more')
         if name in kinds: await shot(pg, f'{tag}-k-{name.replace(" ", "-")}-more')
         await step('less', tapEl(pg, '#cm')); await pg.wait_for_timeout(600)
+    await step('close', tapEl(pg, '#cx')); await pg.wait_for_timeout(2500); await shot(pg, tag + '-08-card-closed-top-back')
+    print('NOTE', tag, 'after close', json.dumps(await step('n', pg.evaluate("({cardon: document.body.classList.contains('cardon'), sel: !!sel, top: getComputedStyle(document.getElementById('top')).opacity, strip: getComputedStyle(document.getElementById('strip')).visibility})"))), flush=True)
     # how bright a picked parcel is: the biggest parcel in the block (picked by the test, so it is easy to see), the card closed down small
     await step('big', pg.evaluate("select(cur.txs.slice(1).reduce((a, t) => (t.vsize || 0) > (a.vsize || 0) ? t : a)); 0")); await pg.wait_for_timeout(3500)
     print('LIT', tag, json.dumps(await step('l', pg.evaluate("({id: sel && sel.id, vsize: sel && sel.vsize, free: window.PH && PH.free})"))), flush=True); await shot(pg, tag + '-09-biggest-parcel-picked')
@@ -84,5 +86,5 @@ async def main():
             await play(b, base, 360, 640, t + 's', BLOCKN, ['BRC-20', 'payment'])
         await b.close()
 BLOCKN = 978791
-LOOKS = [('http://127.0.0.1:8766/', 'before-')]   # (8766: main, the live code; 8765: the branch being tested)
+LOOKS = [('http://127.0.0.1:8765/', 'after-')]   # (8766: main, the live code; 8765: the branch being tested)
 asyncio.run(main())
