@@ -1,8 +1,8 @@
 # One-off, test only (4 Dec: how long the art view takes to fill with pictures as you turn through it). Live code (main), real
 # blocks and real pictures, in the headset emulator (the test browser pretends to be a headset), served on 127.0.0.1 so no visit is
 # counted. Nothing in the site is changed: the test only watches the clock. It notes when each file is asked for and when it comes
-# back, and five times a second how many of the pieces round you are showing. (Run 3: branch art-faster, the faster asking and
-# the fetching ahead; and blocks more than a day old.)
+# back, and five times a second how many of the pieces round you are showing. (Run 4: branch art-faster, the faster asking, six
+# a second at most, and the fetching ahead.)
 import asyncio, os, json, math, mimetypes
 from urllib.parse import urlparse, unquote
 from playwright.async_api import async_playwright
@@ -86,21 +86,6 @@ async def main():
         mark('E-back'); y = await spin(pg, y, -2 * math.pi, 2.6); await settle(pg, 'E back a whole turn (seen before)', 120)
         print('STATUS ordinals.com', json.dumps(STAT), flush=True)
         print('PACE', json.dumps(await step('p', pg.evaluate("[...PACE.sites].map(([h, b]) => ({site: h, asks: b.times.length, resting: b.restUntil > performance.now(), fails: b.fails.length}))"))), flush=True)
-        # ---- F: blocks more than a day old (GitHub's list does not have them, so each block is read here): find one with art
-        tip = await pg.evaluate('tipH'); found = None
-        for k in range(15):
-            h = tip - 600 - k; mark(f'F-try-{h}'); await pg.evaluate(f'ART.load({h})'); t0 = time.time(); i = None
-            while time.time() - t0 < 90:
-                await pg.wait_for_timeout(300); i = await step('i', pg.evaluate('(i => ({b: i.blocks, said: i.said || ""}))(ART.info())'))
-                if i and i['b'] and max(i['b']) <= h: found = h; break
-                if i and (i['said'].startswith('NOTHING') or 'COULD NOT' in i['said']): break
-            print('OLD TRY', h, round(time.time() - t0, 1), json.dumps(i)[:160], flush=True)
-            if found: break
-        if found:
-            await settle(pg, 'F older block, ring of 80', 300); await shot(pg, 'p6-older-blocks')
-            mark('G-old-page'); y = await spin(pg, 0, 2 * math.pi, 2.6); await pg.wait_for_timeout(15000); await shot(pg, 'p7-older-15s-after-a-whole-turn')
-            await settle(pg, 'G older blocks, whole turn', 400)
-        print('STATUS ordinals.com', json.dumps(STAT), flush=True)
         mark('END')
         tl = await pg.evaluate('__tl')
         for k in range(0, len(tl), 60): print('TL', json.dumps(tl[k:k + 60], separators=(',', ':')), flush=True)
