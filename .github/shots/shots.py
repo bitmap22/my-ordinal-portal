@@ -107,48 +107,49 @@ async def opener(pg, tag, name, sel_, base, panels, touch=True):
     if still: await tapEl(pg, sel_); await pg.wait_for_timeout(1500); V2 = await step('vis', pg.evaluate(VIS)) or []; print('PUTAWAY', tag, name, 'its own button again', 'worked' if not any(v['id'] in still for v in V2) else 'DID NOT WORK', flush=True)
     elif closed: print('PUTAWAY', tag, name, 'its own close option worked', flush=True)
 PANELS = ['card', 'tset', 'sr', 'vw', 'rs', 'dl', 'feed', 'cinf', 'tmp', 'crt', 'cmd', 'emp', 'clw', 'fol', 'gdask', 'gduw', 'fgd']
-async def hidden(pg, id_): return await pg.evaluate(f"(e => !e || e.hidden || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || !e.getClientRects().length)(document.getElementById('{id_}'))")
+async def gone(pg, id_): return await pg.evaluate(f"(e => !e || e.hidden || e.classList.contains('off') || (e.id === 'cinf' && !e.classList.contains('on')) || (e.id === 'card' && !e.classList.contains('on')) || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || !e.getClientRects().length)(document.getElementById('{id_}'))")
+async def menu(pg, tag, name, open_sel, panel, base):
+    # open it with a finger, look for its close at the bottom, tap that close, see that it has gone
+    r = await tapEl(pg, open_sel)
+    if not r: print('MENU', tag, name, 'NOT ON SCREEN', flush=True); return
+    await pg.wait_for_timeout(2500); V, new = await state(pg, tag, name, base); await shot(pg, f'{tag}-{name}')
+    c = await step('closers', pg.evaluate(CLOSERS + f"('{panel}')")); cl = [x for x in (c or {}).get('closers', []) if re.search(r'close', x['words'], re.I)]
+    print('MENU', tag, name, 'panel', (c or {}).get('panel'), 'scrolls' if (c or {}).get('scrolls') else 'does not scroll', '| close options:', json.dumps(cl), flush=True)
+    ok = [x for x in cl if x['onScreen']]
+    if ok: await pg.touchscreen.tap((ok[-1]['box'][0] + ok[-1]['box'][2]) / 2, (ok[-1]['box'][1] + ok[-1]['box'][3]) / 2); await pg.wait_for_timeout(1800)
+    print('PUTAWAY', tag, name, ('its close at the bottom ' + ('WORKED' if await gone(pg, panel) else 'DID NOT WORK')) if ok else 'NO CLOSE IN VIEW', '| close in the lower half:', bool(ok and ok[-1]['inLowerHalf']), '| px from the panel foot:', (c['panel'][3] - ok[-1]['box'][3]) if ok else None, flush=True)
 async def land(b, base_url, vw, vh, tag, block):
     c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
     await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
-    base, _ = await state(pg, tag, '00-the-cube-screen')
-    # settings: does a tap outside it put it away? and its Close, at the end of its list
-    await tapEl(pg, '#ts'); await pg.wait_for_timeout(1500)
-    f = await pg.evaluate('freeRect()'); await pg.touchscreen.tap(f[0] + 20, f[3] - 10); await pg.wait_for_timeout(1500)
-    print('PUTAWAY', tag, 'settings', 'a tap outside it', 'put it away' if await hidden(pg, 'tset') else 'DID NOT put it away', flush=True)
-    if await hidden(pg, 'tset'): await tapEl(pg, '#ts'); await pg.wait_for_timeout(1500)
-    await pg.evaluate("document.getElementById('tset').scrollTop = 99999"); await pg.wait_for_timeout(600); await shot(pg, tag + '-03b-settings-scrolled-to-its-end')
-    print('MENU', tag, '03b-settings-at-its-end', json.dumps(await step('c', pg.evaluate(CLOSERS + "('tset')"))), flush=True)
-    await tapEl(pg, '#tsetClose'); await pg.wait_for_timeout(1200); print('PUTAWAY', tag, 'settings', 'its Close', 'worked' if await hidden(pg, 'tset') else 'DID NOT work', flush=True)
-    # the Ord Portal menu: does a tap outside it put it away? then its first line, "How to play"
-    await tapEl(pg, '#tm'); await pg.wait_for_timeout(1500); await pg.touchscreen.tap(f[0] + 20, f[3] - 10); await pg.wait_for_timeout(1500)
-    print('PUTAWAY', tag, 'portal menu', 'a tap outside it', 'put it away' if await hidden(pg, 'tmp') else 'DID NOT put it away', flush=True)
-    if await hidden(pg, 'tmp'): await tapEl(pg, '#tm'); await pg.wait_for_timeout(1500)
-    print('MENUITEMS', tag, json.dumps(await step('m', pg.evaluate("[...document.querySelectorAll('#tmp a, #tmp button')].map(e => (e.innerText || '').trim().slice(0, 34))"))), flush=True)
-    await pg.evaluate("document.getElementById('tmp').scrollTop = 99999"); await pg.wait_for_timeout(600); await shot(pg, tag + '-02b-portal-menu-scrolled-to-its-end'); await pg.evaluate("document.getElementById('tmp').scrollTop = 0"); await pg.wait_for_timeout(300)
-    await opener(pg, tag, '15-how-to-play', '#tmp button, #tmp a', base, PANELS)
-    await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block); base, _ = await state(pg, tag, '00b-the-cube-screen')
-    # the live feed: does a tap outside it put it away?
-    await tapEl(pg, '#fb'); await pg.wait_for_timeout(2000); V, new = await state(pg, tag, '10-live-feed', base)
-    fbv = await pg.evaluate("(e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return {box: [r.left, r.top, r.right, r.bottom].map(Math.round), vis: cs.visibility, words: e.innerText}; })(document.getElementById('fb'))"); print('NOTE', tag, 'the FEED button while the feed is open', json.dumps(fbv), flush=True)
-    await pg.touchscreen.tap(20, vh - 60); await pg.wait_for_timeout(1500); print('PUTAWAY', tag, 'live feed', 'a tap outside it', 'put it away' if await hidden(pg, 'feed') else 'DID NOT put it away', flush=True)
-    if not await hidden(pg, 'feed'): await tapEl(pg, '#fb'); await pg.wait_for_timeout(1500)
-    # the tap card (a clean look), a second parcel, and how it is put away
+    base, _ = await state(pg, tag, '00-the-cube-screen'); await shot(pg, tag + '-00-the-cube-screen')
+    await menu(pg, tag, '01-portal-menu', '#tm', 'tmp', base)
+    await menu(pg, tag, '02-settings', '#ts', 'tset', base)
+    # how to play: the Ord Portal menu's first line
+    await tapEl(pg, '#tm'); await pg.wait_for_timeout(1500); await menu(pg, tag, '03-how-to-play', '#tmp .howto', 'cinf', base)
+    if not await gone(pg, 'tmp'): await tapEl(pg, '#tm'); await pg.wait_for_timeout(800)
+    await menu(pg, tag, '04-live-feed', '#fb', 'feed', base)
+    # the tap card: a tap on the cube, then its close
     print('TAP1', tag, json.dumps(await tapCube(pg, True, PTS)), flush=True); await pg.wait_for_timeout(6000)
-    V, new = await state(pg, tag, '12-tap-card', base); await shot(pg, tag + '-12-tap-card'); print('MENU', tag, '12-tap-card', 'panel card', json.dumps(await step('c', pg.evaluate(CLOSERS + "('card')"))), flush=True)
-    # a parcel with a picture, for VIEW BIG (picked by the test: the first one whose card offers it)
-    found = await step('pic', pg.evaluate("(async () => { for (const t of cur.txs) { if (!(t.art || t.insc)) continue; select(t); await new Promise(r => setTimeout(r, 900)); const b = document.getElementById('cvw'); if (b && b.getClientRects().length && getComputedStyle(b).display !== 'none') return t.id.slice(0, 10); } return null; })()")); print('NOTE', tag, 'a parcel whose card offers VIEW BIG', json.dumps(found), flush=True)
-    await pg.wait_for_timeout(4000); V, new = await state(pg, tag, '13-tap-card-with-view-big', base); await shot(pg, tag + '-13-tap-card-with-view-big'); print('MENU', tag, '13-tap-card-with-view-big', 'panel card', json.dumps(await step('c', pg.evaluate(CLOSERS + "('card')"))), flush=True)
-    r = await tapEl(pg, '#cvw'); await pg.wait_for_timeout(5000); V, new = await state(pg, tag, '14-view-big', base); await shot(pg, tag + '-14-view-big')
-    print('MENU', tag, '14-view-big', 'panel vw', json.dumps(await step('c', pg.evaluate(CLOSERS + "('vw')"))), flush=True)
-    await tapEl(pg, '#vwq'); await pg.wait_for_timeout(1500); print('PUTAWAY', tag, 'view big', 'its CLOSE', 'worked' if await pg.evaluate("!document.getElementById('vw').classList.contains('on')") else 'DID NOT work', flush=True)
+    V, new = await state(pg, tag, '05-tap-card', base); await shot(pg, tag + '-05-tap-card'); cc = await step('c', pg.evaluate(CLOSERS + "('card')")); cl = [x for x in (cc or {}).get('closers', []) if re.search(r'^close', x['words'], re.I)]
+    print('MENU', tag, '05-tap-card', 'panel', (cc or {}).get('panel'), 'scrolls' if (cc or {}).get('scrolls') else 'does not scroll', '| close options:', json.dumps(cl), flush=True)
+    if cl: await pg.touchscreen.tap((cl[-1]['box'][0] + cl[-1]['box'][2]) / 2, (cl[-1]['box'][1] + cl[-1]['box'][3]) / 2); await pg.wait_for_timeout(2500)
+    print('PUTAWAY', tag, '05-tap-card', ('its close at the bottom ' + ('WORKED' if await gone(pg, 'card') else 'DID NOT WORK')) if cl else 'NO CLOSE IN VIEW', flush=True)
+    # a long card (the first BRC-20 parcel, picked by the test): its close stays in view while the card scrolls
+    await step('sel', pg.evaluate("select(cur.txs.find((t, j) => j > 0 && KINDS[kindOf(t)] && KINDS[kindOf(t)].name === 'BRC-20')); 0")); await pg.wait_for_timeout(5000)
+    V, new = await state(pg, tag, '06-long-tap-card', base); await shot(pg, tag + '-06-long-tap-card'); cc = await step('c', pg.evaluate(CLOSERS + "('card')")); cl = [x for x in (cc or {}).get('closers', []) if re.search(r'^close', x['words'], re.I)]
+    print('MENU', tag, '06-long-tap-card', 'panel', (cc or {}).get('panel'), 'scrolls' if (cc or {}).get('scrolls') else 'does not scroll', '| close options:', json.dumps(cl), flush=True)
+    if cl: await pg.touchscreen.tap((cl[-1]['box'][0] + cl[-1]['box'][2]) / 2, (cl[-1]['box'][1] + cl[-1]['box'][3]) / 2); await pg.wait_for_timeout(2500)
+    print('PUTAWAY', tag, '06-long-tap-card', ('its close at the bottom ' + ('WORKED' if await gone(pg, 'card') else 'DID NOT WORK')) if cl else 'NO CLOSE IN VIEW', flush=True)
+    V, new = await state(pg, tag, '07-all-put-away', base); await shot(pg, tag + '-07-all-put-away')
     await c.close()
 import re
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        await land(b, 'http://127.0.0.1:8766/', 844, 390, 'L', BLOCKN)
+        await land(b, 'http://127.0.0.1:8765/', 844, 390, 'L', BLOCKN)
+        await land(b, 'http://127.0.0.1:8765/', 667, 375, 'S', BLOCKN)
+        await land(b, 'http://127.0.0.1:8765/', 932, 430, 'B', BLOCKN)
         await b.close()
 BLOCKN = 978791
 asyncio.run(main())
