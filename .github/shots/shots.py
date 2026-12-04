@@ -1,8 +1,8 @@
 # One-off, test only (4 Dec: how long the art view takes to fill with pictures as you turn through it). Live code (main), real
 # blocks and real pictures, in the headset emulator (the test browser pretends to be a headset), served on 127.0.0.1 so no visit is
 # counted. Nothing in the site is changed: the test only watches the clock. It notes when each file is asked for and when it comes
-# back, and five times a second how many of the pieces round you are showing. (Run 4: branch art-faster, the faster asking, six
-# a second at most, and the fetching ahead.)
+# back, and five times a second how many of the pieces round you are showing. (Run 6: branch art-faster, picture asks a sixth
+# of a second apart at the least, and the fetching ahead; asks timed by the browser's own clock.)
 import asyncio, os, json, math, mimetypes
 from urllib.parse import urlparse, unquote
 from playwright.async_api import async_playwright
@@ -41,7 +41,12 @@ def on_req(r):
 def on_done(r, ok):
     t0 = REQ.pop(r, None)
     if t0 is None: return
-    u = urlparse(r.url); NET.append([round(t0 * 1000), round(time.time() * 1000), 1 if ok else 0, u.hostname or '', u.path[:60]])
+    u = urlparse(r.url); a = round(t0 * 1000); b = round(time.time() * 1000)
+    try:   # (the browser's own clock for when the ask went and when its answer was whole, where it gives them)
+        tm = r.timing
+        if tm and tm.get('startTime', 0) > 0: a = round(tm['startTime']); b = round(tm['startTime'] + tm['responseEnd']) if tm.get('responseEnd', -1) > 0 else b
+    except Exception: pass
+    NET.append([a, b, 1 if ok else 0, u.hostname or '', u.path[:60]])
 def mark(name): print('MARK', name, round(time.time() * 1000), flush=True)
 async def last(pg): return await pg.evaluate('__tl[__tl.length - 1] || null')
 async def settle(pg, label, maxs):
