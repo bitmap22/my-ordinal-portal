@@ -1,4 +1,4 @@
-# One-off, test only (4 Dec: how long the house button takes to bring the cube after six minutes in the art view, with a CPU profile): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (4 Dec: the headset polish played through on branch vr-polish: pointer ring, lit buttons, the picked piece coming out, the opening sign, AR): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
@@ -80,54 +80,73 @@ async def chip(pg, name=None):
     if at: await tapAt(pg, at)
     return n
 STRIPAT = """(k => { """ + PANEL + """ const az = CUBEVR.facing([0, 1.6, 0]) + .36, ph = .8, p = panelAt(az, .09 - ph / 2 / 1.5, 1.5, .95, ph); return at(p, k ? 950 / 1024 : 74 / 1024, 52 / 1024 * .95 / ph); })"""
+Q = "X.fov(30 * Math.PI / 180, 640 / 720)"
+async def artReady(pg, url):
+    await step('load', pg.goto(BASE + url, wait_until='domcontentloaded', timeout=120000))
+    for k in range(50):
+        await pg.wait_for_timeout(3000)
+        try:
+            i = await pg.evaluate('ART.info()')
+            if i.get('placed') and i.get('reading') is None: break
+        except Exception: pass
+async def look(pg, yaw, pitch, name, wait=2200):
+    await pg.evaluate(f'X.turn({yaw}, {pitch})'); await pg.wait_for_timeout(wait); await shot(pg, name)
+async def near(pg, yaw, pitch, name):
+    await pg.evaluate(Q); await look(pg, yaw, pitch, name, 2800); await pg.evaluate('X.fov(1.6)')
+async def aim(pg, js): await pg.evaluate(f"X.aimAt({json.dumps(await pg.evaluate(js))})"); await pg.wait_for_timeout(700)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
         await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
         pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-        await step('load', pg.goto(BASE + 'block-cube.html#art=969219', wait_until='domcontentloaded', timeout=120000))
-        for k in range(50):
-            await pg.wait_for_timeout(3000)
-            try:
-                i = await pg.evaluate('ART.info()')
-                if i.get('placed') and i.get('reading') is None: break
-            except Exception: pass
-        cdp = await c.new_cdp_session(pg)
-        await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(5000)
-        import time
-        T0 = time.time(); el = lambda: round(time.time() - T0, 1)
-        async def ev(js, secs=1500):
-            t = time.time(); r = await asyncio.wait_for(pg.evaluate(js), secs); d = time.time() - t
-            if d > 3: print('SLOW CALL', round(d, 1), 's', js[:70], flush=True)
-            return r
-        # six minutes in the art view, as the play-through had: looking round, pulling the stream along, picking pieces
-        for rnd in range(6):
-            for yaw in [0, -1.57, 1.57, 3.14, 0]: await ev(f'X.turn({yaw}, 0)'); await pg.wait_for_timeout(2500)
-            await ev('X.aimAt([-1.2, 1.9, -3])'); await ev('X.down()'); await pg.wait_for_timeout(200)
-            for k in range(1, 9): await ev(f'X.aimAt([{-1.2 + k * .3}, 1.9, -3])'); await pg.wait_for_timeout(120)
-            await ev('X.up()'); await pg.wait_for_timeout(4000)
-            await ev('X.aimAt([0, 1.75, -3]); X.tap()'); await pg.wait_for_timeout(2500); await ev('X.aimAt([0, 1.75, -3]); X.tap()'); await pg.wait_for_timeout(1500)
-            print('ART', el(), json.dumps(await ev("(i => ({block: i.block, pieces: (i.placed || []).length, reading: i.reading}))(ART.info())")), flush=True)
-        # the console brought back in front (look left, then right, then down), then the house button
-        await ev('X.turn(-0.7, 0)'); await pg.wait_for_timeout(700); await ev('X.turn(0.7, 0)'); await pg.wait_for_timeout(700); await ev('X.turn(0, -0.6)'); await pg.wait_for_timeout(900)
-        await shot(pg, 'd1-before-house')
-        await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', {'interval': 2000}); await cdp.send('Profiler.start')
-        t1 = time.time(); await ev(f'X.aimAt({json.dumps(await ev(HOMEAT))}); X.tap()')
-        ok = False
-        for k in range(400):
-            await pg.wait_for_timeout(2000)
-            s = await ev("({view: ART.info().headsetView, art: ART.info().block, cube: cur && cur.height, mode, ok: !!(cur && cur.scan && cur.scan.ok), parcels: inst.length, loading: typeof loading === 'undefined' ? null : loading})")
-            if k % 5 == 0 or s.get('ok'): print('SWAP', round(time.time() - t1, 1), json.dumps(s), flush=True)
-            if s.get('view') == 'cube' and s.get('ok') and s.get('cube') == s.get('art'): ok = True; break
-            if time.time() - t1 > 900: break
-        print('SWAP DONE', ok, round(time.time() - t1, 1), 's', flush=True)
-        prof = (await cdp.send('Profiler.stop'))['profile']; hits = {}
-        tot = sum(n.get('hitCount', 0) for n in prof['nodes'])
-        for n in prof['nodes']:
-            f = n['callFrame']; key = (f.get('functionName') or '(anon)') + ':' + str(f.get('lineNumber', 0) + 1); hits[key] = hits.get(key, 0) + n.get('hitCount', 0)
-        print('PROFILE total samples', tot, flush=True)
-        for kx, v in sorted(hits.items(), key=lambda q: -q[1])[:22]: print('PROF', v, round(100 * v / max(1, tot), 1), '%', kx, flush=True)
-        await ev(SCREEN_OFF); await pg.wait_for_timeout(1500); await ev('X.turn(0, -0.12)'); await pg.wait_for_timeout(2500); await shot(pg, 'd2-cube-room')
+        await artReady(pg, 'block-cube.html#art=969219')
+        await step('vr', pg.evaluate("document.querySelector('#arv button').click()")); await pg.wait_for_timeout(6000)
+        await look(pg, 0, 0, 'a01-art-front')
+        xx = 0
+        for xx in [0, -.5, .5, -1, 1]:
+            await pg.evaluate(f'X.aimAt([{xx}, 1.7, -3]); X.tap()'); await pg.wait_for_timeout(300)
+            if await pg.evaluate('!!ART.info().picked'): break
+        az = math.atan2(xx, 3); await shot(pg, 'a02-piece-coming-out'); await pg.wait_for_timeout(1500)
+        print('ART PICKED', json.dumps(await step('a', pg.evaluate('ART.info().picked && ART.info().picked.rows'))), flush=True)
+        await look(pg, az, 0, 'a03-piece-out-facts-beside'); await near(pg, az - .2, 0, 'a04-piece-out-near'); await near(pg, az + .3, 0, 'a05-facts-near')
+        await pg.evaluate('X.turn(0, 0)'); await pg.evaluate(f'X.aimAt([{xx}, 1.7, -3]); X.tap()'); await pg.wait_for_timeout(1500)
+        print('PUT BACK', json.dumps(await step('a', pg.evaluate('!ART.info().picked'))), flush=True)
+        # look round, then down for the console: it comes round to the front
+        await pg.evaluate('X.turn(1.57, 0)'); await pg.wait_for_timeout(1200); await pg.evaluate('X.turn(3.0, 0)'); await pg.wait_for_timeout(1200); await pg.evaluate('X.turn(0, -0.6)'); await pg.wait_for_timeout(400); await shot(pg, 'a06-console-coming-round'); await pg.wait_for_timeout(1800)
+        await aim(pg, ARTNUM); await shot(pg, 'a07-console-in-front-number-lit')
+        await pg.evaluate('X.tap()'); await pg.wait_for_timeout(1500); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(600)
+        await aim(pg, KEYAT + "('5')"); await shot(pg, 'a08-keypad-key-lit')
+        await aim(pg, KEYAT + "('GO')"); await pg.evaluate('X.tap()'); await pg.wait_for_timeout(1200)
+        await pg.evaluate('X.turn(0, -0.6)'); await pg.wait_for_timeout(1500); await aim(pg, HOMEAT); await shot(pg, 'a09-house-lit')
+        # ---- the cube's room
+        await pg.evaluate('X.tap()'); await pg.wait_for_timeout(400); await pg.evaluate(SCREEN_OFF); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(1500); await shot(pg, 'c01-opening-sign')
+        await waitCube(pg, 'CUBE', 180); await pg.wait_for_timeout(6000)
+        await look(pg, 0, -0.12, 'c02-room-front')
+        await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(900); await aim(pg, CHIPAT + "('images')"); await shot(pg, 'c03-type-lit'); await pg.evaluate(Q); await pg.evaluate('X.turn(-0.3, -0.95)'); await pg.wait_for_timeout(2500); await shot(pg, 'c04-type-lit-near'); await pg.evaluate('X.fov(1.6)'); await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(600)
+        await pg.evaluate('X.tap()'); await outWait(pg, 'OUT image'); await pg.wait_for_timeout(4000); await pg.evaluate('X.turn(0, -0.12)'); await pg.wait_for_timeout(1200)
+        await aim(pg, STRIPAT + '(1)'); await shot(pg, 'c05-out-arrow-lit')
+        await pg.evaluate('X.turn(0, -0.85)'); await pg.wait_for_timeout(900); await aim(pg, NAVAT + '(4)'); await shot(pg, 'c06-eye-lit')
+        await aim(pg, CONAT + '(1000, 71)'); await shot(pg, 'c07-tab-lit')
+        await aim(pg, HOMEAT); await shot(pg, 'c08-house-lit')
+        await pg.evaluate('X.turn(0, 0.25)'); await pg.wait_for_timeout(900); await aim(pg, ROWAT + '(1)'); await shot(pg, 'c09-row-tile-lit')
+        await pg.evaluate('X.tap()'); await pg.wait_for_timeout(600); await pg.evaluate('X.turn(0, -0.1)'); await pg.wait_for_timeout(1200); await shot(pg, 'c10-opening-next-block'); await waitCube(pg, 'CUBE ROW TAP', 120)
+        await pg.evaluate('X.turn(0, 0.2)'); await pg.wait_for_timeout(900); await aim(pg, ROWAT + '(0)'); await pg.evaluate('X.tap()'); await pg.wait_for_timeout(1500); await pg.evaluate('X.turn(0, -0.05)'); await pg.wait_for_timeout(600); await aim(pg, KEYAT + "('LIVE')"); await shot(pg, 'c11-keypad-live-lit')
+        await pg.evaluate('X.tap()'); await pg.wait_for_timeout(10000); await look(pg, 1.12, 0, 'c12-live-right-board')
+        await pg.evaluate('X.aimAt([2.2, 1.5, -1.2])'); await pg.wait_for_timeout(900); await shot(pg, 'c13-ring-on-the-board')
+        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(3000); await shot(pg, 'c14-headset-off')
+        await c.close()
+        # ---- AR: the cube's room in your own room (TEST ONLY: a grey stands in for the real room seen through the headset)
+        c = await b.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
+        await c.add_init_script(FAKE + '\nwindow.X = window.__fakeXR();')
+        pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR AR', str(e)[:300], flush=True))
+        await artReady(pg, 'block-cube.html#art=969219')
+        await step('ar', pg.evaluate("(() => { const B = [...document.querySelectorAll('#arv button')]; (B.find(e => /AR/.test(e.textContent)) || B[B.length - 1]).click(); })()")); await pg.wait_for_timeout(6000)
+        print('AR INFO', json.dumps(await step('i', pg.evaluate("(i => ({headset: i.headset, view: i.headsetView}))(ART.info())"))), flush=True)
+        await shot(pg, 'r01-ar-art-view')
+        await pg.evaluate('X.turn(0, -0.6)'); await pg.wait_for_timeout(1500); await tapAt(pg, await pg.evaluate(HOMEAT)); await pg.wait_for_timeout(400); await pg.evaluate("document.documentElement.style.background = document.body.style.background = '#6b7a86'"); await pg.evaluate(SCREEN_OFF)
+        await waitCube(pg, 'AR CUBE', 180); await pg.wait_for_timeout(8000)
+        await look(pg, 0, -0.12, 'r02-ar-cube-front'); await look(pg, 0, -0.85, 'r03-ar-cube-console')
+        await pg.evaluate(SCREEN_ON); await pg.evaluate('X.end()'); await pg.wait_for_timeout(2000)
         await c.close(); await b.close()
 asyncio.run(main())
