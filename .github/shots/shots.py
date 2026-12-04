@@ -77,6 +77,7 @@ async def look(b, base, vw, vh, tag, block, touch):
     # another parcel, tapped on the cube where it now is
     print('TAP2', tag, json.dumps(await tapCube(pg, touch, [(20, 10), (-20, 10), (30, -20), (-30, -20), (0, 30), (40, 30), (-40, 30)])), flush=True); await pg.wait_for_timeout(5000)
     await card(pg, tag + ' another parcel'); print('SEEN', tag, 'another parcel', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True)
+    await step('sel', pg.evaluate("select(cur.txs.find(t => t.id.startsWith('fe39f05115'))); 0")); await pg.wait_for_timeout(5000); await card(pg, tag + ' ten-line card'); await shot(pg, tag + '-1b-ten-line-card')
     # (to measure only) a card with a preview: the first BRC-20 parcel
     await step('sel', pg.evaluate("select(cur.txs.find((t, j) => j > 0 && KINDS[kindOf(t)] && KINDS[kindOf(t)].name === 'BRC-20')); 0")); await pg.wait_for_timeout(5000)
     await card(pg, tag + ' card with a preview'); await shot(pg, tag + '-2-card-with-a-preview')
@@ -111,9 +112,8 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         new, old = 'http://127.0.0.1:8765/', 'http://127.0.0.1:8766/'
-        await look(b, new, 844, 390, 'new-sideways', BLOCKN, True)
         await look(b, new, 667, 375, 'new-sideways-small', BLOCKN, True)
-        await look(b, new, 932, 430, 'new-sideways-big', BLOCKN, True)
+        await look(b, new, 844, 390, 'new-sideways', BLOCKN, True)
         await b.close()
 BLOCKN = 978791
 asyncio.run(main())
