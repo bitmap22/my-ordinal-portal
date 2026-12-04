@@ -111,14 +111,9 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         new, old = 'http://127.0.0.1:8765/', 'http://127.0.0.1:8766/'
-        for base, t in [(new, 'new'), (old, 'old')]:
-            await look(b, base, 1280, 800, t + '-desk', BLOCKN, False)
-            await look(b, base, 1366, 650, t + '-laptop', BLOCKN, False)
-            await look(b, base, 844, 390, t + '-sideways', BLOCKN, True)
+        await look(b, new, 844, 390, 'new-sideways', BLOCKN, True)
         await look(b, new, 667, 375, 'new-sideways-small', BLOCKN, True)
-        await look(b, new, 1920, 1080, 'new-bigdesk', BLOCKN, False)
-        await look(b, new, 390, 844, 'new-upright', BLOCKN, True)
-        await arLook(b, new, 'new-ar'); await arLook(b, old, 'old-ar')
+        await look(b, new, 932, 430, 'new-sideways-big', BLOCKN, True)
         await b.close()
 BLOCKN = 978791
 asyncio.run(main())
