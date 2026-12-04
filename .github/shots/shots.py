@@ -36,55 +36,56 @@ async def tapEl(pg, sel_):
     r = await pg.evaluate(f"(e => {{ if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; }})(document.querySelector('{sel_}'))")
     if r: await pg.touchscreen.tap(r[0], r[1])
     return r
-async def play(b, base, vw, vh, tag, block, kinds):
-    c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
-    pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', str(e)[:300], flush=True))
-    await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000))
+async def goBlock(pg, block):
     for k in range(40):
         await pg.wait_for_timeout(2000)
         if await step('ready', pg.evaluate("typeof inst !== 'undefined' && inst.length > 0 && typeof tipH === 'number' && tipH > 0")): break
-    # one block, the same for every look: its number typed into the block box, as a person would
-    await step('box', pg.evaluate(f"(h => {{ h.focus(); h.value = '{block}'; h.dispatchEvent(new Event('input', {{bubbles: true}})); h.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}})); h.dispatchEvent(new Event('change', {{bubbles: true}})); h.blur(); }})(document.getElementById('h'))"))
+    await step('box', pg.evaluate(f"(h => {{ h.focus(); h.value = '{block}'; h.dispatchEvent(new Event('input', {{bubbles: true}})); h.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}})); h.blur(); }})(document.getElementById('h'))"))
     for k in range(50):
         await pg.wait_for_timeout(2000)
         if await step('scan', pg.evaluate(f"!!(cur && cur.height === {block} && cur.txs && inst.length > 0 && cur.scan && cur.scan.ok)")): break
-    print('BLOCK', tag, json.dumps(await step('b', pg.evaluate("({height: cur && cur.height, mode, parcels: inst.length, tip: tipH})"))), flush=True)
-    await pg.wait_for_timeout(2500); await shot(pg, tag + '-01-block')
-    # a tap on the cube, like a person: the middle of the cube first, then round it, until a parcel's card comes up
-    box = await pg.evaluate("(f => f || [0, 0, innerWidth, innerHeight])(window.PH && PH.free)"); got = None
-    for dy in [0, -25, 25, -50, 50]:
-        for dx in [0, -30, 30, -60, 60]:
-            x = (box[0] + box[2]) / 2 + dx; y = (box[1] + box[3]) / 2 + dy
-            await pg.touchscreen.tap(x, y); await pg.wait_for_timeout(800)
-            if await pg.evaluate('!!sel'): got = [x, y]; break
-        if got: break
-    print('TAPPED', tag, json.dumps(got), json.dumps(box), flush=True); await pg.wait_for_timeout(3500)
-    await card(pg, tag + ' tapped default'); await shot(pg, tag + '-02-tapped-card'); print('NOTE', tag, 'free', json.dumps(await step('f', pg.evaluate('freeRect()'))), flush=True)
-    await step('more', tapEl(pg, '#cm')); await pg.wait_for_timeout(1200); await card(pg, tag + ' tapped more'); await shot(pg, tag + '-03-tapped-card-more')
-    await step('less', tapEl(pg, '#cm')); await pg.wait_for_timeout(800)
-    # to measure only: the first parcel of each type in this block, its card as it comes up and with "more"
-    names = await step('kinds', pg.evaluate("KINDS.map((k, i) => [i, k.name, cur.txs.filter(t => kindOf(t) === i).length]).concat([[-1, 'payment', cur.txs.filter((t, j) => j > 0 && kindOf(t) === -1).length]])")); print('KINDS', tag, json.dumps([n for n in (names or []) if n[2]]), flush=True)
-    for i, name, n in (names or []):
-        if not n: continue
-        await step('sel', pg.evaluate(f"select(cur.txs.find((t, j) => j > 0 && kindOf(t) === {i})); 0")); await pg.wait_for_timeout(4000)
-        await card(pg, f'{tag} kind {name} default')
-        if name in kinds: await shot(pg, f'{tag}-k-{name.replace(" ", "-")}-default')
-        await step('more', tapEl(pg, '#cm')); await pg.wait_for_timeout(1200); await card(pg, f'{tag} kind {name} more')
-        if name in kinds: await shot(pg, f'{tag}-k-{name.replace(" ", "-")}-more')
-        await step('less', tapEl(pg, '#cm')); await pg.wait_for_timeout(600)
-    await step('close', tapEl(pg, '#cx')); await pg.wait_for_timeout(2500); await shot(pg, tag + '-08-card-closed-top-back')
-    print('NOTE', tag, 'after close', json.dumps(await step('n', pg.evaluate("({cardon: document.body.classList.contains('cardon'), sel: !!sel, top: getComputedStyle(document.getElementById('top')).opacity, strip: getComputedStyle(document.getElementById('strip')).visibility})"))), flush=True)
-    # how bright a picked parcel is: the biggest parcel in the block (picked by the test, so it is easy to see), the card closed down small
-    await step('big', pg.evaluate("select(cur.txs.slice(1).reduce((a, t) => (t.vsize || 0) > (a.vsize || 0) ? t : a)); 0")); await pg.wait_for_timeout(3500)
-    print('LIT', tag, json.dumps(await step('l', pg.evaluate("({id: sel && sel.id, vsize: sel && sel.vsize, free: window.PH && PH.free})"))), flush=True); await shot(pg, tag + '-09-biggest-parcel-picked')
+    await pg.wait_for_timeout(3000)
+SEEN = "({name: (document.getElementById('cn').textContent || '').trim().slice(0, 40), sel: sel ? sel.id.slice(0, 10) : null, cardon: document.body.classList.contains('cardon'), ph: document.body.className.split(' ').filter(c => /^p[hl]$/.test(c)).join(' '), more: getComputedStyle(document.getElementById('cm')).display, cf: getComputedStyle(document.getElementById('cf')).display, top: getComputedStyle(document.getElementById('top')).opacity, strip: getComputedStyle(document.getElementById('strip')).visibility, free: freeRect().map(Math.round), fitD: Math.round(fitD * 100) / 100})"
+async def tapCube(pg, touch, pts):
+    f = await pg.evaluate('freeRect()'); cx = (f[0] + f[2]) / 2; cy = (f[1] + f[3]) / 2; was = await pg.evaluate('sel ? sel.id : null')
+    for dx, dy in pts:
+        if touch: await pg.touchscreen.tap(cx + dx, cy + dy)
+        else: await pg.mouse.click(cx + dx, cy + dy)
+        await pg.wait_for_timeout(900)
+        now = await pg.evaluate('sel ? sel.id : null')
+        if now and now != was: return [cx + dx, cy + dy]
+    return None
+PTS = [(0, 0), (-30, 0), (30, 0), (0, -25), (0, 25), (-30, -25), (30, 25), (-60, 0), (60, 0)]
+async def phone(b, base, vw, vh, tag, block):
+    c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
+    pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
+    await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
+    await shot(pg, tag + '-1-block')
+    print('TAP1', tag, json.dumps(await tapCube(pg, True, PTS)), flush=True); await pg.wait_for_timeout(9000)
+    await card(pg, tag + ' menu open'); print('SEEN', tag, 'menu open', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-2-menu-open')
+    # another parcel, tapped on the cube where it now is
+    print('TAP2', tag, json.dumps(await tapCube(pg, True, [(25, 10), (-25, 10), (40, -20), (-40, -20), (0, 30), (50, 30), (-50, 30)])), flush=True); await pg.wait_for_timeout(6000)
+    await card(pg, tag + ' another parcel'); print('SEEN', tag, 'another parcel', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-3-another-parcel')
+    await step('close', tapEl(pg, '#cx')); await pg.wait_for_timeout(9000)
+    print('SEEN', tag, 'closed', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-4-closed')
+    await c.close()
+async def desk(b, base, tag, block):
+    c = await b.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1); await c.route('**/*', route)
+    pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
+    await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
+    print('TAP1', tag, json.dumps(await tapCube(pg, False, PTS)), flush=True); await pg.wait_for_timeout(7000)
+    await card(pg, tag + ' card'); print('SEEN', tag, 'card', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-card')
     await c.close()
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        for base, t in LOOKS:
-            await play(b, base, 390, 844, t + 'a', BLOCKN, ['inscriptions', 'BRC-20', 'payment', 'runes', 'bitmaps'])
-            await play(b, base, 360, 640, t + 's', BLOCKN, ['BRC-20', 'payment'])
+        new, old = 'http://127.0.0.1:8765/', 'http://127.0.0.1:8766/'
+        await phone(b, new, 390, 844, 'new-phone', BLOCKN)
+        await phone(b, old, 390, 844, 'old-phone', BLOCKN)
+        await phone(b, new, 844, 390, 'new-sideways', BLOCKN)
+        await phone(b, old, 844, 390, 'old-sideways', BLOCKN)
+        await desk(b, new, 'new-desk', BLOCKN)
+        await desk(b, old, 'old-desk', BLOCKN)
         await b.close()
 BLOCKN = 978791
-LOOKS = [('http://127.0.0.1:8765/', 'after-')]   # (8766: main, the live code; 8765: the branch being tested)
 asyncio.run(main())
