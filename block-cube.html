@@ -13665,7 +13665,8 @@ const FEED = (() => {
    WHAT IS IN IT: every inscription in a block that is a picture or a 3D model, in the block's own order; a delegate that shows a picture
    or a model counts too (the inscription it shows is read from its own tag, so a collection of a thousand delegates is asked about once).
    Nothing else: no tokens, payments, words, sounds, films or web pages. Pictures come from the block's own bytes where the reader kept
-   them, else from ordinals.com's file (asked only as they come into view, a few at a time); 3D models (glTF, GLB, STL, OBJ) are drawn
+   them, else from ordinals.com's file (a few at a time, the ones round you first; then, while you look, the next turn's files are
+   fetched quietly, one at a time, so they are there when you turn on); 3D models (glTF, GLB, STL, OBJ) are drawn
    here from their own files: a model file is only read, nothing in it runs, so no one's code is ever run.
    SAFE AS EVERYWHERE ELSE: every picture, and every picture inside a model, passes the Family Guard first. One that may be adult stays a
    dark 18+ card; one that could not be checked stays a NOT CHECKED card; in Family mode each waits as a card until the person taps it
@@ -13740,9 +13741,22 @@ const ART = (() => {
   }
 
   /* ---- the bytes of a piece: from the block where the reader kept them (one picture in its transaction), else its file ---- */
+  // (4 Dec 2026, bitmap22: "art view takes a time to load as i turn through the pages"; "do both") ASKED FASTER: a picture's file is
+  // asked of ordinals.com straight, a few at a time (the pump's four), at the pace this page keeps for every site: never more than
+  // six asks a second, and a site that says slow down is rested (the piece waits, and is asked again). It used to go down the
+  // reader's one line: one file at a time, with a third of a second's rest after each, so about one picture a second came. A file
+  // many pieces show (a collection of delegates) is asked for once.
+  const FLY = new Map();   // (files on their way now)
+  function fileOf(id) {
+    let f = FLY.get(id); if (f) return f;
+    f = ordFetch('/content/' + id, 20000).then(r => r.arrayBuffer()).then(b => new Uint8Array(b));
+    FLY.set(id, f); const done = () => FLY.delete(id); f.then(done, done); return f;
+  }
+  const inBlock = p => p.kind === 'pic' && p.of === 1 && !p.dg && p.t.art && PIC.test(p.t.art.ct || '') && p.t.art.bytes && !p.t.art.mdl;   // (its file is in the block read here: nothing to ask for)
   const bytesOf = p => {
-    if (p.kind === 'pic' && p.of === 1 && !p.dg && p.t.art && PIC.test(p.t.art.ct || '') && p.t.art.bytes && !p.t.art.mdl) return Promise.resolve(p.t.art.bytes);
-    return galGet('/content/' + (p.dg || p.id), 'bytes');
+    if (inBlock(p)) return Promise.resolve(p.t.art.bytes);
+    if (p.dg) { const o = A.P.find(q => q.dg === p.dg && q.bytes && q.kind === 'pic'); if (o) return Promise.resolve(o.bytes); }   // (the same picture, already here)
+    return fileOf(p.dg || p.id);
   };
   // a few at a time, nearest to where you look first
   const Q = {busy: 0, max: 4};
@@ -13752,8 +13766,38 @@ const ART = (() => {
       for (const p of A.P) if (p.want && !p.got && !p.busy && (!p.err || again(p, now))) { const d = p.dist == null ? 9 : p.dist; if (d < bd) { bd = d; best = p; } }
       if (!best) return; best.busy = true; best.err = null; Q.busy++;
       const my = A.ask;
-      (best.kind === 'pic' ? loadPic(best) : loadModel(best)).catch(() => { best.err = 'x'; }).finally(() => { best.busy = false; Q.busy--; if (best.err === 'x') { best.errT = performance.now(); best.tries = (best.tries || 0) + 1; } if (my === A.ask) pump(); else letGo(best); });
+      best.rest = false;
+      (best.kind === 'pic' ? loadPic(best) : loadModel(best)).catch(e => { best.err = 'x'; best.rest = !!(e && e.resting); }).finally(() => { best.busy = false; Q.busy--; if (best.err === 'x') { best.errT = performance.now(); if (!best.rest) best.tries = (best.tries || 0) + 1; } if (my === A.ask) pump(); else letGo(best); });   // (rest: the site is being rested just now, so this was no try at all: asked again in six seconds)
     }
+  }
+  // (4 Dec 2026, bitmap22: "do both") FETCHED AHEAD: while every piece round you is showing, the files of the pictures just past the
+  // ring (a whole turn on, either way, as far as the stream is known: the nearest first, the way you last turned before the other)
+  // are fetched quietly, one at a time with a third of a second's rest after each (the gentle pace the art view always kept), and
+  // checked by the Family Guard. Only the file is kept, not drawn, so when you turn on it is there at once. Never while a piece
+  // round you still waits; never past the room kept for files; never a block that would have to be read here for it; a file that
+  // could not be fetched ahead is left for when you get there.
+  const AH = {busy: false, t: 0, gap: 350, room: 100e6, dir: 1, c: null};
+  const pastRing = (p, w0, w1) => p.c > w1 ? p.c - w1 : p.c < w0 ? w0 - p.c : 0;   // (how many columns past the ring a piece is)
+  function pumpOn(now) {
+    if (AH.busy || Q.busy || now - AH.t < AH.gap || !A.go || A.cR < A.cL) return;
+    const [w0, w1] = win(); let best = null, bd = 1e9, kept = 0;
+    for (const p of A.P) {
+      if (p.bytes) kept += p.bytes.length;
+      if (p.want) { if (!p.got && !gaveUp(p)) return; continue; }   // (something round you still waits: that first)
+      const d = pastRing(p, w0, w1); if (!d || d > COLS || p.kind !== 'pic') continue;
+      if (p.bytes) continue;
+      if (p.err || (p.preT && now - p.preT < 60000) || inBlock(p)) continue;
+      const k = d - ((p.c > w1) === (AH.dir > 0) ? .5 : 0); if (k < bd) { bd = k; best = p; }
+    }
+    if (!best || kept > AH.room) return;
+    AH.busy = true; const my = A.ask, p = best, ty = p.ct || 'image/png';
+    (async () => {
+      let b = await bytesOf(p); if (svgNeedsFill(b, ty)) { try { b = await svgFill(b); } catch (e) {} }
+      if (my !== A.ask) return;
+      if (window.ContentCap && ContentCap.bigPic(b)) { p.err = 'big'; return; }   // (too big to open here: as it would be found when you got there)
+      p.bytes = b; p.seen = performance.now();
+      if (window.FamilyGuard) await FamilyGuard.check({bytes: b, type: ty}, p.dg || p.id, {label: 'an inscription’s picture'});   // (its verdict known before you get there; not hurried: what you look at is checked first)
+    })().catch(() => { p.preT = performance.now(); }).finally(() => { AH.busy = false; AH.t = performance.now(); });
   }
   // a piece that could not be read or opened is tried again, five times in all, waiting longer each time (6, 12, 24, 48 seconds: a site
   // that was busy, a connection that dropped): only then is it CAN'T SHOW, and its facts say why
@@ -13831,7 +13875,7 @@ const ART = (() => {
   }
   function reset() {
     for (const p of A.P) letGo(p); A.P = []; A.cols = new Map(); A.byN = new Map(); A.cL = 0; A.cR = -1; A.nR = 0; A.nL = -1; A.bigs = [];
-    A.busyR = A.busyL = false; A.readR = A.readL = A.failR = A.failL = null; A.front = A.sel = null; A.go = false; A.err = null; A.oldest = false;
+    A.busyR = A.busyL = false; A.readR = A.readL = A.failR = A.failL = null; A.front = A.sel = null; A.go = false; A.err = null; A.oldest = false; AH.c = null;
   }
   // (bitmap22: "these columns will be 360 degrees around the person, so when turning there's always images") the sixteen columns round
   // you are always sixteen of the stream's, together: the ones either side of where you look, and at an end of it the first or last
@@ -13846,11 +13890,12 @@ const ART = (() => {
     for (let c = w0; c <= w1; c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) out.push({p, c, az: azOf(p, c), el: p.el}); }
     return out;
   }
-  // the next block with art, as you near an end: from the list at once (ten columns ahead), else read here (only when you are within four)
+  // the next block with art, as you near an end: from the list at once (a turn and a half ahead: the ring, and the turn past it whose
+  // files are fetched ahead), else read here (only when you are within four)
   function grow() {
-    if (!A.on || !A.go) return; const c0 = lookC(), now = performance.now();
-    if (!A.busyR && A.oldH > FIRST && (A.cR - c0 < COLS / 2 + 2 || A.cR - A.cL + 1 < COLS) && !(A.failR && now - A.failR.t < 15000)) side(1);
-    if (!A.busyL && !A.newest && c0 - A.cL < COLS / 2 + 2 && !(A.failL && now - A.failL.t < 15000)) side(-1);
+    if (!A.on || !A.go) return; const c0 = lookC(), now = performance.now(), far = COLS / 2 + 2 + COLS;
+    if (!A.busyR && A.oldH > FIRST && (A.cR - c0 < far || A.cR - A.cL + 1 < COLS) && !(A.failR && now - A.failR.t < 15000)) side(1);
+    if (!A.busyL && !A.newest && c0 - A.cL < far && !(A.failL && now - A.failL.t < 15000)) side(-1);
   }
   async function side(d) {   // d 1: back in time (on at the right); -1: forward (on at the left)
     const my = A.ask, R = d > 0; R ? A.busyR = true : A.busyL = true;
@@ -14050,9 +14095,10 @@ o=vec4(c,1.);}`;
     // which pieces are wanted (in view now, or near it), and which one is in front of you
     let best = null, bd = -1; const want = new Set();
     for (const s of S) { const p = s.p; want.add(p); const L = place(s, C), d = [L.P[0] - C[0], L.P[1] - C[1], L.P[2] - C[2]], dl = Math.hypot(...d), cs = (d[0] * fdir[0] + d[1] * fdir[1] + d[2] * fdir[2]) / dl; p.dist = 1 - cs; if (cs > bd) { bd = cs; best = p; } }
-    for (const p of A.P) { p.want = want.has(p); if (p.want) p.seen = now; else if (p.tex || p.gpu || p.img || p.T) letGo(p); }
+    const [w0, w1] = A.cR < A.cL ? [0, -1] : win(), c0 = lookC(); if (AH.c != null && c0 !== AH.c) AH.dir = c0 > AH.c ? 1 : -1; AH.c = c0;   // (the way you last turned)
+    for (const p of A.P) { p.want = want.has(p); if (p.want) p.seen = now; else { if (p.tex || p.gpu || p.img || p.T) letGo(p); if (p.bytes && pastRing(p, w0, w1) <= COLS) p.seen = now - 1; } }   // (a file kept just past the ring is the last to go)
     trim();
-    if (best && bd < Math.cos(DA * .62)) best = null; A.front = best; pump();   // (the piece nearest the middle of the view, when one is near it)
+    if (best && bd < Math.cos(DA * .62)) best = null; A.front = best; pump(); pumpOn(now);   // (the piece nearest the middle of the view, when one is near it)
     // the block in front of you: the box says its number, and the sky takes its fees' colour
     if (A.P.length) { const col = A.cols.get(Math.max(A.cL, Math.min(A.cR, ahead()))), q = col && (col.ps.find(p => p.r === 2) || col.ps[0]); if (q && q.h !== A.h) { A.h = q.h; A.heatT = A.heats.has(A.h) ? A.heats.get(A.h) : A.heatT; $i.placeholder = fmt(A.h); } }
     A.heat += (A.heatT - A.heat) * Math.min(1, dt * 2);
@@ -14834,7 +14880,7 @@ o=vec4(c,1.);}`;
     const S = A.on ? slots() : [], one = p => ({n: p.n, block: p.h, inscription: p.id, shows: p.dg || undefined, kind: p.kind === 'pic' ? 'picture' : '3D model', type: p.ct || null, shown: !!(p.got && shows(p)), why: why(p) || undefined}), B = [];
     for (let c = A.cL; c <= A.cR; c++) { const col = A.cols.get(c); if (col) for (const p of col.ps) if (B[B.length - 1] !== p.h) B.push(p.h); }
     return {open: A.on, block: A.on && A.h >= 0 ? A.h : null, reading: A.on ? (A.readR != null ? A.readR : A.readL != null ? A.readL : null) : null, notReadYet: A.on ? [A.failL, A.failR].filter(Boolean).map(f => f.h) : undefined, error: A.on && A.err || undefined, said: A.on && A.said ? A.said.filter(Boolean).join(': ') : undefined,
-      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, headsetPixels: A.xr && A.xr.eyePx ? {perEye: A.xr.eyePx, scale: Math.round((A.xr.pxScale || 1) * 100) / 100} : null, headsetView: A.xr ? A.xr.mode || 'art' : null, headsetOut: A.xr && A.xr.mode === 'cube' && typeof CUBEVR !== 'undefined' ? CUBEVR.outInfo() : null, blocks: B, newestReached: A.on ? A.newest : null, firstInscriptionReached: A.on ? !!A.oldest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length,
+      headset: A.xr ? (A.xr.ar ? 'AR' : 'VR') : null, headsetPixels: A.xr && A.xr.eyePx ? {perEye: A.xr.eyePx, scale: Math.round((A.xr.pxScale || 1) * 100) / 100} : null, headsetView: A.xr ? A.xr.mode || 'art' : null, headsetOut: A.xr && A.xr.mode === 'cube' && typeof CUBEVR !== 'undefined' ? CUBEVR.outInfo() : null, blocks: B, newestReached: A.on ? A.newest : null, firstInscriptionReached: A.on ? !!A.oldest : null, pieces: A.P.length, pictures: A.P.filter(p => p.kind === 'pic').length, models: A.P.filter(p => p.kind === 'model').length, fetchedAhead: A.on && A.cR >= A.cL ? (([w0, w1]) => A.P.filter(p => p.bytes && p.kind === 'pic' && pastRing(p, w0, w1) && pastRing(p, w0, w1) <= COLS).length)(win()) : null,
       ahead: A.front ? one(A.front) : null, placed: S.map(s => one(s.p)),
       picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
@@ -21962,7 +22008,7 @@ window.AgentKit = window.AgentKit || (() => {
         await wait(600); await until(() => { const c = FEED.state().card; return !c || c.shows !== 'still being read'; }, 5000);   // (28 Nov 2026: the card says what it shows once its file type is known; a slow one is given as "still being read")
         if (facts === true) { if (!FEED.factsOn()) FEED.facts(); } else if (facts === false) FEED.closeFacts();
         return FEED.state(); }},
-    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, headsetView, headsetOut, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (headset: VR or AR while a person wears one; headsetPixels: how sharp it draws, {perEye: [width, height], scale} (a headset draws at its screens’ full resolution, a little less if frames come late, never below the browser’s own choice); headsetView: art or cube (in a headset the glowing house button, on the console in front of the person, swaps them. Each hand’s ray ends in a small ring on the panel it points at, and what a press would work is lit; in the art view a picked piece comes out to the person with its facts beside it; while the cube opens a block a sign says so. The cube’s room: the cube on the floor ahead, the block row above it as 3D tiles with the fee weather under them, the mined block board on the left, the live feed board on the right (a transaction on it can be tapped), the console with the parcel types and the screen’s bar along its bottom (‹ LIVE ›, FEES or ORDINALS, the eye, the layers), the keypad (the cube’s own block on the row) with LIVE; a tap brings a parcel out in front of them with its facts beside it, a 3D model’s parcel its model itself; with a type lit, ‹ and › on the facts go through that type); headsetOut: what is out in front of them, {kind: parcel or model, moving}; block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
+    {name: 'artView', does: 'The art view (30 Nov 2026): Bitcoin’s pictures and 3D models and nothing else, all round you on a sphere (five rows: one at eye height, two above, two below; sixteen columns round), block after block in one stream, in each block’s own order, always in full columns of five laid like bricks, every other row half a column along (one block running on into the next; a piece’s block is in its facts), the newest on the left, turn right to go back in time, back to the first inscription (block 767,430). Blocks with no pictures or 3D models are passed by. A person opens it from swipe mode’s ART VIEW chip (at that block), the Ord Portal’s VR/AR button (shown only where VR or AR is detected) or a link: block-cube.html#art (the newest art) or #art=<block>. A delegate that shows a picture or a 3D model is one of them (what it shows is read from its own tag). A 3D model (glTF, GLB, STL, OBJ) is drawn by the page itself from its file, which is only read: nothing in it runs. Which of the last day’s blocks have art comes at once from the list GitHub makes every half hour from the same reading (btc/art.json on the shelves branch); older blocks, or ones the list does not know yet, are read in the browser one at a time as you near the end (reading says which). Every picture, and every picture inside a model, passes the Family Guard first: one that may be adult stays a dark 18+ card; one that could not be checked stays a NOT CHECKED card, and in Family mode each piece waits as a card, until a person chooses to show it (an agent cannot). open: false closes it (back to the feed, at the block in front); block: a block number (one with nothing gives {ok: false, error: "nothing to view in block N"}, and what was showing stays); pick: a piece’s number (n) shows its facts, as a tap does, turned to face it; facts: false puts them away. Gives back {open, block, reading, notReadYet, said, headset, headsetView, headsetOut, blocks[], newestReached, firstInscriptionReached, pieces, pictures, models, fetchedAhead, ahead, placed[{n, block, inscription, shows, kind, type, shown, why}], picked{n, rows{}, links[{name, url}]}} (headset: VR or AR while a person wears one; headsetPixels: how sharp it draws, {perEye: [width, height], scale} (a headset draws at its screens’ full resolution, a little less if frames come late, never below the browser’s own choice); headsetView: art or cube (in a headset the glowing house button, on the console in front of the person, swaps them. Each hand’s ray ends in a small ring on the panel it points at, and what a press would work is lit; in the art view a picked piece comes out to the person with its facts beside it; while the cube opens a block a sign says so. The cube’s room: the cube on the floor ahead, the block row above it as 3D tiles with the fee weather under them, the mined block board on the left, the live feed board on the right (a transaction on it can be tapped), the console with the parcel types and the screen’s bar along its bottom (‹ LIVE ›, FEES or ORDINALS, the eye, the layers), the keypad (the cube’s own block on the row) with LIVE; a tap brings a parcel out in front of them with its facts beside it, a 3D model’s parcel its model itself; with a type lit, ‹ and › on the facts go through that type); headsetOut: what is out in front of them, {kind: parcel or model, moving}; block: the block in front; reading: a block being read in the browser now; notReadYet: one that could not be read just now (asked again in a while, never passed by); blocks: the blocks in the stream so far, newest first; newestReached: nothing newer has art; firstInscriptionReached: the stream has gone back to the first inscription, its end; fetchedAhead: how many pictures just past the ring already have their file here (a picture’s file is asked of ordinals.com a few at a time, the ones round you first; while you look, the next turn’s files are fetched quietly, one at a time, so they show at once when you turn on; a block that has to be read in the browser is not read ahead); ahead: the piece straight in front; placed: the pieces placed round you now, up to 80; n: a piece’s number in the stream, newer ones to the left below 0; shows: the inscription a delegate shows; shown: drawn on screen; why: why it is not, or not yet; picked: the facts sheet’s rows and links: block, parcel, inscription, type, fee, size, transaction; its page on ordinals.com, Provenance Check, Block Manifest) (or {ok: false, error} if it could not).', untrusted: true, out: {"type":"object","properties":{"open":{"type":"boolean"},"block":{},"reading":{},"said":{},"headset":{},"blocks":{"type":"array"},"newestReached":{},"pieces":{},"pictures":{},"models":{},"fetchedAhead":{},"ahead":{},"placed":{"type":"array"},"picked":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the art view at the newest art (the default), false to close it'}, {name: 'block', type: 'number', does: 'a block number: the stream from that block'}, {name: 'pick', type: 'number', does: 'a piece’s number (n): its facts, as a tap shows them, turned to face it'}, {name: 'facts', type: 'boolean', does: 'false: put the facts away'}],
       run: async ({open, block, pick, facts}) => {
         if (open === false || open === 'false') { ART.close(); await wait(400); return ART.info(); }
         if (tipH < 0) return {ok: false, error: 'the newest block is not known yet'};
