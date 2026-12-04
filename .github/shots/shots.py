@@ -1,4 +1,4 @@
-# One-off, test only (4 Dec: the headset polish played through on branch vr-polish: pointer ring, lit buttons, the picked piece coming out, the opening sign, AR): real screenshots in the headset emulator (the test browser pretends to
+# One-off, test only (4 Dec, final: the headset polish played through on branch vr-polish: pointer ring, lit buttons, the picked piece coming out, the opening sign, AR): real screenshots in the headset emulator (the test browser pretends to
 # be a headset; the blocks and parcels are real), branch cube-vr served on 127.0.0.1 with live data, so no visit is counted. Played
 # like a person: the art view at block 969,219 (its console), the house button to the cube; the room: the block row, the fee weather,
 # the boards left and right, the console; 3D MODELS on the console (the cat comes out, then comes to life, its facts beside it); the
