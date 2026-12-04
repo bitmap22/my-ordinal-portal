@@ -66,6 +66,7 @@ async def phone(b, base, vw, vh, tag, block):
     # another parcel, tapped on the cube where it now is
     print('TAP2', tag, json.dumps(await tapCube(pg, True, [(25, 10), (-25, 10), (40, -20), (-40, -20), (0, 30), (50, 30), (-50, 30)])), flush=True); await pg.wait_for_timeout(6000)
     await card(pg, tag + ' another parcel'); print('SEEN', tag, 'another parcel', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-3-another-parcel')
+    await step('big', pg.evaluate("select(cur.txs.find(t => t.id.startsWith('72aee8dedc'))); 0")); await pg.wait_for_timeout(8000); await shot(pg, tag + '-3b-parcel-1756-picked')
     await step('close', tapEl(pg, '#cx')); await pg.wait_for_timeout(9000)
     print('SEEN', tag, 'closed', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-4-closed')
     await c.close()
@@ -75,15 +76,14 @@ async def desk(b, base, tag, block):
     await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
     print('TAP1', tag, json.dumps(await tapCube(pg, False, PTS)), flush=True); await pg.wait_for_timeout(7000)
     await card(pg, tag + ' card'); print('SEEN', tag, 'card', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-card')
+    await step('eye', pg.click('#xr', timeout=8000, no_wait_after=True)); await pg.wait_for_timeout(5000); await shot(pg, tag + '-2-see-through')
     await c.close()
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         new, old = 'http://127.0.0.1:8765/', 'http://127.0.0.1:8766/'
         await phone(b, new, 390, 844, 'new-phone', BLOCKN)
-        await phone(b, old, 390, 844, 'old-phone', BLOCKN)
-        await phone(b, new, 844, 390, 'new-sideways', BLOCKN)
-        await phone(b, old, 844, 390, 'old-sideways', BLOCKN)
+        await phone(b, new, 360, 640, 'new-small', BLOCKN)
         await desk(b, new, 'new-desk', BLOCKN)
         await desk(b, old, 'old-desk', BLOCKN)
         await b.close()
