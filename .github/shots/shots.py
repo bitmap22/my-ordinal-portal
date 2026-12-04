@@ -60,35 +60,26 @@ async def phone(b, base, vw, vh, tag, block):
     c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
     await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
-    await shot(pg, tag + '-1-block')
+    # the see-through view (the eye button), then a tap on the cube: the parcel tapped is the one in front, so it is in view
+    await step('eye', tapEl(pg, '#xr')); await pg.wait_for_timeout(4000)
+    print('NOTE', tag, 'eye', json.dumps(await step('x', pg.evaluate("document.getElementById('xr').className"))), flush=True)
     print('TAP1', tag, json.dumps(await tapCube(pg, True, PTS)), flush=True); await pg.wait_for_timeout(9000)
-    await card(pg, tag + ' menu open'); print('SEEN', tag, 'menu open', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-2-menu-open')
-    # another parcel, tapped on the cube where it now is
-    print('TAP2', tag, json.dumps(await tapCube(pg, True, [(25, 10), (-25, 10), (40, -20), (-40, -20), (0, 30), (50, 30), (-50, 30)])), flush=True); await pg.wait_for_timeout(6000)
-    await card(pg, tag + ' another parcel'); print('SEEN', tag, 'another parcel', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-3-another-parcel')
-    await step('big', pg.evaluate("select(cur.txs.find(t => t.id.startsWith('72aee8dedc'))); 0")); await pg.wait_for_timeout(8000); await shot(pg, tag + '-3b-parcel-1756-picked')
-    await step('close', tapEl(pg, '#cx')); await pg.wait_for_timeout(9000)
-    print('SEEN', tag, 'closed', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-4-closed')
+    print('SEEN', tag, 'see-through, tapped', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-see-through-tapped')
     await c.close()
 async def desk(b, base, tag, block):
     c = await b.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
     await step('load', pg.goto(base + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
-    # one parcel, the same for both looks (picked by the test, so the two can be set side by side): transaction 1,756
-    await step('pick', pg.evaluate("select(cur.txs.find(t => t.id.startsWith('72aee8dedc'))); 0")); await pg.wait_for_timeout(8000)
-    # (test only) the cube is held at the same angle for each picture, so the two builds can be set side by side
-    for y in ['0.75', '0.95', '1.15']:
-        await pg.evaluate(f"cam.yaw = {y}; 0"); await pg.wait_for_timeout(900); await shot(pg, f"{tag}-1-picked-{y.replace('.', '')}")
-    await step('eye', pg.evaluate("document.getElementById('xr').click(); 0")); await pg.wait_for_timeout(5000)
-    for y in ['0.75', '0.95', '1.15']:
-        await pg.evaluate(f"cam.yaw = {y}; 0"); await pg.wait_for_timeout(900); await shot(pg, f"{tag}-2-see-through-{y.replace('.', '')}")
+    print('TAP1', tag, json.dumps(await tapCube(pg, False, PTS)), flush=True); await pg.wait_for_timeout(7000)
+    await card(pg, tag + ' card'); print('SEEN', tag, 'card', json.dumps(await step('s', pg.evaluate(SEEN))), flush=True); await shot(pg, tag + '-1-card')
+    await step('eye', pg.click('#xr', timeout=8000, no_wait_after=True)); await pg.wait_for_timeout(5000); await shot(pg, tag + '-2-see-through')
     await c.close()
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         new, old = 'http://127.0.0.1:8765/', 'http://127.0.0.1:8766/'
-        await desk(b, new, 'new-desk', BLOCKN)
-        await desk(b, old, 'old-desk', BLOCKN)
+        await phone(b, new, 390, 844, 'new-phone', BLOCKN)
+        await phone(b, old, 390, 844, 'old-phone', BLOCKN)
         await b.close()
 BLOCKN = 978791
 asyncio.run(main())
