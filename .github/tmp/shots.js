@@ -24,11 +24,11 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
   let it = null;
   for (let i = 0; i < 40; i++) { await pg.waitForTimeout(2500); it = await pg.evaluate(() => { try { const R = room && room.rooms && room.rooms[1]; if (!R || !R.ready) return null; const L = R.plan.items.filter(x => x.t && x.t.mdl && !x.gone); return L.length ? L.map(x => ({n: x.t.idx, art: !!(x.t.art && x.t.art.mdl)})) : {none: R.plan.items.length}; } catch (e) { return {err: String(e)}; } }); if (it && (it.length || it.none)) break; }
   say('hall boxes with a model', it && it.length);
-  const tab = () => pg.evaluate(() => { const m = $cp._mdl, t = sel; return {holding: !!(room && room.held), guard: t && t.art && window.FamilyGuard ? FamilyGuard.known(t.art) : null, player: m ? {how: m.how, drawn: !!m.drawn, turned: m.spun == null ? null : +m.spun.toFixed(3), onTablet: m.cv.isConnected, size: m.cv.width} : null, picture: !!$cp.querySelector('img.pa'), frame: !!$cp.querySelector('iframe'), words: ($cp.textContent || '').trim().slice(0, 160)}; });
-  if (it && it.length && STEPS.includes('tablet')) for (const k of [7, 11]) {
+  const tab = () => pg.evaluate(() => { const m = $cp._mdl, t = sel; return {holding: !!(room && room.held), guard: t && t.art && window.FamilyGuard ? FamilyGuard.known(t.art) : null, inside: t ? t.mdlIn || null : null, player: m ? {how: m.how, drawn: !!m.drawn, turned: m.spun == null ? null : +m.spun.toFixed(3), onTablet: m.cv.isConnected, size: m.cv.width} : null, picture: !!$cp.querySelector('img.pa'), frame: !!$cp.querySelector('iframe'), words: ($cp.textContent || '').trim().slice(0, 160)}; });
+  if (it && it.length && STEPS.includes('tablet')) for (const k of [11, 20]) {
     const n = it[k].n; await run('hold', {n});
-    const seen = []; for (let i = 0; i < 6; i++) { await pg.waitForTimeout(2500); seen.push(Object.assign({at: (i + 1) * 2.5}, await tab())); }
-    say('tablet, parcel ' + n, seen.map(s => ({at: s.at, guard: s.guard, player: s.player, picture: s.picture, frame: s.frame}))); say('tablet words', seen[seen.length - 1].words);
+    const seen = [Object.assign({at: 0}, await tab())]; for (let i = 0; i < 6; i++) { await pg.waitForTimeout(2500); seen.push(Object.assign({at: (i + 1) * 2.5}, await tab())); }
+    say('tablet, parcel ' + n, seen.map(s => ({at: s.at, guard: s.guard, inside: s.inside, player: s.player, picture: s.picture, frame: s.frame}))); say('tablet words', seen[seen.length - 1].words);
     await shot('tablet-' + n, "$cp._mdl && $cp._mdl.cv"); await pg.waitForTimeout(4000); await shot('tablet-' + n + '-later', "$cp._mdl && $cp._mdl.cv");
     if (STEPS.includes('big')) {
       await run('viewBig', {}); const big = () => pg.evaluate(() => { const it = vw && vw.items[vw.i], m = it && it.mm; return {open: !!vw, what: (document.getElementById('vwn') || {}).textContent || '', player: m ? {drawn: !!m.drawn, turned: m.spun == null ? null : +m.spun.toFixed(3), on: m.cv.isConnected, size: m.cv.width} : null}; });
