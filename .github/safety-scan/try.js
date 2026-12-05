@@ -7,7 +7,7 @@
 'use strict';
 const path = require('path'), zlib = require('zlib');
 const SRV = path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server');
-const BM = require(path.join(SRV, 'manifest.js')), NEW = require(path.join(SRV, 'safety.js')), OLD = require(path.join(path.resolve(process.argv[2]), 'safety.js'));
+const BM = require(path.join(SRV, 'manifest.js')), NEW = require(path.join(SRV, 'safety.js')), OLD = process.argv.includes('--full') ? null : require(path.join(path.resolve(process.argv[2]), 'safety.js'));   // (the old reader is only needed to compare)
 const heights = String(process.argv[3] || '').split(',').map(Number).filter(Boolean);
 const MIRRORS = ['https://mempool.space', 'https://blockstream.info', 'https://ordpool.space'], sleep = ms => new Promise(r => setTimeout(r, ms));
 async function get(p, bin) { let err; for (let round = 0; round < 3; round++) { for (const m of MIRRORS) { try { const r = await fetch(m + p, {headers: {'User-Agent': 'agent-blockhall-mcp/safety-scan-tryout (+https://ordportal.com/safety-scan.html)'}, signal: AbortSignal.timeout(90000)}); if (!r.ok) throw new Error('http ' + r.status); return bin ? new Uint8Array(await r.arrayBuffer()) : (await r.text()).trim(); } catch (e) { err = e; } } await sleep(4000); } throw err; }
