@@ -3935,7 +3935,7 @@ function drawStrip() {
       'block ' + fmt(b.height) + ' · ' + ago(b.timestamp) + (x.pool && x.pool.name ? ' · mined by ' + x.pool.name : ''), () => go(b.height)));
   }
   if (top - np + 1 > 0 && !phW) $past.appendChild(stripArrow('&rsaquo;', 'older blocks', () => { pastTop = Math.max(np - 1, top - np); drawStrip(); }));
-  if (phW && sl0) $strip.scrollLeft = sl0;
+  if (phW && (sl0 || PH.restTo != null)) $strip.scrollLeft = PH.restTo != null ? PH.restTo : sl0;   // (5 Dec 2026: on their way to rest on a whole card: there)
 }
 /* ---------- fee weather: the middle fee of each of the last 144 blocks (about a day), as a band under the strip ---------- */
 const FW_N = 144, $fw = document.createElement('div');
@@ -5046,19 +5046,21 @@ setInterval(() => { if (document.body.classList.contains('room')) try { roomTag(
 { const S = phEl('strip'); PH.stripN = 12;
   if (S) S.addEventListener('scroll', () => { if (PH.mode && S.scrollLeft + S.clientWidth > S.scrollWidth - 140 && PH.stripN < 1000 && !PH.more) { PH.more = setTimeout(() => { PH.more = 0; PH.stripN += 12; try { drawStrip(); } catch (e) {} }, 120); } }, {passive: true});
   let d = null;   // (a mouse: hold and drag; a finger slides it by itself)
-  if (S) S.addEventListener('pointerdown', e => { if (!PH.mode || e.pointerType !== 'mouse' || e.button !== 0) return; d = {x: e.clientX, s: S.scrollLeft, moved: false}; });
+  if (S) S.addEventListener('pointerdown', e => { if (!PH.mode || e.pointerType !== 'mouse' || e.button !== 0) return; d = {x: e.clientX, s: S.scrollLeft, moved: false}; PH.restTo = null; });
   addEventListener('pointermove', e => { if (!d) return; const dx = e.clientX - d.x; if (!d.moved && Math.abs(dx) > 5) { d.moved = true; S.classList.add('phdrag'); } if (d.moved) S.scrollLeft = d.s - dx; });
   addEventListener('pointerup', () => { if (d && d.moved) { const stop = ev => { ev.stopPropagation(); ev.preventDefault(); }; S.addEventListener('click', stop, {capture: true, once: true}); setTimeout(() => S.removeEventListener('click', stop, true), 60); } if (S) S.classList.remove('phdrag'); d = null; rest(); });
-  // (5 Dec 2026, asked for) held sideways: when a slide of the block cards ends (the finger is up and they have stopped moving), they come
-  // to rest on a whole card, never half of one and half of the next. Done here, after the slide, and not by the browser's own snapping:
-  // the cards are drawn again about once a second, and with snapping on each redraw pulled them back under the finger.
-  let restT = 0, finger = false;
-  function rest() { clearTimeout(restT); if (!S || PH.mode !== 'pl') return; restT = setTimeout(() => { if (finger || d) return; const sr = S.getBoundingClientRect(), at = S.scrollLeft, max = S.scrollWidth - S.clientWidth; let best = null;
-    for (const c of S.querySelectorAll('.bk')) { const x = c.getBoundingClientRect().left - sr.left - 2 + at; if (best === null || Math.abs(x - at) < Math.abs(best - at)) best = x; }
-    if (best === null) return; best = Math.max(0, Math.min(max, Math.round(best))); if (Math.abs(best - at) < 1.5) return;
-    try { S.scrollTo({left: best, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); } catch (e) { S.scrollLeft = best; } }, 170); }
-  if (S) { S.addEventListener('touchstart', () => { finger = true; clearTimeout(restT); }, {passive: true}); S.addEventListener('scroll', rest, {passive: true});
-    for (const ev of ['touchend', 'touchcancel']) addEventListener(ev, () => { if (finger) { finger = false; rest(); } }, {passive: true}); }
+  // (5 Dec 2026, asked for) held sideways: when a slide of the block cards ends (they have stopped moving for a quarter of a second), they
+  // come to rest on a whole card, never half of one and half of the next. Done here and not by the browser's own snapping: the cards are
+  // drawn again about once a second, and with snapping on each redraw pulled them back under the finger. The finger's lift cannot be
+  // listened for either: the card under it is one of those redrawn, and a card taken off the page no longer passes its events on.
+  // PH.restTo is where they are heading, so a redraw on the way puts them there (it used to stop them where they were).
+  let restT = 0;
+  function rest() { clearTimeout(restT); if (!S || PH.mode !== 'pl') return; if (PH.restTo != null && Math.abs(S.scrollLeft - PH.restTo) < 1.5) PH.restTo = null;
+    restT = setTimeout(() => { if (d) return; const sr = S.getBoundingClientRect(), at = S.scrollLeft, max = S.scrollWidth - S.clientWidth; let best = null;
+      for (const c of S.querySelectorAll('.bk')) { const x = c.getBoundingClientRect().left - sr.left - 2 + at; if (best === null || Math.abs(x - at) < Math.abs(best - at)) best = x; }
+      if (best === null) return; best = Math.max(0, Math.min(max, Math.round(best))); if (Math.abs(best - at) < 1.5) { PH.restTo = null; return; }
+      PH.restTo = best; try { S.scrollTo({left: best, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); } catch (e) { S.scrollLeft = best; } }, 260); }
+  if (S) { S.addEventListener('touchstart', () => { clearTimeout(restT); PH.restTo = null; }, {passive: true}); S.addEventListener('scroll', rest, {passive: true}); }
 }
 // a tap on the block's lines opens the folded ones (and folds them again)
 ['st', 'ot', 'mn'].forEach(id => { const e = phEl(id); if (e) e.addEventListener('click', () => { const B = document.body; if (B.classList.contains('pf2') && B.classList.contains('pfm')) { B.classList.toggle('pfo'); phSoon(); } }); });
