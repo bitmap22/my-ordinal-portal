@@ -521,6 +521,7 @@ body.room #card::before{content:'';order:-2;align-self:center;width:38px;height:
 <script type="application/ld+json" id="ld-main">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Agent Blockhall", "url": "https://ordportal.com/block-cube.html", "description": "A 3D Bitcoin block explorer world for players and agents: the live chain, fees and ordinals as a cube, walk-in halls for every block, a common room for crews of up to 6, and a kit so AI agents can play by the same rules as people. Free, in a web browser.", "applicationCategory": "GameApplication", "operatingSystem": "Any (web browser)", "gamePlatform": "Web browser", "playMode": ["SinglePlayer", "MultiPlayer"], "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 1, "maxValue": 6}, "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "image": "https://ordportal.com/brand/share-agent-blockhall.jpg", "inLanguage": "en", "keywords": "Bitcoin block explorer, 3D, mempool, fees, ordinals, inscriptions, bitmap, runes, BRC-20, AI agents, multiplayer", "author": {"@type": "Person", "name": "bitmap22", "sameAs": ["https://x.com/AgentBlockhall"]}, "copyrightHolder": {"@type": "Person", "name": "bitmap22"}, "copyrightYear": 2026}</script>
 <script src="agent-blockhall-mcp/server/site-order.js"></script>
 <script src="agent-blockhall-mcp/server/vault.js?v=1.1.0"></script>   <!-- (5 Dec 2026: Quantum Vault Read: finds quantum vaults made or opened in a block, from the block's own bytes) -->   <!-- (the Truth League's order: sites that tell the truth and keep up are asked first) -->
+<script src="agent-blockhall-mcp/server/meshopt.js?v=1.0.0"></script>   <!-- (5 Dec 2026: Meshopt Read: the portal's own unpacker for 3D models squeezed the meshopt way) -->
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -2705,7 +2706,12 @@ function mdlAnimFree2(A) { const U = A && A.gpu2; if (!U) return; A.gpu2 = null;
 // vendor/draco, credited in the terms) is loaded only when such a model comes, and turns the squeezed numbers back into shapes:
 // corners, normals, colours, texture places and faces. Nothing from the inscription runs: it is only numbers to unpack.
 // Also allowed: KHR_mesh_quantization (numbers stored smaller, read as they are) and KHR_texture_transform (a texture's placing).
-const MDL_EXT_OK = new Set(['KHR_draco_mesh_compression', 'KHR_mesh_quantization', 'KHR_texture_transform']);
+// (5 Dec 2026) meshopt: the other common squeeze (EXT_meshopt_compression, as glTF-Transform and gltfpack write it), for a
+// model's shapes and for its movements. It is unpacked by the portal's own Meshopt Read (agent-blockhall-mcp/server/meshopt.js,
+// written from the published format: nobody else's code), which turns each squeezed run of numbers back into the plain run the
+// file says it stands for. Nothing from the inscription runs: it is only numbers to unpack.
+// And EXT_texture_webp: a model's pictures kept as WebP, which the browser opens like any other picture.
+const MDL_EXT_OK = new Set(['KHR_draco_mesh_compression', 'KHR_mesh_quantization', 'KHR_texture_transform', 'EXT_meshopt_compression', 'EXT_texture_webp']);
 const mdlExtOk = j => !(j.extensionsRequired || []).some(e => !MDL_EXT_OK.has(e));
 let dracoP = null;
 function dracoLoad() {
@@ -2717,7 +2723,27 @@ function dracoLoad() {
     return await new Promise(ok => { window.DracoDecoderModule({wasmBinary: wasm}).then(m => ok(m)); });
   })().catch(e => { dracoP = null; throw e; });
 }
+// every squeezed run of numbers in the model (a bufferView with EXT_meshopt_compression) unpacked into a plain run of its own, and
+// the view pointed at it. The file says how long each run is; a run that is not as the format allows, or more than 64 MB of
+// them in all, and the model is not drawn. false: not drawn.
+function mdlUnmeshopt(M) {
+  try {
+    if (!window.MeshoptRead) return false;
+    let all = 0;
+    for (const v of M.j.bufferViews || []) {
+      const x = v && v.extensions && v.extensions.EXT_meshopt_compression; if (!x) continue;
+      const src = M.bin[x.buffer || 0], off = x.byteOffset || 0, len = x.byteLength, n = x.count, st = x.byteStride, mode = x.mode, filter = x.filter == null ? 'NONE' : x.filter;
+      if (!src || !Number.isSafeInteger(off) || !Number.isSafeInteger(len) || off < 0 || len < 0 || off + len > src.byteLength) return false;
+      if (MeshoptRead.layout(n, st, mode, filter)) return false;
+      all += n * st; if (all > 64e6) return false;
+      const out = MeshoptRead.unpack(n, st, src.subarray(off, off + len), mode, filter);   // (it throws on a run that is not whole)
+      v.buffer = M.bin.length; M.bin.push(out); v.byteOffset = 0; v.byteLength = out.length;
+    }
+    return true;
+  } catch (e) { return false; }
+}
 async function mdlUndraco(M) {
+  if (M.mo && !mdlUnmeshopt(M)) return false;   // (5 Dec 2026: a model squeezed with meshopt is unpacked first)
   const j = M.j, prims = []; for (const me of j.meshes || []) for (const p of me.primitives || []) { const x = p.extensions && p.extensions.KHR_draco_mesh_compression; if (x) prims.push([p, x]); }
   if (!prims.length) return true;
   const D = await dracoLoad(); M.dec = M.dec || new Map();
@@ -2756,9 +2782,12 @@ function mdlParse(bytes) {
     const B = j.buffers[i], m = typeof B.uri === 'string' && /^data:[^,]*;base64,(.*)$/.exec(B.uri);
     if (m) { const s = atob(m[1]); const a = new Uint8Array(s.length); for (let k = 0; k < s.length; k++) a[k] = s.charCodeAt(k); bin[i] = a; }
     else if (B.uri == null && i === 0 && bin.glb) bin[i] = bin.glb;
+    else if (B.uri == null && i > 0 && (j.extensionsUsed || []).includes('EXT_meshopt_compression')) bin[i] = null;   // (5 Dec 2026: meshopt's stand-in for the unsqueezed numbers: it names nowhere to fetch from and holds nothing; mdlUnmeshopt makes them)
     else return null;   // (a part fetched from elsewhere: not drawn)
   }
-  return {j, bin, dr: (j.extensionsUsed || []).includes('KHR_draco_mesh_compression')};
+  for (const t of Array.isArray(j.textures) ? j.textures : []) { const w = t && t.extensions && t.extensions.EXT_texture_webp; if (w && Number.isSafeInteger(w.source)) t.source = w.source; }   // (5 Dec 2026: a texture kept as WebP: that picture is the one to draw)
+  const ext = j.extensionsUsed || [], mo = ext.includes('EXT_meshopt_compression');
+  return {j, bin, dr: ext.includes('KHR_draco_mesh_compression') || mo, mo};   // (dr: it has numbers to unpack before it can be drawn)
 }
 // an STL model (binary or text): its triangles, stood the way 3D printers stand them (Z up, turned here to the drawing's Y up), each
 // face lit by its own normal, in the colour its file gives where it gives one. Two ways of colouring an STL are read: Materialise
