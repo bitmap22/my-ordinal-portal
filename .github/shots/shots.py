@@ -139,11 +139,11 @@ async def device(b, base_url, tag, name, vw, vh, ins, block, full, dpr=1):
     print('HIT', tag, name, json.dumps(await step('h', pg.evaluate(HIT + "(['th','tm','fb','tf','tp','ts','tu','pv','nx'])"))), flush=True)
     sb = await step('sb', pg.evaluate("(r => [r.left + r.width / 2, r.top + r.height / 2])(document.getElementById('strip').getBoundingClientRect())"))
     print('STRIP', tag, name, json.dumps(await step('s', pg.evaluate("(S => ({scrollWidth: S.scrollWidth, clientWidth: S.clientWidth, snap: getComputedStyle(S).scrollSnapType}))(document.getElementById('strip'))"))), flush=True)
-    for dist in (-95, -70, -120, 55, -40):
+    for dist in (-95, -120, -120, 60):
         # a finger down on the cards, drawn across in small steps, held a moment, lifted
         await step('t0', cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': sb[0], 'y': sb[1], 'id': 7}]}))
         for k in range(1, 11): await step('t1', cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': sb[0] + dist * k / 10, 'y': sb[1], 'id': 7}]})); await pg.wait_for_timeout(35)
-        await pg.wait_for_timeout(120); mid = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)"))
+        await pg.wait_for_timeout(1500); mid = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)"))
         await step('t2', cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})); await pg.wait_for_timeout(700); soon = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)")); await pg.wait_for_timeout(2800); print('SOON', tag, name, dist, '0.7 s after lifting the cards were at', soon, flush=True)
         print('SLIDE', tag, name, 'finger moved', dist, '| cards at', mid, 'while the finger was down |', 'after lifting:', json.dumps(await step('c', pg.evaluate(CARDS))), 'at', await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)")), flush=True)
         if dist == -95: await shot(pg, f'{tag}-{name}-2-cards-after-a-slide')
