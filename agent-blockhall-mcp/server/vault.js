@@ -1,12 +1,15 @@
 /* Quantum Vault Read, by bitmap22. Always free. Part of Agent Blockhall: https://ordportal.com/block-cube.html
    Reads a Bitcoin block's own bytes and says where a "quantum vault" is made or opened: a lock built from hashes and one-time
    secrets instead of a wallet key, which works under Bitcoin's rules as they are today (no upgrade).
-   It knows three designs, each written from the locks the chain itself shows (nothing here is copied from anyone's code):
+   It knows four designs, each written from the locks the chain itself shows (nothing here is copied from anyone's code):
      - Espresso PQSB (SegWit): at rest the chain shows only the lock's fingerprint, so a vault of this kind is seen only when it
-       is opened. Read from the openings in blocks 978,456, 978,542 and 978,653.
+       is opened. Read from the openings in blocks 978,456, 978,542 and 978,653, and (its first version) 978,237, 978,245
+       and 978,324.
      - Espresso PQSB (Legacy): its lock is written out in full on the chain, so it is seen from the moment it is made.
        Read from the vault made in block 978,535 (opened in block 978,560).
      - Fireblocks PQB: its lock is written out in full too. Read from the vaults made in blocks 978,393 and 978,560.
+     - StarkWare QSB: its lock is written out in full too. Read from the vaults made in blocks 945,090, 949,973, 958,306
+       (opened in block 964,199) and 977,737 (opened in block 978,411).
    What it says is which design a lock has. It does NOT say a lock is safe: these designs are new research that nobody outside
    has checked. A vault of a design it does not know, or of a known design with other settings, is not seen (it says nothing,
    never a guess). An opening is proven only when the coin it spends is locked to exactly that lock (confirm(), below).
@@ -17,7 +20,7 @@
   if (typeof module === 'object' && module.exports) module.exports = make(); else root.QVault = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
 
   // SHA-256, in plain JavaScript (so the same file works in a page, a job and the tool, with nothing to wait for)
   const K = new Uint32Array(64); (function () { let n = 0; for (let c = 2; n < 64; c++) { let p = true; for (let d = 2; d * d <= c; d++) if (c % d === 0) { p = false; break; } if (p) K[n++] = (Math.cbrt(c) % 1) * 4294967296; } })();
@@ -40,7 +43,8 @@
   const DESIGNS = {
     'espresso-pqsb-segwit': {name: 'Espresso PQSB (SegWit)', by: 'Espresso Systems', seen: 'only when the vault is opened: at rest the chain shows just the lock\'s fingerprint'},
     'espresso-pqsb-legacy': {name: 'Espresso PQSB (Legacy)', by: 'Espresso Systems', seen: 'from the moment it is made: its lock is written out in full on the chain'},
-    'fireblocks-pqb': {name: 'Fireblocks PQB', by: 'Fireblocks', seen: 'from the moment it is made: its lock is written out in full on the chain'}
+    'fireblocks-pqb': {name: 'Fireblocks PQB', by: 'Fireblocks', seen: 'from the moment it is made: its lock is written out in full on the chain'},
+    'starkware-qsb': {name: 'StarkWare QSB', by: 'StarkWare', seen: 'from the moment it is made: its lock is written out in full on the chain'}
   };
   const NOTE = 'This says which design a lock has, from the chain\'s own bytes. It does not say the lock is safe: these designs are new research that nobody outside has checked.';
 
@@ -52,7 +56,7 @@
       if (l >= 0) { if (p + l > b.length) return null; o.push([c, b.subarray(p, p + l)]); p += l; } else o.push([c, null]); }
     return o;
   }
-  const ROLL = 0x7a, PICK = 0x79, ADD = 0x93, H160 = 0xa9, RMD = 0xa6, EQV = 0x88, DROP2 = 0x6d, OVER = 0x78, OP3 = 0x53, CSV_ = 0xad, SIZE = 0x82, SEP = 0xab, CS = 0xac;
+  const ROLL = 0x7a, PICK = 0x79, ADD = 0x93, MIN = 0xa3, H160 = 0xa9, RMD = 0xa6, EQV = 0x88, DROP2 = 0x6d, OVER = 0x78, OP3 = 0x53, CSV_ = 0xad, SIZE = 0x82, SEP = 0xab, CS = 0xac;
   // one signature check, exactly as the vaults on the chain write it:
   // OVER 3 PICK CHECKSIGVERIFY 3 PICK SIZE <1 byte> EQUALVERIFY OVER CHECKSIGVERIFY CODESEPARATOR CHECKSIGVERIFY CHECKSIGVERIFY
   const GROUP = [OVER, OP3, PICK, CSV_, OP3, PICK, SIZE, -1, EQV, OVER, CSV_, SEP, CSV_, CSV_];
@@ -64,6 +68,7 @@
     if (hashes < 40) return null;
     // 2. picking secrets out and checking each against its hash. One check, as the vaults on the chain write it:
     //    <place> ROLL-or-PICK [number ADD] ROLL <place> PICK-or-ROLL HASH160-or-RIPEMD160 EQUALVERIFY
+    //    (the first version's last check holds its pick inside the table first: <place> ROLL <limit> MIN ROLL ...)
     const place = x => !!x && (x[1] ? x[1].length >= 1 && x[1].length <= 2 : x[0] === 0 || (x[0] >= 0x51 && x[0] <= 0x60)), is = (x, c) => !!x && x[0] === c && !x[1];
     let checks = 0;
     while (i < o.length && !is(o[i], DROP2)) {
@@ -71,6 +76,7 @@
       if (!place(o[j++])) return null;
       if (!(is(o[j], ROLL) || is(o[j], PICK))) return null; j++;
       if (o[j] && !o[j][1] && o[j][0] >= 0x51 && o[j][0] <= 0x60 && is(o[j + 1], ADD)) j += 2;
+      else if (place(o[j]) && is(o[j + 1], MIN)) j += 2;
       if (!is(o[j++], ROLL)) return null;
       if (!place(o[j++])) return null;
       if (!(is(o[j], PICK) || is(o[j], ROLL))) return null; j++;
@@ -87,18 +93,50 @@
     if (i + 2 !== o.length || !o[i][1] || o[i][1].length !== 33 || !is(o[i + 1], CS)) return null;   // 5. one ordinary key and signature at the end
     return {design: 'espresso-pqsb-segwit', hashes, hashChecks: checks, signatureChecks: sigs};
   }
-  // the two designs whose lock is written out in full: each has one exact form (every opcode and every push size in order; for
+  // StarkWare QSB, as the vaults on the chain write it. The pin: a fixed signature checked against a key the opening brings,
+  // then that key's hash checked as a signature. Then two rounds, each: a table of hashed one-time secrets, as many tiny
+  // 9-byte signatures, 9 picks from the table (up to 3 of the last with no hash to check), the round's key hashed and checked as
+  // a signature, and a 10-of-10 signature check that ties the picks to this one transaction.
+  // Two forms are on the chain: the key hashed once (blocks 949,973, 958,306 and 977,737) or twice (block 945,090). Round one
+  // ends in CHECKMULTISIG in the three oldest and in CHECKMULTISIGVERIFY in the newest.
+  // Read as a line of words: p20 is a 20-byte piece; the rest are opcodes, 7a ROLL, a3 MIN, 76 DUP, 93 ADD, a9 HASH160,
+  // 88 EQUALVERIFY, a8 SHA256, ad CHECKSIGVERIFY, 5a the number 10, ae CHECKMULTISIG, af CHECKMULTISIGVERIFY.
+  const QPICK = 'p2 7a p2|p1 a3 76 p2 93 7a p2 7a a9 88'.split(' '), QFREE = '7a p2 7a p2|p1 a3'.split(' ');
+  const QEND1 = '7a p2 7a 76 a8 p2 7a ad 5a 51|52 7a'.split(' '), QEND2 = '7a p2 7a p2 7a 76 7b 63 a8 68 a8 p2 7a ad 5a 52 7a'.split(' ');
+  function qsb(o) {
+    const t = o.map(x => x[1] ? 'p' + x[1].length : x[0].toString(16)); let i = 0;
+    const eat = list => { for (let k = 0; k < list.length; k++) { const w = list[k], v = t[i + k]; if (v === undefined || (w.indexOf('|') < 0 ? v !== w : w.split('|').indexOf(v) < 0)) return false; } i += list.length; return true; };
+    const run = w => { let n = 0; while (t[i] === w) { n++; i++; } return n; };
+    if (!eat(['p55|p56', '78', 'ad'])) return null;                               // the pin
+    const twice = eat(['7c', '63', 'a8', '68', 'a8']); if (!twice && !eat(['a8'])) return null;
+    if (!eat(['7c', 'ad'])) return null;
+    let size = 0;
+    for (let r = 0; r < 2; r++) {                                                 // the two rounds
+      const n = run('p20'); if (n < 100 || n > 160 || run('p9') !== n || (r && n !== size)) return null; size = n;
+      if (!eat(['0', 'p55|p56']) || !eat(QPICK)) return null;
+      let picks = 1, free = 0; while (eat(['7a'].concat(QPICK))) picks++;
+      while (eat(QFREE)) free++;
+      if (picks + free !== 9 || free > 3 || !eat(twice ? QEND2 : QEND1)) return null;
+      for (let k = 0; k < 9; k++) if (!eat(['p2', '7a'])) return null;
+      if (!eat(['5a', r ? 'ae' : 'ae|af'])) return null;
+    }
+    if (i !== t.length) return null;
+    for (const x of o) if (x[1] && x[1].length === 9) { const b = x[1]; if (b[0] !== 0x30 || b[1] !== 6 || b[2] !== 2 || b[3] !== 1 || b[5] !== 2 || b[6] !== 1) return null; }   // each tiny signature in its plain form
+    return {design: 'starkware-qsb', hashes: 2 * size};
+  }
+  // two designs whose lock is written out in full have one exact form each (every opcode and every push size in order; for
   // Fireblocks PQB also every fixed value, since two vaults on the chain agree on all of them: only the 20-byte hashes differ)
   function form(o, fixed) { let s = ''; for (const x of o) s += x[1] ? 'p' + x[1].length + (fixed && x[1].length !== 20 ? ':' + hex(x[1]) : '') + ' ' : x[0].toString(16) + ' '; return hex(sha256(new TextEncoder().encode(s))); }
   const FORMS = {
     "4696:bb02e750aebb498965d2a2b532642b1ab5ae0f83e256cc7721d2e68a87a125fe":"fireblocks-pqb",
     "9987:d30ffd697da9e1ee7fdd4b1b24d865e6f6487b49e60001e03bef811973f4860f":"espresso-pqsb-legacy"
   };
+  const FORM_SIZES = {}; for (const k in FORMS) FORM_SIZES[k.split(':')[0]] = true;
   function writtenOut(script) {
     if (!script || script.length < 600 || script.length > 10000) return null;
     const o = ops(script); if (!o) return null;
-    const d = FORMS[script.length + ':' + form(o, true)] || FORMS[script.length + ':' + form(o, false)];
-    if (!d) return null;
+    const d = FORM_SIZES[script.length] ? FORMS[script.length + ':' + form(o, true)] || FORMS[script.length + ':' + form(o, false)] : null;
+    if (!d) return qsb(o);
     let hashes = 0; for (const x of o) if (x[1] && x[1].length === 20) hashes++;
     return {design: d, hashes};
   }
