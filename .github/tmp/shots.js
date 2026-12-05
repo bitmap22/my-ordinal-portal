@@ -16,6 +16,8 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
   const run = async (name, args) => { const r = await pg.evaluate(async ([n, a]) => { try { const v = await window.agent[n](a); return typeof v === 'string' ? v.slice(0, 600) : v; } catch (e) { return {threw: String(e)}; } }, [name, args || {}]); say(name, JSON.stringify(r).slice(0, 700)); return r; };
   await pg.goto(BASE, {waitUntil: 'domcontentloaded'});
   for (let i = 0; i < 40; i++) { await pg.waitForTimeout(1500); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
+  await pg.evaluate(() => { window.__fr = 0; window.__ms = 0; const f0 = mdlAnimDraw; mdlAnimDraw = function (...a) { const t = performance.now(); try { return f0.apply(this, a); } finally { window.__fr++; window.__ms += performance.now() - t; } }; });
+  const rate = async (label, secs) => { const a = await pg.evaluate(() => [__fr, __ms, performance.now()]); await pg.waitForTimeout(secs * 1000); const b = await pg.evaluate(() => [__fr, __ms, performance.now()]); const n = b[0] - a[0], s = (b[2] - a[2]) / 1000; say(label + ': pictures drawn', {inSeconds: +s.toFixed(1), pictures: n, perSecond: +(n / s).toFixed(2), msEach: n ? Math.round((b[1] - a[1]) / n) : null}); };
   const h = 978903; await run('block', {height: h});
   let st = null;
   for (let i = 0; i < 120; i++) { await pg.waitForTimeout(3000); st = await pg.evaluate(() => { const L = cur && cur.txs ? cur.txs.filter(t => t.mdl) : []; return {block: cur && cur.height, scan: cur && cur.scan, models: L.length, tried: L.filter(t => t.mdlTry).length, drawn: L.filter(t => t.art && t.art.mdl).length}; }); if (st.scan && st.scan.ok && st.models && st.tried >= st.models) break; }
@@ -28,6 +30,7 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
   if (it && it.length && STEPS.includes('tablet')) for (const k of [11, 20]) {
     const n = it[k].n; await run('hold', {n});
     const seen = [Object.assign({at: 0}, await tab())]; for (let i = 0; i < 6; i++) { await pg.waitForTimeout(2500); seen.push(Object.assign({at: (i + 1) * 2.5}, await tab())); }
+    await rate('tablet, parcel ' + n, 8);
     say('tablet, parcel ' + n, seen.map(s => ({at: s.at, guard: s.guard, inside: s.inside, player: s.player, own: s.own, picture: s.picture, frame: s.frame}))); say('tablet words', seen[seen.length - 1].words);
     await shot('tablet-' + n, "$cp._mdl && $cp._mdl.cv"); await pg.waitForTimeout(4000); await shot('tablet-' + n + '-later', "$cp._mdl && $cp._mdl.cv");
     if (STEPS.includes('big')) {
@@ -98,8 +101,8 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
     await run('block', {height: 969211}); say('models in 969,211', await drawnAll());
     const ns = await models(); await run('walkIn', {height: 969211}); await pg.waitForTimeout(9000);
     if (ns.length) { const n = ns[0]; const r = await run('hold', {n}); if (!r || !r.ok) { await pg.waitForTimeout(2000); await run('hold', {n}); }
-      await watch('MOVER tablet', n, 20); say('MOVER tablet words', (await tab()).words); await shot('mover-tablet', "$cp._mdl && $cp._mdl.cv"); await pg.waitForTimeout(3000); await shot('mover-tablet-later', "$cp._mdl && $cp._mdl.cv");
-      await run('viewBig', {}); await pg.waitForTimeout(8000); say('MOVER VIEW BIG', await pg.evaluate(() => { const it = vw && vw.items[vw.i], m = it && it.mm; return {what: (document.getElementById('vwn') || {}).textContent || '', player: m ? {how: m.how, drawn: !!m.drawn, turns: !!m.turn, turned: m.spun == null ? null : +(+m.spun).toFixed(3)} : null}; })); await shot('mover-big', "vw && vw.items[vw.i].mm && vw.items[vw.i].mm.cv");
+      await watch('MOVER tablet', n, 10); await rate('MOVER tablet', 10); say('MOVER tablet words', (await tab()).words); await shot('mover-tablet', "$cp._mdl && $cp._mdl.cv"); await pg.waitForTimeout(3000); await shot('mover-tablet-later', "$cp._mdl && $cp._mdl.cv");
+      await run('viewBig', {}); await pg.waitForTimeout(4000); await rate('MOVER VIEW BIG', 8); say('MOVER VIEW BIG', await pg.evaluate(() => { const it = vw && vw.items[vw.i], m = it && it.mm; return {what: (document.getElementById('vwn') || {}).textContent || '', player: m ? {how: m.how, drawn: !!m.drawn, turns: !!m.turn, turned: m.spun == null ? null : +(+m.spun).toFixed(3)} : null}; })); await shot('mover-big', "vw && vw.items[vw.i].mm && vw.items[vw.i].mm.cv");
       await run('closeBig', {}); await run('putBack', {}); }
   }
   say('page errors', errs.slice(0, 6));
