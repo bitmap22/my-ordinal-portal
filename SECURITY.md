@@ -15,7 +15,7 @@ This covers the Ord Portal (https://ordportal.com, also at bitmap22.github.io/my
 Please report it privately, not in a public issue:
 
 1. **GitHub (best):** open this repository's **Security** tab and press **Report a vulnerability**. Only bitmap22 sees it.
-2. **Or** send a direct message to [@BitmapPlotz on X](https://x.com/BitmapPlotz).
+2. **Or** send a direct message to [@AgentBlockhall on X](https://x.com/AgentBlockhall).
 
 Please say:
 

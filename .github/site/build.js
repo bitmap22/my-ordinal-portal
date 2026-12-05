@@ -28,7 +28,7 @@ const down = (html, base) => base ? html.replace(/(href=")(?!https?:|#|\.\.\/|ma
 function dataset(tool, o, url) {
   const days = tool.days;
   return {'@context': 'https://schema.org', '@type': 'Dataset', name: `${tool.name}${o.d ? ', ' + T.dLong(o.d) : ''} (Ord Portal)`,
-    description: plain(o.lead).slice(0, 4900), url, creator: {'@type': 'Person', name: 'bitmap22', url: 'https://x.com/BitmapPlotz'},
+    description: plain(o.lead).slice(0, 4900), url, creator: {'@type': 'Person', name: 'bitmap22', url: 'https://x.com/AgentBlockhall'},
     license: 'https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE', isAccessibleForFree: true,
     dateModified: o.when || tool.when(o.d), temporalCoverage: o.d ? o.d : (days.length ? `${days[0]}/${days[days.length - 1]}` : undefined),
     distribution: [{'@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: o.json || tool.index}].concat(o.x && tool.slug === 'daily-data' ? [{'@type': 'DataDownload', encodingFormat: 'text/csv', contentUrl: `https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/days/${o.d}.csv`}] : [])};
@@ -73,7 +73,7 @@ function page({title, desc, canonical, h1, sub, crumbs, body, nav, menuHtml, dep
 <meta property="og:description" content="${esc(desc)}">
 <meta property="og:type" content="website">
 <meta property="og:url" content="${esc(canonical)}">
-<meta name="twitter:site" content="@BitmapPlotz">
+<meta name="twitter:site" content="@AgentBlockhall">
 <meta name="author" content="bitmap22">
 <link rel="icon" href="${up}favicon.ico">
 <link rel="stylesheet" href="${'../'.repeat(depth - 1)}look.css">
@@ -87,7 +87,7 @@ ${menuHtml}
 ${body}
 </main>
 ${nav ? `<nav class="rp-nav" aria-label="Days">${nav}</nav>` : ''}
-<footer>Made by GitHub from the Ord Portal's own saved data, ${esc(T.whenWords(BUILT))}. Free to use in your browser; the data files are free to download and use, under the <a href="https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE">Ord Portal's licence</a>. Bitcoin's data is public and isn't part of it.<br><a href="${up}">Back to the Ord Portal</a> · <a href="${up}block-cube.html">Agent Blockhall</a> · <a href="${up}reports/">Every report</a> · by bitmap22 · <a href="https://x.com/BitmapPlotz" rel="me noopener noreferrer">@BitmapPlotz</a> on X<br>© 2026 bitmap22. All rights reserved. <a href="${up}legal.html">Terms and disclaimer</a>.</footer>
+<footer>Made by GitHub from the Ord Portal's own saved data, ${esc(T.whenWords(BUILT))}. Free to use in your browser; the data files are free to download and use, under the <a href="https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE">Ord Portal's licence</a>. Bitcoin's data is public and isn't part of it.<br><a href="${up}">Back to the Ord Portal</a> · <a href="${up}block-cube.html">Agent Blockhall</a> · <a href="${up}reports/">Every report</a> · by bitmap22 · <a href="https://x.com/AgentBlockhall" rel="me noopener noreferrer">@AgentBlockhall</a> on X<br>© 2026 bitmap22. All rights reserved. <a href="${up}legal.html">Terms and disclaimer</a>.</footer>
 </body>
 </html>
 `;

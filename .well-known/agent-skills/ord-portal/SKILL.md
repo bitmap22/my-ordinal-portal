@@ -78,4 +78,4 @@ To find anything first (a block, `840000.bitmap`, a parcel, `#1000`, an inscript
 
 - The full guide for agents, with every page and command: https://ordportal.com/llms.txt
 - Terms: https://ordportal.com/legal.html (free, for information only, not financial advice, provided as is).
-- Contact: @BitmapPlotz on X (bitmap22), or GitHub Issues at https://github.com/bitmap22/my-ordinal-portal/issues
+- Contact: @AgentBlockhall on X (bitmap22), or GitHub Issues at https://github.com/bitmap22/my-ordinal-portal/issues
