@@ -2,7 +2,7 @@
 // used as a visitor would: pick up a 3D model in the hall — does the model itself turn on the tablet, slowly and steadily? Removed before merging.
 'use strict';
 const {chromium} = require('playwright-core'), fs = require('fs'), path = require('path');
-const BASE = 'http://127.0.0.1:8765/test/block-cube.html', ROOT = path.join(__dirname, '..', '..'), TYPES = {'.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm'};
+const BASE = 'http://127.0.0.1:8765/' + ((process.env.STEPS || '').includes('oldpage') ? '' : 'test/') + 'block-cube.html', ROOT = path.join(__dirname, '..', '..'), TYPES = {'.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm'};
 const STEPS = (process.env.STEPS || 'tablet').split(',');
 (async () => {
   const b = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']});
@@ -103,7 +103,7 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
     await run('block', {height: 969211}); say('models in 969,211', await drawnAll());
     const ns = await models();
     // what one picture of it costs on this machine, on its own (no hall behind it): its moves posed and drawn, 360 px as on the tablet, and a still model for comparison
-    say('one picture costs (ms, on this machine)', await pg.evaluate(async () => { const t = cur.txs.find(x => x.mdl), A = await mdlAnim(t.mdl), cv = document.createElement('canvas'); cv.width = cv.height = 360; if (!A || A.big) return {cat: A ? 'too big' : 'not read'};
+    say('page', BASE); say('one picture costs (ms, on this machine)', await pg.evaluate(async () => { const t = cur.txs.find(x => x.mdl), A = await mdlAnim(t.mdl), cv = document.createElement('canvas'); cv.width = cv.height = 360; if (!A || A.big) return {cat: A ? 'too big' : 'not read'};
       const o = {turn: true, round: true, yaw: 0, pitch: 0}, ms = []; for (let i = 0; i < 12; i++) { const t0 = performance.now(); mdlAnimDraw(A, 0, i * .1, cv, o); cv.getContext('2d').getImageData(0, 0, 1, 1); ms.push(performance.now() - t0); await new Promise(r => setTimeout(r, 20)); }
       let pose = 0; for (let i = 0; i < 12; i++) { const t0 = performance.now(); mdlAnimPose(A, 0, i * .1); pose += performance.now() - t0; }
       mdlAnimFree(A); ms.sort((a, b) => a - b); return {triangles: [...A.groups.values()].reduce((n, G) => n + G.n / 3, 0), moves: A.anims.length, middlePicture: Math.round(ms[6]), slowest: Math.round(ms[11]), quickest: Math.round(ms[0]), posingOnly: Math.round(pose / 12)}; }));
