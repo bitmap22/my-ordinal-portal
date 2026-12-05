@@ -95,7 +95,7 @@
   }
   // StarkWare QSB, as the vaults on the chain write it. The pin: a fixed signature checked against a key the opening brings,
   // then that key's hash checked as a signature. Then two rounds, each: a table of hashed one-time secrets, as many tiny
-  // 9-byte signatures, 9 picks from the table (the last 1 to 3 with no hash to check), the round's key hashed and checked as
+  // 9-byte signatures, 9 picks from the table (up to 3 of the last with no hash to check), the round's key hashed and checked as
   // a signature, and a 10-of-10 signature check that ties the picks to this one transaction.
   // Two forms are on the chain: the key hashed once (blocks 949,973, 958,306 and 977,737) or twice (block 945,090). Round one
   // ends in CHECKMULTISIG in the three oldest and in CHECKMULTISIGVERIFY in the newest.
@@ -114,9 +114,9 @@
     for (let r = 0; r < 2; r++) {                                                 // the two rounds
       const n = run('p20'); if (n < 100 || n > 160 || run('p9') !== n || (r && n !== size)) return null; size = n;
       if (!eat(['0', 'p55|p56']) || !eat(QPICK)) return null;
-      let picks = 1; while (eat(['7a'].concat(QPICK))) picks++;
-      while (eat(QFREE)) picks++;
-      if (picks !== 9 || !eat(twice ? QEND2 : QEND1)) return null;
+      let picks = 1, free = 0; while (eat(['7a'].concat(QPICK))) picks++;
+      while (eat(QFREE)) free++;
+      if (picks + free !== 9 || free > 3 || !eat(twice ? QEND2 : QEND1)) return null;
       for (let k = 0; k < 9; k++) if (!eat(['p2', '7a'])) return null;
       if (!eat(['5a', r ? 'ae' : 'ae|af'])) return null;
     }
