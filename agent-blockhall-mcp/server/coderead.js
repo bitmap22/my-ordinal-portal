@@ -16,7 +16,9 @@
   else root.CodeRead = make(root.RecursionMap);
 })(typeof self !== 'undefined' ? self : this, function (RM) {
   'use strict';
-  const VERSION = '1.2.0';   // (1.1.0: follows what it loads the Recursion Map's way: paths, IDs in the code, children, delegates)
+  const VERSION = '1.3.0';   // (1.1.0: follows what it loads the Recursion Map's way: paths, IDs in the code, children, delegates)
+  // (1.3.0, 5 Dec 2026: more wallets, a ready-made transaction (PSBT) kept in the code, the signature type that lets someone else choose
+  // where the coins go, addresses set by code, messages to the page around it, picture requests that carry data, reading what you copied)
   // (1.2.0, 21 Nov 2026: an inscription with no file of its own shows its delegate's, so the delegate's code is the one read; a type with
   // spaces before it, or written as XML, counts as code too)
   const CODE = /^\s*(text\/html|application\/xhtml\+xml|text\/javascript|application\/javascript|application\/x-javascript|application\/ecmascript|text\/ecmascript|image\/svg\+xml|text\/xml|application\/xml|text\/css)/i;
@@ -38,7 +40,14 @@
       [/\bphantom\s*\.\s*bitcoin\b|\bwindow\.phantom\b/, 'the Phantom wallet'],
       [/\bwindow\.magicEden\b|\bmagicEden\s*\.\s*bitcoin\b/, 'the Magic Eden wallet'],
       [/\bwindow\.ethereum\b|eth_requestAccounts|eth_sendTransaction|eth_signTypedData|personal_sign\b/, 'an Ethereum wallet'],
-      [/\b(signPsbts?|signMessage|sendBitcoin|pushPsbt|signTransaction|requestAccounts|sendInscription)\s*\(/, 'a wallet command (sign, send or ask for accounts)']]},
+      [/\b(signPsbts?|signMessage|sendBitcoin|pushPsbt|signTransaction|requestAccounts|sendInscription)\s*\(/, 'a wallet command (sign, send or ask for accounts)'],
+      [/\b(wizz|bitkeep|bitget|tokenpocket|oyl|bybitWallet|binancew3w|gatewallet|\$?onekey|xfi|coin98|safepal|trustwallet|trustWallet)\s*\.\s*(unisat|bitcoin|btc|requestAccounts|getAccounts|signPsbts?|signMessage|sendBitcoin|sendInscription|connect|request)\b|\bwindow\.(wizz|bitkeep|bitget|tokenpocket|oyl|bybitWallet|binancew3w|gatewallet|\$onekey|xfi|coin98|safepal|trustwallet|trustWallet)\b/, 'another Bitcoin wallet (Wizz, Bitget, OYL, TokenPocket and the like)'],
+      [/\bwindow\.(solana|solflare|tronWeb|tronLink|aptos|suiWallet|keplr)\b|\b(solana|tronWeb|keplr)\s*\.\s*(connect|signTransaction|signAndSendTransaction|signMessage|request|enable)\s*\(/, 'a wallet for another chain (Solana, Tron and the like)'],
+      [/wallet-standard:|eip6963:(request|announce)Provider|\bbtc_providers\b|@walletconnect|\bwc:[0-9a-f]{20,}@\d|\bWalletConnect(Modal|Provider|Client)\b|relay\.walletconnect/, 'the shared ways a page finds any wallet (Wallet Standard, WalletConnect)'],
+      [/\bwebln\s*\.\s*(enable|sendPayment|keysend|makeInvoice)\s*\(|\bwindow\.nostr\b|\bnostr\s*\.\s*(signEvent|getPublicKey)\s*\(/, 'a Lightning or Nostr wallet'],
+      [/["'`](signPsbt|sendTransfer|wallet_connect|wallet_requestPermissions|ord_sendInscriptions|ord_getInscriptions|runes_transfer|runes_mint|sendBtcTransaction|stx_signTransaction)["'`]/, 'a wallet command by name (sign, send or connect)'],
+      [/cHNidP8[A-Za-z0-9+\/]{40,}|\b70736274ff[0-9a-fA-F]{40,}/, 'a ready-made transaction to sign (a PSBT) kept in the code'],
+      [/\bSIGHASH_NONE\b|sighash\w{0,12}["']?\s*[:=]\s*\[?\s*(0x0?2|0x82|130|2)\s*[\],;}\n]|sighash\w{0,12}["']?\s*[:=][^\n;]{0,40}\bNONE\b/i, 'a signature type that lets someone else choose where the coins go (SIGHASH_NONE)']]},
     {key: 'outside', name: 'Loads from outside the chain', says: 'it loads or asks things from outside the chain (they can change or stop working one day)', rules: [
       [/<script\b[^>]{0,600}\bsrc\s*=\s*["']?\s*(https?:)?\/\/[^"'\s>]+/i, 'a script from outside the chain'],
       [/<(img|iframe|audio|video|source|embed|object|track)\b[^>]{0,600}\b(src|data)\s*=\s*["']?\s*(https?:)?\/\/[^"'\s>]+/i, 'a picture, sound, video or frame from outside the chain'],
@@ -46,14 +55,19 @@
       [/\bfetch\s*\(\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a fetch to outside the chain'],
       [/\bimport\s*\(?\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'code imported from outside the chain'],
       [/\.open\s*\(\s*[`"'][A-Z]+[`"']\s*,\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a request (XMLHttpRequest) to outside the chain'],
-      [/@import\s+(url\()?\s*["']?\s*(https?:)?\/\/[^"'\s)]+|url\(\s*["']?\s*https?:\/\/[^"'\s)]+/i, 'CSS from outside the chain']]},
+      [/@import\s+(url\()?\s*["']?\s*(https?:)?\/\/[^"'\s)]+|(?<![\w$])url\(\s*["']?\s*https?:\/\/[^"'\s)]+/i, 'CSS from outside the chain'],
+      [/\.\s*(src|href|data|action|poster)\s*=\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'an address set by code, to outside the chain'],
+      [/\bsetAttribute\s*\(\s*[`"'](src|href|data|action|srcdoc|poster)[`"']\s*,\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'an address set by code, to outside the chain'],
+      [/\b(importScripts|new\s+(Worker|SharedWorker))\s*\(\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a background worker from outside the chain']]},
     {key: 'sends', name: 'Could send data out', says: 'it could send data out of the page', rules: [
       [/\bnavigator\.sendBeacon\s*\(/, 'navigator.sendBeacon (sends data quietly)'],
       [/\bnew\s+WebSocket\s*\(/, 'a WebSocket (a live line to a server)'],
       [/\bnew\s+EventSource\s*\(/, 'an EventSource (a live feed from a server)'],
       [/\bmethod\s*:\s*["'](POST|PUT|PATCH)["']/i, 'a fetch that sends data (POST or PUT)'],
       [/<form\b[^>]{0,600}\baction\s*=\s*["']?\s*(https?:)?\/\/[^"'\s>]+/i, 'a form sent to outside the chain'],
-      [/\bRTCPeerConnection\b/, 'a peer-to-peer connection (WebRTC)']]},
+      [/\bRTCPeerConnection\b/, 'a peer-to-peer connection (WebRTC)'],
+      [/\b(parent|top|opener)\s*\.\s*postMessage\s*\(/, 'a message to the page around it (postMessage)'],
+      [/\bnew\s+Image\s*\([^)]{0,20}\)\s*\.\s*src\s*=|\.\s*src\s*=(?!=)[^;\n]{0,200}\b(document\.cookie|localStorage|sessionStorage|location\.href)\b/, 'a picture request that can carry data out']]},
     {key: 'tracks', name: 'Tracks you', says: 'it has known tracking or analytics code', rules: [
       [new RegExp('(' + ANALYTICS.map(esc).join('|') + ')', 'i'), 'a known analytics or tracking service'],
       [/\bgtag\s*\(|\bfbq\s*\(|\b_paq\s*\.push|\bga\s*\(\s*['"](create|send)['"]/, 'tracking code (Google, Facebook or Matomo)'],
@@ -73,7 +87,10 @@
       [/\bNotification\.requestPermission\b/, 'to show notifications'],
       [/\bwindow\.open\s*\(/, 'to open a new window'],
       [/\b(top|parent)\.location\b|\bwindow\.top\.location\b/, 'to change the page around it'],
-      [/\blocation\s*(\.href)?\s*=\s*["'`]\s*https?:\/\//, 'to go to a page outside the chain']]}
+      [/\blocation\s*(\.href)?\s*=\s*["'`]\s*https?:\/\//, 'to go to a page outside the chain'],
+      [/\blocation\s*\.\s*(replace|assign)\s*\(\s*["'`]\s*(https?:)?\/\/|<meta\b[^>]{0,200}http-equiv\s*=\s*["']?refresh["']?[^>]{0,200}url\s*=\s*["']?\s*(https?:)?\/\//i, 'to go to a page outside the chain'],
+      [/\bnavigator\.clipboard\s*\.\s*read(Text)?\s*\(/, 'to read what you last copied'],
+      [/\bnavigator\.serviceWorker\s*\.\s*register\s*\(/, 'to install code that stays after you leave (a service worker)']]}
   ];
   // not a worry, but worth knowing: things it keeps in your browser (saved progress and the like stay on your computer)
   const KEEPS = /\b(localStorage|sessionStorage|indexedDB)\b/;
