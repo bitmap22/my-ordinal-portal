@@ -33,28 +33,34 @@ function parse(X) {
 }
 const kind = s => s.length === 34 && s[0] === 0 && s[1] === 32 ? 'p2wsh' : s.length === 22 && s[0] === 0 && s[1] === 20 ? 'p2wpkh' : s.length === 34 && s[0] === 0x51 && s[1] === 32 ? 'p2tr'
   : s.length === 23 && s[0] === 0xa9 && s[22] === 0x87 ? 'p2sh' : s.length === 25 && s[0] === 0x76 ? 'p2pkh' : s[0] === 0x6a ? 'op_return' : 'bare(' + s.length + ')';
+const V = require('./vault.js');
+const one = hexs => parse(Buffer.concat([Buffer.alloc(80), Buffer.from([1]), Buffer.from(hexs, 'hex')]))[0];
+const EXTRA = [978455, 978457, 978458, 978541, 978543, 978559, 978561, 978652, 978654, 978700, 978750, 978800, 970000, 970001, 960000, 950000];
 (async () => {
-  const B = {};
-  for (const h of HEIGHTS) { const id = await get('https://mempool.space/api/block-height/' + h); await sleep(1500); B[h] = parse(await get('https://mempool.space/api/block/' + id + '/raw', true)); console.log('block', h, id, 'transactions:', B[h].length); await sleep(1500); }
-  const all = new Map(); for (const h of HEIGHTS) for (const t of B[h]) all.set(t.txid, [h, t]);
-  const want = new Set();
-  for (const h of HEIGHTS) for (const t of B[h]) {
-    if (!t.n) continue;
-    let why = '';
-    t.ins.forEach((x, i) => { const last = x.w.length ? x.w[x.w.length - 1] : null; if (last && last.length >= 600) why += ' in' + i + ':bigWitnessScript(' + last.length + ')'; if (x.sig.length >= 600) why += ' in' + i + ':bigScriptSig(' + x.sig.length + ')'; if (x.w.length >= 30) why += ' in' + i + ':manyItems(' + x.w.length + ')'; });
-    t.outs.forEach((o, i) => { if (/^bare/.test(kind(o.spk)) && o.spk.length > 120) why += ' out' + i + ':bigBareLock(' + o.spk.length + ')'; });
-    if (!why) continue;
-    console.log('\n=== block ' + h + ' tx #' + t.n + ' ' + t.txid + ' why:' + why);
-    console.log('version', t.ver, 'locktime', t.lock, 'bytes', t.size, 'vbytes', t.vsize, 'inputs', t.ins.length, 'outputs', t.outs.length);
-    t.outs.forEach((o, i) => console.log('  out' + i, o.v + ' sats', kind(o.spk), o.spk.length > 120 ? 'LOCK ' + hex(o.spk) : hex(o.spk)));
-    t.ins.forEach((x, i) => {
-      console.log('  in' + i, 'spends', x.prev + ':' + x.vout, 'sequence', x.seq.toString(16), 'scriptSig bytes', x.sig.length, 'witness items', x.w.length, 'lengths', JSON.stringify(x.w.map(v => v.length)));
-      if (x.sig.length) console.log('    scriptSig ' + hex(x.sig));
-      const last = x.w.length ? x.w[x.w.length - 1] : null;
-      if (last && last.length >= 600) { console.log('    witnessScript sha256 ' + hex(sha(last))); console.log('    witnessScript ' + hex(last)); x.w.slice(0, -1).forEach((v, k) => console.log('    item' + k + ' ' + hex(v))); }
-      want.add(x.prev + ':' + x.vout);
-    });
+  // A. the reader, over every input of every block read: which locks does it say are Espresso SegWit vaults being opened?
+  const found = [];
+  for (const h of HEIGHTS.concat(EXTRA)) {
+    const id = await get('https://mempool.space/api/block-height/' + h); await sleep(1200);
+    const T = parse(await get('https://mempool.space/api/block/' + id + '/raw', true)); await sleep(1200);
+    let big = 0, hit = 0;
+    for (const t of T) { if (!t.n) continue; t.ins.forEach((x, i) => { if (x.w.length < 3 || x.sig.length) return; const last = x.w[x.w.length - 1]; if (last.length >= 600) big++; const r = V.pqsbSegwit(last); if (r) { hit++; found.push({h, t, i, r, last}); } }); }
+    console.log('block', h, 'transactions', T.length, '| inputs with a lock of 600 bytes or more:', big, '| read as an Espresso vault opening:', hit);
   }
-  console.log('\n=== where those coins came from (when it is in one of the blocks read)');
-  for (const k of want) { const [id, vo] = k.split(':'), f = all.get(id); if (!f) { console.log(k, 'not in the blocks read'); continue; } const o = f[1].outs[+vo]; console.log(k, 'made in block', f[0], 'tx #' + f[1].n, o.v + ' sats', kind(o.spk), hex(o.spk), '| that tx: inputs', f[1].ins.length, 'outputs', f[1].outs.map(q => kind(q.spk) + ':' + q.v).join(' ')); }
+  // B. each one checked against the chain: the coin it spends must be locked to exactly this lock's fingerprint
+  console.log('\n=== each opening, checked');
+  for (const f of found) { const x = f.t.ins[f.i]; const prev = one(await get('https://mempool.space/api/tx/' + x.prev + '/hex')); await sleep(1200); const st = JSON.parse(await get('https://mempool.space/api/tx/' + x.prev + '/status')); await sleep(1200);
+    const spk = prev.outs[x.vout].spk, want = Buffer.concat([Buffer.from([0, 32]), sha(f.last)]);
+    console.log('opened in block', f.h, 'tx', f.t.txid, 'input', f.i, JSON.stringify(f.r), '| vault made in block', st.block_height, 'tx', x.prev + ':' + x.vout, prev.outs[x.vout].v + ' sats', '| fingerprint matches the lock:', Buffer.compare(spk, want) === 0); }
+  // C. the older-style spends seen in block 978,560: what lock did each coin sit behind?
+  console.log('\n=== the locks behind the older-style spends');
+  for (const k of ['7a7d29122b77a77e42b7f3f2f371ceb9d34dfcf071fdf61e899c2568793c1f21:0', '2fd631e98c8ee275980b3c08812efb3f7d0fa2273e9b677b3bc31824d48a93a7:0']) { const [id, vo] = k.split(':'); const t = one(await get('https://mempool.space/api/tx/' + id + '/hex')); await sleep(1200); const st = JSON.parse(await get('https://mempool.space/api/tx/' + id + '/status')); await sleep(1200); const o = t.outs[+vo];
+    console.log(k, 'made in block', st.block_height, o.v + ' sats', kind(o.spk), '| all outputs:', t.outs.map(q => kind(q.spk) + ':' + q.v).join(' ')); console.log('  LOCK ' + hex(o.spk)); }
+  // D. the coin put into the big written-out lock in block 978,560: is it an inscription?
+  console.log('\n=== the coin put into the 4,696-byte lock');
+  const src = one(await get('https://mempool.space/api/tx/a86596b54d7a4a5e62dcf6fb94cf5718f294642566ea91cdc1f3be8003070463/hex')); await sleep(1200);
+  src.ins.forEach((x, i) => { const w = x.w, sc = w.length >= 2 ? w[w.length - 2] : null, at = sc ? sc.indexOf(Buffer.from('0063036f7264', 'hex')) : -1; console.log('  input', i, 'witness lengths', JSON.stringify(w.map(v => v.length)), '| ord envelope in its script:', at >= 0, at >= 0 ? '| first bytes after it: ' + hex(sc.subarray(at + 6, at + 60)) : ''); });
+  console.log('  outputs', src.outs.map(q => kind(q.spk) + ':' + q.v).join(' '));
+  for (const u of ['https://ordinals.com/output/22da901344a7624b96d12bdabab678a113f38c8fe0ebc6964949dee8f9e61726:0', 'https://ordinals.com/inscription/a86596b54d7a4a5e62dcf6fb94cf5718f294642566ea91cdc1f3be8003070463i0']) {
+    try { const r = await fetch(u, {headers: {Accept: 'application/json', 'User-Agent': 'ordportal.com (a one-off test read)'}}); const tx = await r.text(); console.log('  ordinals.com', u.split('.com')[1], r.status, tx.slice(0, 900)); } catch (e) { console.log('  ordinals.com did not answer', String(e).slice(0, 80)); }
+    await sleep(1500); }
 })().catch(e => { console.error(e); process.exit(1); });
