@@ -80,11 +80,6 @@ def overlaps(V, ignore=()):
             w = min(a['box'][2], b['box'][2]) - max(a['box'][0], b['box'][0]); h = min(a['box'][3], b['box'][3]) - max(a['box'][1], b['box'][1])
             if w > 4 and h > 4: out.append([a['id'], b['id'], w, h])
     return out
-async def state(pg, tag, label):
-    V = await step('vis', pg.evaluate(VIS)) or []
-    O = overlaps(V)
-    print('OVERLAP', tag, label, json.dumps(O), flush=True)
-    return V
 # the block cards: is each one that shows whole? (a card cut by the edge of its strip counts as cut)
 CARDS = """(() => { const S = document.getElementById('strip'); if (!S || !S.getClientRects().length) return null; const sr = S.getBoundingClientRect();
   return {strip: [sr.left, sr.top, sr.right, sr.bottom].map(Math.round), cards: [...S.querySelectorAll('.bk')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), r.right <= sr.left || r.left >= sr.right ? 'out of sight' : r.left >= sr.left - 1 && r.right <= sr.right + 1 ? 'whole' : 'CUT']; }).filter(c => c[2] !== 'out of sight')}; })()"""
@@ -101,96 +96,125 @@ DEVICES = [
     ('android-mid', 800, 340, [0, 0, 0, 0]),
     ('pixel7', 915, 360, [0, 0, 0, 0]),
     ('tablet', 1133, 744, [0, 0, 0, 0]),
+    ('android-640', 640, 300, [0, 0, 0, 30]),
 ]
 HIT = """(ids => ids.map(i => { const e = document.getElementById(i); if (!e) return [i, 'absent']; const r = e.getBoundingClientRect(), cs = getComputedStyle(e); if (!r.width || cs.display === 'none' || cs.visibility === 'hidden') return [i, 'hidden'];
   const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [i, t === e || e.contains(t) ? 'ok' : 'COVERED by ' + (t ? (t.id || String(t.className).slice(0, 20) || t.tagName) : 'nothing')]; }))"""
-# words that are cut short, and tabs or cards that poke out of the box they live in
+# words that are cut short or run out of their card, and tabs that poke out of the box they live in
 CUT = """(() => { const out = [], vis = e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 2 && cs.display !== 'none' && cs.visibility !== 'hidden'; };
-  for (const e of document.querySelectorAll('#kh .ktab, #fwl span, #tgt, #st, #strip .bk, #fb, #h')) { if (!vis(e)) continue; if (e.scrollWidth > e.clientWidth + 1) out.push([e.id || e.className, 'WORDS CUT', (e.innerText || e.value || '').slice(0, 30)]); }
+  for (const e of document.querySelectorAll('#kh .ktab, #fwl span, #tgt, #st, #h')) { if (!vis(e)) continue; if (e.scrollWidth > e.clientWidth + 1) out.push([e.id || e.className, 'WORDS CUT', (e.innerText || e.value || '').slice(0, 30)]); }
+  const S = document.getElementById('strip'), sr = S && S.getBoundingClientRect();
+  if (sr && sr.width) for (const c of S.querySelectorAll('.bk')) { const cr = c.getBoundingClientRect(); if (cr.right <= sr.left || cr.left >= sr.right) continue; const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let lo = 1e9, hi = -1e9, n;
+    while ((n = w.nextNode())) { if (!n.nodeValue.trim()) continue; const g = document.createRange(); g.selectNodeContents(n); for (const q of g.getClientRects()) { lo = Math.min(lo, q.left); hi = Math.max(hi, q.right); } }
+    if (hi > lo && (lo < cr.left - .5 || hi > cr.right + .5)) out.push(['card', 'WORDS WIDER THAN THE CARD', Math.round(hi - lo) + ' in ' + Math.round(cr.width)]); }
   const K = document.getElementById('kinds'), kr = K && K.getBoundingClientRect(); if (kr && kr.width) for (const t of K.querySelectorAll('.ktab')) { const r = t.getBoundingClientRect(); if (r.width && (r.right > kr.right + 1 || r.left < kr.left - 1)) out.push(['tab', 'OUTSIDE its box', t.innerText]); }
-  const kh = document.getElementById('kh'), t0 = kh && kh.querySelector('.ktab'); const fs = document.querySelector('#fwl span');
-  return {cut: out, tabRows: kh && t0 && t0.offsetHeight ? Math.round(kh.offsetHeight / t0.offsetHeight) : null, feeWordsLines: fs && fs.offsetHeight ? Math.round(fs.offsetHeight / parseFloat(getComputedStyle(fs).lineHeight || 12)) : null, chipsShown: !!(document.getElementById('kl') && document.getElementById('kl').getBoundingClientRect().height > 4)}; })()"""
+  const kh = document.getElementById('kh'), t0 = kh && kh.querySelector('.ktab'), fs = document.querySelector('#fwl span'), b0 = S && S.querySelector('.bk');
+  return {cut: out, tabRows: kh && t0 && t0.offsetHeight ? Math.round(kh.offsetHeight / t0.offsetHeight) : null, feeWords: fs ? fs.innerText : null, feeWordsHeight: fs ? fs.offsetHeight : null, chipsShown: !!(document.getElementById('kl') && document.getElementById('kl').getBoundingClientRect().height > 4), cardWidth: b0 ? b0.offsetWidth : null, cardFont: b0 ? getComputedStyle(b0).fontSize : null}; })()"""
 ROW = """(() => { const I = phInsets(), W = innerWidth, b = i => { const e = document.getElementById(i); if (!e) return null; const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width && cs.display !== 'none' && cs.visibility !== 'hidden' ? r : null; };
   const L = ['th', 'pt', 'tm'].map(b).filter(Boolean), R = [...document.querySelectorAll('#tools > *')].map(e => e.getBoundingClientRect()).filter(r => r.width), T = b('top');
   if (!L.length || !R.length) return null; const l0 = Math.min(...L.map(r => r.left)), r1 = Math.max(...R.map(r => r.right));
   return {leftCount: L.length, rightCount: R.length, leftGapFromEdge: Math.round(l0 - I.l), rightGapFromEdge: Math.round(W - I.r - r1), leftTops: [...new Set(L.map(r => Math.round(r.top)))], rightTops: [...new Set(R.map(r => Math.round(r.top)))], leftSizes: [...new Set(L.map(r => Math.round(r.width) + 'x' + Math.round(r.height)))], rightSizes: [...new Set(R.map(r => Math.round(r.width) + 'x' + Math.round(r.height)))],
     leftPitch: L.length > 1 ? Math.round(L[1].left - L[0].left) : null, rightPitch: R.length > 1 ? Math.round(R[1].left - R[0].left) : null, title: T ? [Math.round(T.left), Math.round(T.right)] : null, titleOffCentre: T ? Math.round((T.left + T.right) / 2 - W / 2) : null}; })()"""
-async def device(b, base_url, tag, name, vw, vh, ins, block, full):
-    c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
+# a panel and its own close: where they are, whether the close is on the screen and takes a finger
+PANEL = """((pid, cid) => { const P = document.getElementById(pid), C = typeof cid === 'string' && cid[0] === '.' ? (P && P.querySelector(cid)) : document.getElementById(cid); if (!P) return null; const pr = P.getBoundingClientRect(), cs = getComputedStyle(P), I = phInsets();
+  const o = {panel: [pr.left, pr.top, pr.right, pr.bottom].map(Math.round), shown: pr.width > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > .05, onScreen: pr.top >= 0 && pr.bottom <= innerHeight - I.b + 1 && pr.left >= I.l - 1 && pr.right <= innerWidth - I.r + 1};
+  if (C) { const b = C.querySelector('button') || C, r = b.getBoundingClientRect(), t = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; o.close = [r.left, r.top, r.right, r.bottom].map(Math.round); o.closeOnScreen = r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; o.closeTakesAFinger = !!t && (t === b || b.contains(t) || C.contains(t)); }
+  return o; })"""
+IGN = ('th',)
+async def state(pg, tag, label, ignore=()):
+    V = await step('vis', pg.evaluate(VIS)) or []
+    O = [o for o in overlaps(V, ignore) if not ({o[0], o[1]} == {'top', 'th'})]   # (the title's box now starts beside the home button: not an overlap you can see)
+    print('OVERLAP', tag, label, json.dumps(O), flush=True)
+    return V
+async def device(b, base_url, tag, name, vw, vh, ins, block, full, dpr=1):
+    c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=dpr, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
     pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, name, str(e)[:300], flush=True)); cdp = await c.new_cdp_session(pg)
     if any(ins):
         try: await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top': ins[0], 'right': ins[1], 'bottom': ins[2], 'left': ins[3]}})
         except Exception as e: print('INSETS', tag, name, 'COULD NOT BE SET', str(e)[:200], flush=True)
+    sfx = '-2x' if dpr > 1 else ''
     await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
     print('INSETS', tag, name, json.dumps(await step('i', pg.evaluate("({asked: %s, got: phInsets(), w: innerWidth, h: innerHeight, mode: PH.mode, fold: PH.fold, cls: document.body.className})" % json.dumps(ins)))), flush=True)
-    await pg.wait_for_timeout(2500); await state(pg, tag, name + ' cube'); await shot(pg, f'{tag}-{name}-1-cube')
+    await pg.wait_for_timeout(2500); await state(pg, tag, name + ' cube'); await shot(pg, f'{tag}-{name}-1-cube{sfx}')
     print('CARDS', tag, name, json.dumps(await step('c', pg.evaluate(CARDS))), flush=True)
     print('BOXES', tag, name, 'cube', json.dumps(await step('b', pg.evaluate(BOXES + "(['th','tm','strip','fw','fb','tools','tf','tp','ts','tu','top','kinds','nav'])"))), 'free', json.dumps(await step('f', pg.evaluate('freeRect().map(Math.round)'))), flush=True)
     print('HIT', tag, name, json.dumps(await step('h', pg.evaluate(HIT + "(['th','tm','fb','tf','tp','ts','tu','pv','nx'])"))), flush=True)
     print('CUT', tag, name, json.dumps(await step('cut', pg.evaluate(CUT))), flush=True)
-    if full and vh <= 500:
-        # like a person: slide the block cards a little way with a finger and let go; they must come to rest on whole cards
+    slide = full or tag == 'old'
+    if slide and vh <= 500:
+        # like a person: slide the block cards across with a finger and let go; they must come to rest on whole cards
         sb = await step('sb', pg.evaluate("(r => [r.left + r.width / 2, r.top + r.height / 2])(document.getElementById('strip').getBoundingClientRect())"))
         if sb:
-            for dist in (-52, -37, 61):
-                await step('swipe', cdp.send('Input.synthesizeScrollGesture', {'x': sb[0], 'y': sb[1], 'xDistance': dist, 'yDistance': 0, 'gestureSourceType': 'touch', 'speed': 300})); await pg.wait_for_timeout(1500)
+            for dist in (-95, -70, -120, 55):
+                await step('swipe', cdp.send('Input.synthesizeScrollGesture', {'x': sb[0], 'y': sb[1], 'xDistance': dist, 'yDistance': 0, 'gestureSourceType': 'touch', 'speed': 300})); await pg.wait_for_timeout(1600)
                 print('CARDS', tag, name, 'after a finger slide of', dist, json.dumps(await step('c', pg.evaluate(CARDS))), 'scrolled to', await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)")), flush=True)
-            await shot(pg, f'{tag}-{name}-1b-cards-after-slide')
+                if dist == -95: await shot(pg, f'{tag}-{name}-1b-cards-after-slide{sfx}')
             await step('back', pg.evaluate("document.getElementById('strip').scrollLeft = 0; 0")); await pg.wait_for_timeout(800)
+    if full and vh <= 500:
         # the third tab of the parcel types, then back to the first
         tabs = await step('tabs', pg.evaluate("[...document.querySelectorAll('#kh .ktab')].map(t => { const r = t.getBoundingClientRect(); return [t.innerText, r.left + r.width / 2, r.top + r.height / 2, r.width]; })")) or []
         if len(tabs) >= 3 and tabs[2][3]:
             await pg.touchscreen.tap(tabs[2][1], tabs[2][2]); await pg.wait_for_timeout(1200)
-            print('TAB', tag, name, 'tapped', tabs[2][0], '-> on:', await step('on', pg.evaluate("[...document.querySelectorAll('#kh .ktab.on')].map(t => t.innerText)")), flush=True); await shot(pg, f'{tag}-{name}-1c-tab3')
+            print('TAB', tag, name, 'tapped', tabs[2][0], '-> on:', await step('on', pg.evaluate("[...document.querySelectorAll('#kh .ktab.on')].map(t => t.innerText)")), flush=True)
             tabs = await step('tabs', pg.evaluate("[...document.querySelectorAll('#kh .ktab')].map(t => { const r = t.getBoundingClientRect(); return [t.innerText, r.left + r.width / 2, r.top + r.height / 2, r.width]; })")) or []
             if tabs and tabs[0][3]: await pg.touchscreen.tap(tabs[0][1], tabs[0][2]); await pg.wait_for_timeout(1000)
-        # FEED, then its close
-        await tapEl(pg, '#fb'); await pg.wait_for_timeout(2500); await state(pg, tag, name + ' feed open'); await shot(pg, f'{tag}-{name}-1d-feed')
-        print('FEED', tag, name, 'open:', await step('fo', pg.evaluate("(f => !!f && f.getBoundingClientRect().width > 0 && getComputedStyle(f).display !== 'none')(document.getElementById('feed'))")), flush=True)
-        if not await tapEl(pg, '#fx'): await tapEl(pg, '#fb')
-        await pg.wait_for_timeout(1200)
-        # the sound button and the play button: do they answer a finger (the sound button used to lie under FEED)
+        # the sound button: does it answer a finger (it used to lie under FEED)
         for bid in ('tu', 'tu'):
             was = await step('w', pg.evaluate(f"document.getElementById('{bid}').innerHTML.length + '|' + document.getElementById('{bid}').className")); await tapEl(pg, '#' + bid); await pg.wait_for_timeout(700)
             print('BUTTON', tag, name, bid, 'changed on tap:', was != await step('w', pg.evaluate(f"document.getElementById('{bid}').innerHTML.length + '|' + document.getElementById('{bid}').className")), flush=True)
-        await tapEl(pg, '#ts'); await pg.wait_for_timeout(1200); await state(pg, tag, name + ' settings open'); await shot(pg, f'{tag}-{name}-1e-settings'); await tapEl(pg, '#ts'); await pg.wait_for_timeout(800)
-        # a tap on the cube: the parcel's card
-        hit = await step('cube', tapCube(pg, True, PTS)); await pg.wait_for_timeout(2500)
-        if hit: await state(pg, tag, name + ' card open'); await shot(pg, f'{tag}-{name}-1f-card'); await tapEl(pg, '#cx'); await pg.wait_for_timeout(1500)
+        # settings: the panel and its own close
+        await tapEl(pg, '#ts'); await pg.wait_for_timeout(1200); await shot(pg, f'{tag}-{name}-1e-settings{sfx}')
+        print('PANEL', tag, name, 'settings', json.dumps(await step('p', pg.evaluate(PANEL + "('tset', '.tsc')"))), flush=True)
+        cl = await step('cl', pg.evaluate("(b => { if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })(document.querySelector('#tset .tsc button') || document.querySelector('#tset .tsc'))"))
+        if cl: await pg.touchscreen.tap(cl[0], cl[1]); await pg.wait_for_timeout(900)
+        print('PANEL', tag, name, 'settings shut by its own close:', await step('h', pg.evaluate("document.getElementById('tset').hidden")), flush=True)
+        if not await step('h', pg.evaluate("document.getElementById('tset').hidden")): await step('x', pg.evaluate("setOpen(false); 0"))
+        # FEED: the panel and its own close; then, as a person would, a tap on a line of the feed: its card comes up and the feed steps aside
+        await tapEl(pg, '#fb'); await pg.wait_for_timeout(2500); await state(pg, tag, name + ' feed open'); await shot(pg, f'{tag}-{name}-1d-feed{sfx}')
+        print('PANEL', tag, name, 'feed', json.dumps(await step('p', pg.evaluate(PANEL + "('feed', 'ffx')"))), 'lists', json.dumps(await step('l', pg.evaluate("['fl', 'ft'].map(i => { const e = document.getElementById(i), r = e.getBoundingClientRect(); return [i, Math.round(r.height), e.children.length]; })"))), flush=True)
+        it = await step('it', pg.evaluate("(e => { if (!e) return null; const r = e.getBoundingClientRect(); return r.height ? [r.left + r.width / 2, r.top + Math.min(r.height / 2, 12)] : null; })(document.querySelector('#ft .fi'))"))
+        if it:
+            await pg.touchscreen.tap(it[0], it[1]); await pg.wait_for_timeout(3000); await state(pg, tag, name + ' card from the feed'); await shot(pg, f'{tag}-{name}-1f-card-from-feed{sfx}')
+            print('PANEL', tag, name, 'card from the feed', json.dumps(await step('p', pg.evaluate(PANEL + "('card', 'cx')"))), 'feed while the card is open', json.dumps(await step('p', pg.evaluate(PANEL + "('feed', 'ffx')"))), 'cls', await step('c', pg.evaluate('document.body.className')), flush=True)
+            await tapEl(pg, '#cx'); await pg.wait_for_timeout(1800)
+            print('PANEL', tag, name, 'after the card is shut: card on', await step('c', pg.evaluate("document.getElementById('card').classList.contains('on')")), 'feed', json.dumps(await step('p', pg.evaluate(PANEL + "('feed', 'ffx')"))), flush=True)
+        await tapEl(pg, '#fx'); await pg.wait_for_timeout(1200)
+        print('PANEL', tag, name, 'feed shut by its own close:', await step('f', pg.evaluate("document.getElementById('feed').classList.contains('off')")), flush=True)
+        if not await step('f', pg.evaluate("document.getElementById('feed').classList.contains('off')")): await step('x', pg.evaluate("setFeed(false); 0")); await pg.wait_for_timeout(600)
+        # back to the block, then a tap on the cube: the parcel's card
+        await goBlock(pg, block); hit = await step('cube', tapCube(pg, True, PTS)); await pg.wait_for_timeout(2500)
+        if hit:
+            await state(pg, tag, name + ' card open'); await shot(pg, f'{tag}-{name}-1g-card{sfx}'); print('PANEL', tag, name, 'card', json.dumps(await step('p', pg.evaluate(PANEL + "('card', 'cx')"))), 'cls', await step('c', pg.evaluate('document.body.className')), flush=True)
+            await tapEl(pg, '#cx'); await pg.wait_for_timeout(1500)
         else: print('NOTE', tag, name, 'no parcel was picked by the taps on the cube', flush=True)
-        await shot(pg, f'{tag}-{name}-1g-cube-after')
-        print('BOXES', tag, name, 'cube after', json.dumps(await step('b', pg.evaluate(BOXES + "(['strip','fw','fb','tools','top','kinds','nav'])"))), 'cls', await step('cl', pg.evaluate('document.body.className')), flush=True); await state(pg, tag, name + ' cube after')
+        await state(pg, tag, name + ' cube after'); await shot(pg, f'{tag}-{name}-1h-cube-after{sfx}')
     # into the hall, as a person: the door button
     await tapEl(pg, '#th')
     for k in range(80):
         await pg.wait_for_timeout(2000)
         if await step('room', pg.evaluate("document.body.classList.contains('room') && typeof room !== 'undefined' && !!room && !document.getElementById('rf').classList.contains('on')")): break
-    await pg.wait_for_timeout(5000); await state(pg, tag, name + ' hall'); await shot(pg, f'{tag}-{name}-2-hall')
+    await pg.wait_for_timeout(5000); await state(pg, tag, name + ' hall', ('crt', 'rf')); await shot(pg, f'{tag}-{name}-2-hall{sfx}')
     print('ROW', tag, name, json.dumps(await step('row', pg.evaluate(ROW))), flush=True)
     print('HIT', tag, name, 'hall', json.dumps(await step('h', pg.evaluate(HIT + "(['th','pt','tm','tf','ts','tu','tsr','top'])"))), flush=True)
-    if full and vh <= 500:
-        await tapEl(pg, '#ts'); await pg.wait_for_timeout(1500); await shot(pg, f'{tag}-{name}-2b-hall-settings'); await state(pg, tag, name + ' hall settings open'); await tapEl(pg, '#ts'); await pg.wait_for_timeout(800)
-        # walk: hold the stick forward for two seconds, then look at the row again (the title's words change as you walk)
-        rj = await step('rj', pg.evaluate("(e => { if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; })(document.getElementById('rj'))"))
-        if rj:
-            await step('t0', cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': rj[0], 'y': rj[1], 'id': 1}]}))
-            await step('t1', cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': rj[0], 'y': rj[1] - 30, 'id': 1}]})); await pg.wait_for_timeout(2500)
-            await step('t2', cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})); await pg.wait_for_timeout(2500)
-            await shot(pg, f'{tag}-{name}-2c-hall-walked'); print('ROW', tag, name, 'after a walk', json.dumps(await step('row', pg.evaluate(ROW))), flush=True)
+    if (full or tag == 'old') and vh <= 500 and dpr == 1:
+        await tapEl(pg, '#ts'); await pg.wait_for_timeout(1500); await shot(pg, f'{tag}-{name}-2b-hall-settings'); await state(pg, tag, name + ' hall settings open', ('crt', 'rf'))
+        print('PANEL', tag, name, 'hall settings', json.dumps(await step('p', pg.evaluate(PANEL + "('tset', '.tsc')"))), flush=True)
+        await step('x', pg.evaluate("setOpen(false); 0")); await pg.wait_for_timeout(600)
     await c.close()
 import re
 async def lane(p, jobs):
     b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-    for url, tag, (name, vw, vh, ins), full in jobs:
-        try: await device(b, url, tag, name, vw, vh, ins, BLOCKN, full)
+    for url, tag, (name, vw, vh, ins), full, dpr in jobs:
+        try: await device(b, url, tag, name, vw, vh, ins, BLOCKN, full, dpr)
         except Exception as e: print('FAIL', tag, name, 'device', str(e)[:300], flush=True)
     await b.close()
 async def main():
     N = 'http://127.0.0.1:8765/'; O = 'http://127.0.0.1:8766/'; D = DEVICES
-    # three test browsers side by side (the pictures are slow to draw without a graphics card)
-    lanes = [[(N, 'new', D[0], True), (N, 'new', D[5], False), (N, 'new', D[8], False), (O, 'old', D[0], False)],
-             [(N, 'new', D[3], True), (N, 'new', D[1], False), (N, 'new', D[6], False), (N, 'new', D[9], False)],
-             [(N, 'new', D[4], True), (N, 'new', D[2], False), (N, 'new', D[7], False)]]
+    # four test browsers side by side (the pictures are slow to draw without a graphics card)
+    lanes = [[(N, 'new', D[0], True, 1), (N, 'new', D[5], False, 1), (N, 'new', D[8], False, 1), (O, 'old', D[0], False, 1)],
+             [(N, 'new', D[3], True, 1), (N, 'new', D[1], False, 1), (N, 'new', D[6], False, 1), (N, 'new', D[9], False, 1), (O, 'old', D[9], False, 1)],
+             [(N, 'new', D[4], True, 1), (N, 'new', D[10], True, 1), (N, 'new', D[2], False, 1), (N, 'new', D[7], False, 1)],
+             [(N, 'new', D[0], False, 2), (O, 'old', D[0], False, 2)]]
     async with async_playwright() as p: await asyncio.gather(*[lane(p, j) for j in lanes])
 BLOCKN = 978791
 asyncio.run(main())
