@@ -390,7 +390,7 @@
         const words = everyday ? 'claim|airdrop|login|verify|support|rewards?|bonus|gift|secure|connect|sync|giveaway|recover' : 'claim|airdrop|mint|wallet|app|login|verify|support|rewards?|bonus|drop|event|gift|secure|web|official|dao|portal|connect|sync|giveaway|recover';
         if (lab.length >= 6 && new RegExp('^(' + words + ')s?-?' + lab + '$|^' + lab + '-?(' + words + ')s?$' + (everyday ? '' : '|(^|-)' + lab + '(-|$)')).test(sld)) { hit = [name]; break; }   // (the name with extra words)
       }
-      if (hit) push('a web address that copies ' + hit[0] + '\'s name but is not theirs', 'like|' + host);
+      if (hit) push('a web address that copies the name ' + hit[0] + ' but is not theirs', 'like|' + host);
     }
   }
   // boxes laid out like a seed phrase form (12, 15, 18, 21 or 24 boxes for words), and a known wallet's name on a page with a secret box
