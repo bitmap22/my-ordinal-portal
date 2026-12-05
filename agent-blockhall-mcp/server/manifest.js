@@ -224,7 +224,10 @@
   // every transaction in the block, read once from its bytes
   // (30 Nov 2026) the inscription a delegate names in its tag: a transaction id (32 bytes, reversed) and an index (little-endian, after it)
   function delegateId(v) { if (!v || v.length < 32 || v.length > 36) return null; let x = '', n = 0; for (let i = 31; i >= 0; i--) x += v[i].toString(16).padStart(2, '0'); for (let i = v.length - 1; i >= 32; i--) n = n * 256 + v[i]; return x + 'i' + n; }
-  function scanBlock(X, h, opts) {   // (opts.onBody(n, index, contentType, bodyPieces, compressed): optional, gives each inscription's contents, for the Safety Scan)
+  function scanBlock(X, h, opts) {   // (opts.onBody(n, index, contentType, bodyPieces, compressed, more): optional, gives each inscription's contents, for the Safety Scan)
+    // (5 Dec 2026) more: {type: its file type as written (with any charset), encoding: how its body is packed (the words of tag 9), metadata, metaprotocol,
+    // properties, propertyEncoding (the bytes of tags 5, 7, 17 and 19), delegateOf}: so the scan can read what ordinals.com shows with the inscription.
+    // An inscription with no body is given too when it has any of these or is a delegate.
     const onBody = opts && typeof opts.onBody === 'function' ? opts.onBody : null;
     if (!(X instanceof Uint8Array) || X.length < 81) throw new Error('not a block');
     let p = 80;
@@ -308,12 +311,13 @@
             const tag = L1D.decode(P[k + 2][1]);
             if (tag === 'atom') { set(TF.atom); continue; }
             if (tag !== 'ord') continue;
-            let j = k + 3, ct = '', enc = false, par = false, del = false, dg = null, pn = false; const body = [];
+            let j = k + 3, ct = '', enc = false, par = false, del = false, dg = null, pn = false, encv = null, mp = null, pe = null; const body = [], meta = [], props = [];
             while (j < P.length && P[j][0] !== 0x68) {
               const [opc, d] = P[j];
               if (opc === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) if (P[j][1]) body.push(P[j][1]); break; }
               const tg = d && d.length === 1 ? d[0] : opc >= 0x51 && opc <= 0x60 ? (pn = true, opc - 0x50) : -1, v = P[j + 1] && P[j + 1][1];
-              if (tg === 1 && v) ct = U8D.decode(v).slice(0, 80); else if (tg === 3) par = true; else if (tg === 9) enc = true; else if (tg === 11) { del = true; dg = delegateId(v); }
+              if (tg === 1 && v) ct = U8D.decode(v).slice(0, 80); else if (tg === 3) par = true; else if (tg === 9) { enc = true; encv = v; } else if (tg === 11) { del = true; dg = delegateId(v); }
+              else if (onBody && v) { if (tg === 5) meta.push(v); else if (tg === 7) mp = v; else if (tg === 17) props.push(v); else if (tg === 19) pe = v; }
               j += 2;
             }
             k = j;
@@ -324,7 +328,7 @@
             if (del) r.dele = true;
             const bl = body.reduce((n, x) => n + x.length, 0);
             r.ins.push(Object.assign({index: ei++, contentType: ctype(ty) || (del ? 'delegate' : 'unknown'), bytes: bl, child: par, delegate: del, compressed: enc}, dg ? {delegateOf: dg} : {}));   // (delegateOf: the inscription a delegate shows, from its own tag, 30 Nov 2026)
-            if (onBody && bl) onBody(t, ei - 1, ty || (del ? 'delegate' : ''), body, enc);
+            if (onBody && (bl || del || meta.length || mp || props.length)) onBody(t, ei - 1, ty || (del ? 'delegate' : ''), body, enc, {type: ct, encoding: encv ? U8D.decode(encv).slice(0, 40).trim().toLowerCase() : '', metadata: meta, metaprotocol: mp, properties: props, propertyEncoding: pe ? U8D.decode(pe).slice(0, 40).trim().toLowerCase() : '', delegateOf: dg});
             if (!enc && bl && bl <= 65536) {
               const raw = U8D.decode(catB(body)), txt = raw.trim(), bm = /^(0|[1-9]\d{0,15})\.bitmap$/.exec(raw);
               if (bm && !del && +bm[1] <= h) { (r.bitmapClaims = r.bitmapClaims || []).push({number: +bm[1], index: ei - 1}); if (r.bitmapClaim == null) r.bitmapClaim = {number: +bm[1], index: ei - 1}; }   // (a bitmap claim by bop's rules; it counts as a bitmap only once checked as the first claim: see checkBitmaps)
