@@ -1,5 +1,5 @@
 // A one-off look (work branch only, never on main): the TEST copy of Agent Blockhall in the runner's own Chrome, on block 978,903,
-// used as a visitor would: are its 3D models drawn on their boxes in the hall? Removed before merging.
+// used as a visitor would: are its 3D models drawn on their boxes in the hall (now by the portal's own unpacker)? Removed before merging.
 'use strict';
 const {chromium} = require('playwright-core'), fs = require('fs'), path = require('path');
 const BASE = 'http://127.0.0.1:8765/test/block-cube.html', ROOT = path.join(__dirname, '..', '..'), TYPES = {'.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm'};
