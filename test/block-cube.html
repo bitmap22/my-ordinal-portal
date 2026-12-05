@@ -1317,11 +1317,11 @@ gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 24,
 gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 24, 12); gl.vertexAttribDivisor(3, 1);
 gl.bindVertexArray(null);
 function qvSet(list) { qvN = list.length / 6; gl.bindBuffer(gl.ARRAY_BUFFER, qvBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list.length ? list : [0]), gl.DYNAMIC_DRAW); }   // each shell: its centre, then its size
-function qvDraw(VP, eye, tn, open, soft) {   // (soft: in X-ray, where nothing stands in front of a shell, it is drawn much more gently)
+function qvDraw(VP, eye, tn, open, soft, thru) {   // (soft: in X-ray, where nothing stands in front of a shell, it is drawn much more gently; thru: also faintly through whatever is in front, in the cube only)
   if (!qvN) return; const k = soft ? .2 : 1;
   gl.useProgram(qvP.p); gl.uniformMatrix4fv(qvP.u.uVP, false, VP); gl.uniform3fv(qvP.u.uE, eye); gl.uniform1f(qvP.u.uNow, tn); gl.uniform1f(qvP.u.uOpen, open || 0);
   gl.bindVertexArray(qvVAO); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
-  gl.disable(gl.DEPTH_TEST); gl.uniform1f(qvP.u.uK, .14 * k); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, qvN);   // faintly, through whatever is in front
+  if (thru) { gl.disable(gl.DEPTH_TEST); gl.uniform1f(qvP.u.uK, .14 * k); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, qvN); }   // faintly, through whatever is in front
   gl.enable(gl.DEPTH_TEST); gl.uniform1f(qvP.u.uK, k); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, qvN);
   gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
 }
@@ -3742,7 +3742,7 @@ function rebuild() {
   gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.bufferData(gl.ARRAY_BUFFER, fill(solid), gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, ghBuf); gl.bufferData(gl.ARRAY_BUFFER, fill(gh), gl.DYNAMIC_DRAW);
   inst = solid; nInst = solid.length; ghosts = gh; nGh = gh.length;
-  { const L = []; for (const t of all) if (t.qv) { const c = centerOf(t), sx = t.a / R * S, sy = t.h / R * S, sz = t.c / R * S, pad = Math.max(Math.min(sx, sy, sz) * .34, S * .007); L.push(c[0], c[1], c[2], sx + pad, sy + pad, sz + pad); } qvSet(L); }   // (5 Dec 2026) the quantum forcefield's shells
+  { const L = []; for (const t of all) if (t.qv) { const c = centerOf(t), sx = t.a / R * S, sy = t.h / R * S, sz = t.c / R * S, g = Math.min(Math.min(sx, sy, sz) * 0.18, S * 0.0045) * .4; L.push(c[0], c[1], c[2], Math.max(sx - g, 1e-3), Math.max(sy - g, 1e-3), Math.max(sz - g, 1e-3)); } qvSet(L); }   // (5 Dec 2026) the quantum forcefield's shells: a pinch bigger than the box (which is drawn a gap smaller than its space), inside that gap, so a shell never reaches the box next to it
   if (leaving.length && !purge) purge = setTimeout(() => { purge = 0; rebuild(); }, 650);
 }
 let purge = 0;
@@ -6470,7 +6470,7 @@ function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky, ptH}
     boxes(0, true);
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
-  qvDraw(VP, eye, tn, oa, nGh > nInst); gl.enable(gl.CULL_FACE);   // (5 Dec 2026) the quantum forcefield's shells
+  qvDraw(VP, eye, tn, oa, nGh > nInst, true); gl.enable(gl.CULL_FACE);   // (5 Dec 2026) the quantum forcefield's shells
   gl.disable(gl.CULL_FACE);
   gl.enable(gl.BLEND); gl.depthMask(false);
   gl.useProgram(lnP.p); gl.uniformMatrix4fv(lnP.u.uVP, false, VP); gl.uniform1f(lnP.u.uY, 1 + oa * 0.49);
@@ -7437,7 +7437,7 @@ function rmFill(tn) {
     else if (R.B === cur && t.artR && t.artG === artGen) { d[o + 15] = t.artR[0]; d[o + 16] = t.artR[1]; d[o + 17] = t.artR[2]; d[o + 18] = t.artS || 1; }
   });
   gl.bindBuffer(gl.ARRAY_BUFFER, rmParBuf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); room.nPar = its.length; room.fl = its; room.fa = d;
-  { const L = []; for (const [, it] of its) if (it.t && it.t.qv) { const c = it.c || it.w, e = it.e * 1.5; L.push(c[0], c[1], c[2], e, e, e); } qvSet(L); }   // (5 Dec 2026) the quantum forcefield's shells
+  { const L = []; for (const [, it] of its) if (it.t && it.t.qv) { const c = it.c || it.w, e = it.e * .96 * 1.035; L.push(c[0], c[1], c[2], e, e, e); } qvSet(L); }   // (5 Dec 2026) the quantum forcefield's shells: a pinch bigger than the box, inside the box's own space on the shelf
   room.ins0 = []; its.forEach(([, it], i) => { if (it.ins0) room.ins0.push(i); });
   if (room.fixDirty) {
     room.fixDirty = false;
@@ -7702,7 +7702,7 @@ function roomFrame(W, H, tn, dpr) {
   gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
   rmFloorDepth(VP);
   all(0);
-  qvDraw(VP, eye, tn, 0); gl.enable(gl.CULL_FACE);   // (5 Dec 2026) the quantum forcefield's shells
+  qvDraw(VP, eye, tn, 0, false, false); gl.enable(gl.CULL_FACE);   // (5 Dec 2026) the quantum forcefield's shells
   gl.disable(gl.CULL_FACE); rings(() => lifeDraw(VP, eye, ft, LW, false), true);
   cmDraw(VP, eye, tn); cmQDraw(VP, eye, tn);
   folDraw(VP, eye, tn);
