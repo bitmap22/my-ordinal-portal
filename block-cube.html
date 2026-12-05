@@ -2693,12 +2693,13 @@ async function mdlDraw2(M, T, S, o, X, imgs, cam) {
 function mdlAnimDraw2(A, cv, o, X, VP, B = A) {
   const g = X.g; let U = A.gpu2;
   if (!U || U.g !== g) {
-    U = A.gpu2 = {g, D: [], cache: new Map(), f: 0};
+    U = A.gpu2 = {g, D: [], cache: new Map(), f: 0, sent: false};
     for (const [key, G] of A.groups) { const b = {p: g.createBuffer(), n: g.createBuffer(), u: g.createBuffer(), k: g.createBuffer()}; g.bindBuffer(g.ARRAY_BUFFER, b.u); g.bufferData(g.ARRAY_BUFFER, G.u, g.STATIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, b.k); g.bufferData(g.ARRAY_BUFFER, G.k, g.STATIC_DRAW); U.D.push({key, n: G.n, b, G}); }
   }
-  for (const d of U.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }
-  const shade = U.f++ % 4 === 0 || !X.sOk || X.sFor !== A ? true : false; X.sFor = A;
-  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, true, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, B.lo, B.hi, cv.width, cv, {shade});
+  if (!A.still || !U.sent) for (const d of U.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }   // (5 Dec 2026: one with no moves of its own sends its shapes once: only the view of it changes)
+  U.sent = true;
+  const shade = (A.still ? false : U.f++ % 4 === 0) || !X.sOk || X.sFor !== A ? true : false; X.sFor = A;   // (its shadow, seen from straight above, is the same however it is turned: made once for one with no moves)
+  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, A.gltf !== false, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, B.lo, B.hi, cv.width, cv, {shade});
 }
 function mdlAnimFree2(A) { const U = A && A.gpu2; if (!U) return; A.gpu2 = null; if (U.g.isContextLost()) return; for (const d of U.D) for (const b of Object.values(d.b)) U.g.deleteBuffer(b); for (const t of U.cache.values()) if (t) U.g.deleteTexture(t); }
 // the model's parts: its JSON, its data buffers, and each accessor read as numbers (with its own layout)
@@ -3084,6 +3085,31 @@ function mdlSmp(c, t, o) {
 // read once per file: its moves, its nodes, its meshes (with their skeletons and shapes) and how far it reaches over all its moves
 const MDLA = new WeakMap();
 function mdlAnim(bytes) { let p = MDLA.get(bytes); if (!p) { p = mdlAnimPrep(bytes).catch(() => null); MDLA.set(bytes, p); } return p; }
+// (5 Dec 2026, bitmap22: "a constant slow spin" for the models that turn by themselves) A model with no moves of its own, got ready
+// once so it can be turned: the very triangles its still picture is drawn from (a heavy model as its lighter copy, as its picture is;
+// an STL or OBJ too), kept on the card while it turns. Only the last few are kept, and one is let go once nothing shows it any more.
+const MDL_TURN = .4;   // (how fast a model turns by itself, in radians a second: once round in about 16 seconds, as an STL model does in the block feed)
+const MDLS = [];
+function mdlStill(bytes) {
+  const i = MDLS.findIndex(e => e.b === bytes), e = i >= 0 ? MDLS.splice(i, 1)[0] : {b: bytes, p: mdlStillPrep(bytes).catch(() => null)};
+  MDLS.unshift(e); while (MDLS.length > 3) MDLS.pop().p.then(A => { if (A) { A.old = true; mdlStillDrop(A); } });
+  return e.p;
+}
+function mdlStillDrop(A) { if (!A.old || A.use > 0 || A.gone) return; A.gone = true; mdlAnimFree(A); for (const im of [...(A.tx2 || []).values(), ...A.texs.values()]) if (im && im.close) im.close(); A.groups = new Map(); }
+async function mdlStillPrep(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), gltf = u8.length >= 4 && new DataView(u8.buffer, u8.byteOffset, 4).getUint32(0, true) === 0x46546c67 || /^(\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...u8.subarray(0, 16)));   // (as its still picture is read: glTF by its binary mark or JSON; anything else as an OBJ or STL)
+  const M = gltf ? mdlParse(bytes) : {j: {}}; if (!M) return null;
+  if (M.dr && !(await mdlUndraco(M))) return null;
+  const T = await mdlShrink(await (gltf ? mdlTris(M) : objLike(u8) ? objTris(u8) : stlTris(u8))); if (!T) return null;
+  const F = a => a instanceof Float32Array ? a : new Float32Array(a), mats = M.j.materials || [], texs = new Map(), groups = new Map();
+  for (const [key, G] of T.groups) groups.set(key, {n: G.p.length / 3, p: F(G.p), nm: F(G.n), u: F(G.u), k: F(G.k)});
+  const lo = Array.from(T.lo), hi = Array.from(T.hi), c = [0, 1, 2].map(a => (lo[a] + hi[a]) / 2); let R = 0;
+  for (const G of groups.values()) for (let q = 0; q < G.p.length; q += 3) R = Math.max(R, Math.hypot(G.p[q] - c[0], G.p[q + 1] - c[1], G.p[q + 2] - c[2]));
+  if (![...lo, ...hi, R].every(Number.isFinite) || !(R > 0)) return null;
+  const tx2 = mdlCtx2('gla2') ? await mdlTexAll(M, mats, groups.keys()) : null;
+  if (!tx2) for (const key of groups.keys()) { const m = mats[key], ti = m && m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture; if (ti && ti.index != null && !texs.has(ti.index)) texs.set(ti.index, await mdlTex(M, ti.index)); }
+  return {still: true, gltf, anims: [], groups, mats, texs, tx2, tj: M.j.textures, sj: M.j.samplers, lo, hi, R, use: 0, lite: T.shrunk || null};
+}
 // (30 Nov 2026) how big a moving model is, and where it is now: how big it is in one pose (the middle of several moments of its first
 // move), where most of its corners are. Parts its maker sends far off to hide them, as some walks do, are left out (anything far past
 // where most of its corners are), and so is the ground a walk covers: the view follows it, so it walks on the spot. (bitmap22's two
@@ -3216,7 +3242,7 @@ function mdlAnimPose(A, ai, t) {
 }
 // the camera for a moving model: as for a still one (from the front, a little from the right and above, turned as dragged), fitting the
 // box the model reaches over all its moves
-function mdlCam(lo, hi, o) {
+function mdlCam(lo, hi, o, R) {
   const ctr = [0, 1, 2].map(a => (lo[a] + hi[a]) / 2), d0 = mdlDir(o), dl = Math.hypot(...d0), bk = d0.map(e => e / dl), f = bk.map(e => -e);
   let s = [-f[2], 0, f[0]]; const sl = Math.hypot(...s) || 1; s = s.map(e => e / sl);
   const up = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]], C = [];
@@ -3226,17 +3252,18 @@ function mdlCam(lo, hi, o) {
   for (let a = 0; a < 3; a++) ctr[a] += s[a] * (x0 + x1) / 2 + up[a] * (y0 + y1) / 2;
   const fov = 28 * Math.PI / 180, tn = Math.tan(fov / 2) / 1.08; let dist = 0, zf = -1e30, zb = 1e30;
   for (const p of C) { const x = pr(p, s), y = pr(p, up), z = pr(p, bk); dist = Math.max(dist, Math.max(Math.abs(x), Math.abs(y)) / tn + z); zf = Math.max(zf, z); zb = Math.min(zb, z); }
+  if (o && o.round) { const r = R > 0 ? R : Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2; dist = r / Math.sin(fov / 2) * 1.03; zf = r; zb = -r; }   // (5 Dec 2026: one that turns by itself is framed as a ball round the middle of its box, as an STL model is in the block feed: it stays one size and in one place all the way round; a tight fit to each view would make it swell and shrink as it turns)
   dist = Math.max(dist, 1e-4);
   const eye = ctr.map((e, a) => e + bk[a] * dist);
   const V = Float32Array.from([s[0], up[0], -f[0], 0, s[1], up[1], -f[1], 0, s[2], up[2], -f[2], 0, -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]), -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1]);
   const span = Math.max(zf - zb, 1e-6), near = Math.max(dist - zf - span * .05, dist * .002), far = dist - zb + span * .05, q = 1 / Math.tan(fov / 2);
-  const R = mdlMul(Float32Array.from([q, 0, 0, 0, 0, q, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]), V); R.eye = eye; R.s = s; R.up = up; R.bk = bk; return R;
+  const Rm = mdlMul(Float32Array.from([q, 0, 0, 0, 0, q, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]), V); Rm.eye = eye; Rm.s = s; Rm.up = up; Rm.bk = bk; return Rm;
 }
 // one picture of it, at time t of move ai, into the canvas (square), drawn with its own drawing context so it never mixes with the still pictures being made
 function mdlAnimDraw(A, ai, t, cv, o) {
-  mdlAnimPose(A, ai, t);
-  const WB = mdlWalkBox(A), B = WB && mdlWalkAt(A, o.walk || (o.walk = Object.assign({}, WB.walk, {c: null}))) || A;   // (framed round where it is now: it walks on the spot)
-  if (A.tx2) { const X2 = mdlCtx2('gla2'); if (X2) return mdlAnimDraw2(A, cv, o, X2, mdlCam(B.lo, B.hi, o), B); }
+  if (!A.still) mdlAnimPose(A, ai, t);   // (one with no moves of its own stays as its file has it)
+  const WB = A.still ? null : mdlWalkBox(A), B = WB && mdlWalkAt(A, o.walk || (o.walk = Object.assign({}, WB.walk, {c: null}))) || A;   // (framed round where it is now: it walks on the spot)
+  if (A.tx2) { const X2 = mdlCtx2('gla2'); if (X2) return mdlAnimDraw2(A, cv, o, X2, mdlCam(B.lo, B.hi, o, A.R), B); }
   const X = mdlCtx('gla'); if (!X) throw new Error('no WebGL');
   const {c, g, P, L} = X, S = cv.width; if (c.width !== S || c.height !== S) c.width = c.height = S;
   let U = A.gpu;
@@ -3246,7 +3273,7 @@ function mdlAnimDraw(A, ai, t, cv, o) {
     for (const [ti, img] of A.texs) if (img) { const tt = g.createTexture(); g.bindTexture(g.TEXTURE_2D, tt); g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img); for (const [p, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, p, v); U.tx.set(ti, tt); }
   }
   g.viewport(0, 0, S, S); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
-  g.enable(g.DEPTH_TEST); g.disable(g.CULL_FACE); g.useProgram(P); g.uniformMatrix4fv(L.M, false, mdlCam(B.lo, B.hi, o));
+  g.enable(g.DEPTH_TEST); g.disable(g.CULL_FACE); g.useProgram(P); g.uniformMatrix4fv(L.M, false, mdlCam(B.lo, B.hi, o, A.R));
   const order = [...A.groups.keys()].sort((a, b) => ((A.mats[a] || {}).alphaMode === 'BLEND') - ((A.mats[b] || {}).alphaMode === 'BLEND'));
   for (const key of order) {
     const G = A.groups.get(key), B = U.b.get(key), m = A.mats[key] || {}, pb = m.pbrMetallicRoughness || {}, ti = pb.baseColorTexture && pb.baseColorTexture.index, tt = ti != null ? U.tx.get(ti) : null;
@@ -3262,41 +3289,96 @@ function mdlAnimDraw(A, ai, t, cv, o) {
 function mdlAnimFree(A) { mdlAnimFree2(A); const U = A && A.gpu; if (!U) return; A.gpu = null; if (U.g.isContextLost()) return; for (const B of U.b.values()) for (const b of Object.values(B)) U.g.deleteBuffer(b); for (const t of U.tx.values()) U.g.deleteTexture(t); }
 // play it into a canvas for as long as the canvas is shown (25 pictures a second): each of its moves for about 4 seconds (whole times
 // over), then the next. o: yaw and pitch (dragged), hidden() (nothing drawn while it cannot be seen), info(name, i, n), fail(A)
+// (5 Dec 2026, bitmap22: "a constant slow spin") o.turn: it also turns slowly by itself, at one steady speed, the same size all the
+// way round; not while a person is turning it themselves (held()), and not for anyone who has asked their device for less motion.
+// o.still: a model with no moves of its own, shown the same way: drawn again only when the view of it has changed, as often as the
+// screen draws when it is quick to draw, less often when it is slow (it turns at the same speed either way). ready(): its first picture is up.
 function mdlMvPlay(cv, bytes, o) {
   (async () => {
-    const A = await mdlAnim(bytes);
-    if (!A || A.big) { if (cv.isConnected && o.fail) o.fail(A); return; }
-    const N = A.anims.length, span = a => a.dur * Math.max(1, Math.ceil(4 / a.dur));
-    let last = 0, ai = 0, t0 = performance.now(), told = -1;
+    const A = await (o.still ? mdlStill(bytes) : mdlAnim(bytes));
+    if (!A || A.big || A.gone) { if (cv.isConnected && o.fail) o.fail(A); return; }
+    if (A.still) A.use++;
+    const end = () => { mdlAnimFree(A); if (A.still) { A.use--; mdlStillDrop(A); } };
+    const N = A.anims.length, span = a => a.dur * Math.max(1, Math.ceil(4 / a.dur)), calm = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+    let last = 0, ai = 0, t0 = performance.now(), told = -1, spun = 0, seen = 0, cost = 0, was = '';
+    const view = 'turn' in o ? {get yaw() { return (o.yaw || 0) + spun; }, get pitch() { return o.pitch || 0; }, get round() { return !!o.turn; }} : o;   // (o.turn may be answered as it goes: one that moves by itself starts to turn once the pictures inside it are checked fine)
     const step = now => {
-      if (!cv.isConnected) { mdlAnimFree(A); return; }
-      if (now - last >= 40 && !(o.hidden && o.hidden())) {
-        last = now; let t = (now - t0) / 1000; if (N > 1 && t >= span(A.anims[ai])) { ai = (ai + 1) % N; t0 = now; t = 0; }
-        if (told !== ai && o.info) { told = ai; o.info(A.anims[ai].name, ai, N); }
-        try { mdlAnimDraw(A, ai, t % A.anims[ai].dur, cv, o); o.drawn = true; } catch (e) { mdlAnimFree(A); if (o.fail) o.fail(null); return; }
+      if (!cv.isConnected || (o.over && o.over())) { end(); return; }   // (over(): whoever shows it says it is done with, as the block feed does for a card that has left the screen: the model is let go, and its last picture stays in the canvas)
+      if (o.hidden && o.hidden()) seen = 0;
+      else {
+        if (o.turn && seen && !(o.held && o.held()) && !(calm && calm.matches)) spun += Math.min(.5, (now - seen) / 1000) * MDL_TURN;   // (by the clock, so it turns at one speed however quickly its pictures are drawn; after a pause it carries on from where it was, half a second's turn at most)
+        seen = now;
+      }
+      if (seen && now - last >= (N ? 40 : Math.min(250, cost * 2))) {
+        let t = (now - t0) / 1000; if (N > 1 && t >= span(A.anims[ai])) { ai = (ai + 1) % N; t0 = now; t = 0; }
+        if (N && told !== ai && o.info) { told = ai; o.info(A.anims[ai].name, ai, N); }
+        const is = N ? '' : view.yaw + ' ' + view.pitch + ' ' + cv.width;
+        if (N || is !== was) {
+          last = now; was = is;
+          try { const c0 = performance.now(); mdlAnimDraw(A, ai, N ? t % A.anims[ai].dur : 0, cv, view); cost = cost ? cost * .8 + (performance.now() - c0) * .2 : performance.now() - c0; o.spun = spun; if (!o.drawn) { o.drawn = true; if (o.ready) o.ready(A); } } catch (e) { end(); if (o.fail) o.fail(null); return; }
+        }
       }
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   })();
 }
-// holding one: it moves on your tablet (when it cannot be played here, its still picture is shown, as before)
-function mdlMvPv(t, ids, mv) {
+// holding one: the model itself on your tablet, from the page's own player (when it cannot be shown so, its still picture, as before)
+// (5 Dec 2026, bitmap22: "a constant slow spin") how: 'move' (it moves by itself: its moves play) or 'turn' (it has no moves of its
+// own, or they cannot be played here); either way it turns slowly, at one steady speed
+function mdlMvPv(t, ids, how) {
   $cp.style.display = 'block'; $cp.innerHTML = '';
-  const d = document.createElement('div'); d.className = 'pvm pvf'; const cv = document.createElement('canvas'); sharpCv(cv, 360, 360); d.append(cv);
-  const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'a 3D model that moves by itself, played here from its file';
-  $cp.append(d, n); if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
-  mdlMvPlay(cv, t.mdl, {hidden: () => !!vw,
+  const d = document.createElement('div'); d.className = 'pvm pvf'; const cv = document.createElement('canvas'); sharpCv(cv, 360, 360); d.append(cv); $cp.append(d);
+  const n = document.createElement('div'); n.className = 'pvt'; const mv = t.mdlMv;
+  if (how === 'move') n.textContent = 'a 3D model that moves by itself, played here from its file';
+  else if (mv && mv.no === 'big') n.textContent = 'this model moves by itself, but it is too big to play its moves here (over ' + fmt(MDL_MAXT) + ' triangles)';
+  if (n.textContent) $cp.append(n);
+  if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
+  const o = $cp._mdl = {t, how, cv, still: how !== 'move', get turn() { return mdlInside(t) === 'ok'; }, hidden: () => !!vw,
     info: (nm, i, N) => { n.textContent = 'a 3D model that moves by itself' + (N > 1 ? ': move ' + (i + 1) + ' of ' + N : '') + (nm ? ' (' + nm + ')' : '') + ', played here from its file'; },
-    fail: A => { t.mdlMv = Object.assign({}, mv, {no: A && A.big ? 'big' : 'x'}); if (sel === t && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) preview(t); }});
+    fail: A => { if (how === 'move') t.mdlMv = Object.assign({}, mv, {no: A && A.big ? 'big' : 'x'}); else t.mdlNo = 1; if (sel === t && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) preview(t); }};
+  mdlMvPlay(cv, t.mdl, o);
 }
-// VIEW BIG: a parcel whose model (read with its block) moves by itself
-function vwMoving(t) {
+// can the page's own player show this parcel's model (read with its block)? -> 'move' (it moves by itself), 'turn' (it has no moves
+// of its own, or they cannot be played here: it is turned), or null (its still picture)
+function mdlPlays(t) {
   if (!t || !t.mdl) return null;
   if (t.mdlMv === undefined) t.mdlMv = mdlMoving(t.mdl);
   if (window.FamilyGuard && (FamilyGuard.known(t.art) !== 'ok' || FamilyGuard.strict())) return null;   // (20 Nov 2026: played only once its picture is checked fine, and not in Family mode)
-  return t.mdlMv && !t.mdlMv.no ? t : null;
+  return t.mdlMv && !t.mdlMv.no ? 'move' : t.mdlNo ? null : 'turn';
 }
+// (5 Dec 2026) A glTF model known only by its inscription (not read with its block: a big one, or one another file points to): shown by
+// the page's own player where it can be, turning slowly, in place of ordinals.com's own viewer (which rocks a model from side to side).
+// The safety check is the one that viewer gets here: the pictures inside its file are checked, each one, before anything of it is
+// read or drawn, and in Family mode it waits to be chosen. Its file is read as data (16 MB at most): nothing of it runs. -> its canvas,
+// or null (its type is not glTF, or the player could not show it before): then ordinals.com's own viewer, sealed, as before.
+// o: {size, big, cls, below, fail(), ready(), hidden(), held(), yaw, pitch}; the player's own o is left on the canvas as cv._mm
+const MDLOWN = new Map(), GLTF_RE = /^model\/gltf(-binary|\+json)\b/i;
+function mdlOwnEl(id, ct, o) {
+  if (!GLTF_RE.test(ct || '') || MDLOWN.get(id) === false) return null;
+  const cv = document.createElement('canvas'); if (o.cls) cv.className = o.cls; sharpCv(cv, o.size, o.size, !!o.big);
+  const G = window.FamilyGuard, held = () => cv.classList.contains('fg-hold') || cv.classList.contains('fg-wait');
+  const no = () => { MDLOWN.set(id, false); if (MDLOWN.size > 400) MDLOWN.delete(MDLOWN.keys().next().value); if (cv.isConnected && o.fail) o.fail(); };
+  const play = (how, b) => { const P = cv._mm = {cv, how, still: how !== 'move', turn: true, hidden: o.hidden, held: o.held, ready: o.ready, get yaw() { return o.yaw || 0; }, get pitch() { return o.pitch || 0; }, fail: () => { if (how === 'move') play('turn', b); else no(); }}; mdlMvPlay(cv, b, P); };
+  const go = () => { if (cv._go) return; cv._go = 1; stlBytes(id).then(b => { if (!cv.isConnected) return; if (!b) return no(); play(mdlMoving(b) ? 'move' : 'turn', b); }, no); };
+  if (G) G.guard(cv, mdlVerdict(id, ct), {key: id, kind: '3D model', below: !!o.below});
+  setTimeout(() => { if (!held()) return go(); const mo = new MutationObserver(() => { if (!cv.isConnected) return mo.disconnect(); if (!held()) { mo.disconnect(); go(); } }); mo.observe(cv, {attributes: true, attributeFilter: ['class']}); });
+  return cv;
+}
+// (5 Dec 2026) A model that turns by itself shows every side of itself, not only the one view of it that is on its box. So before it
+// turns, the pictures inside its file (what it wears) are checked too, each one, as the block feed checks a model's: -> 'ok', 'adult'
+// or 'unchecked', or undefined while they are being checked (t.mdlInP is then the answer to wait for). From the file read with its
+// block: nothing is downloaded.
+let mdlInN = 0;
+function mdlInside(t) {
+  if (t.mdlIn === undefined && !t.mdlInP) t.mdlInP = mdlVerdict('model read with its block ' + (++mdlInN), '', t.mdl).then(v => t.mdlIn = v);
+  return t.mdlIn;
+}
+// how the player shows it now: a model with no moves of its own is shown (turning) only once the pictures inside it are checked fine,
+// else it is its still picture, as before; one that moves by itself is played as before, and turns as well once they are checked fine
+function mdlShows(t) { const how = mdlPlays(t); if (!how) return null; return how === 'move' || mdlInside(t) === 'ok' ? how : null; }
+// its still picture is up while the pictures inside it are checked: then() is called when they are checked fine (one per place that waits: who)
+function mdlInWait(t, who, then) { if (!mdlPlays(t) || mdlInside(t) !== undefined) return; const first = !t.mdlInW; (t.mdlInW || (t.mdlInW = {}))[who] = then; if (first) t.mdlInP.then(v => { const W = t.mdlInW; t.mdlInW = null; if (v === 'ok') for (const k in W) W[k](); }); }
 // a block hall's 3D models, drawn one at a time once the block is read (the model's own bytes, from the block itself)
 async function mdlBlock(B) {
   const L = B.txs.filter(t => t.mdl && !t.art && !t.mdlTry); if (!L.length) return;
@@ -4521,15 +4603,17 @@ function preview(t) {
     if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
     return;
   }
-  if (room && t.art && t.art.mdl && t.mdl && !t.art.big && !t.mdlBig) { t.mdlBig = 1; mdlPng(t.mdl, Math.round(512 * sharpK(512, 512))).then(b => { if (b) { t.art = {ct: 'image/png', bytes: b, mdl: true, big: true}; if (sel === t) preview(t); } }); }
-  if (room && t.art && t.art.mdl && t.mdl && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {   // (a 3D model that moves by itself: played, not a still picture)
-    if (t.mdlMv === undefined) t.mdlMv = mdlMoving(t.mdl);
-    if (t.mdlMv && !t.mdlMv.no && (!window.FamilyGuard || FamilyGuard.known(t.art) === 'ok' && !FamilyGuard.strict())) { mdlMvPv(t, ids, t.mdlMv); return; }   // (20 Nov 2026: only once its picture is checked fine)
+  $cp._mdl = null;
+  if (room && t.art && t.art.mdl && t.mdl && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {   // (a 3D model read with its block: the model itself, from the page's own player, not a still picture: one that moves by itself plays its moves, and every one turns slowly. 20 Nov 2026: only once its picture is checked fine)
+    const how = mdlShows(t); if (how) { mdlMvPv(t, ids, how); return; }
+    mdlInWait(t, 'tablet', () => { if (sel === t && room && room.held && room.held.it.t === t && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) preview(t); });
   }
+  if (room && t.art && t.art.mdl && t.mdl && !t.art.big && !t.mdlBig) { t.mdlBig = 1; mdlPng(t.mdl, Math.round(512 * sharpK(512, 512))).then(b => { if (b) { t.art = {ct: 'image/png', bytes: b, mdl: true, big: true}; if (sel === t) preview(t); } }); }   // (its still picture is to be shown: a sharper one is drawn)
   if (room && t.art && /^image\//.test(t.art.ct || '') && (t.gal || t.cat21 || t.labitbu || t.art.mdl || t.ins && t.ins[0] && /^image\//.test(t.ins[0].ct || '')) && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {
     $cp.style.display = 'block'; $cp.innerHTML = '';
     if (preview.url) URL.revokeObjectURL(preview.url); preview.url = shownPic(t.art.bytes, t.art.ct);
     const im = document.createElement('img'); im.className = 'pa'; im.alt = ''; im.src = preview.url; im.onload = () => im.classList.toggle('px', im.naturalWidth > 0 && im.naturalWidth < 320); $cp.append(im); fgShow(im, t.art, {bytes: t.art.bytes, type: t.art.ct}, {below: true});
+    if (t.art.mdl && t.mdl && !t.mdlNo && window.FamilyGuard && !FamilyGuard.strict() && !FamilyGuard.known(t.art)) { const a = t.art; fgWhen(t, v => { if (v === 'ok' && sel === t && t.art === a && $cp.contains(im)) preview(t); }); }   // (5 Dec 2026: its picture is still being checked: once it is checked fine, the model itself is shown)
     if (t.art.mdl && t.mdlMv && t.mdlMv.no === 'big') { const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'this model moves by itself, but it is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles): its still picture'; $cp.append(n); }
     if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
     return;
@@ -4613,14 +4697,15 @@ function mdlPics(u) {
   }
   return O;
 }
-function mdlVerdict(id, ct) {
+function mdlVerdict(id, ct, bytes) {   // (bytes, 5 Dec 2026: its file, when it is already here, read with its block: nothing is downloaded)
   const G = window.FamilyGuard; if (!G) return Promise.resolve('ok');
   if (/^model\/(stl|obj)\b/.test(String(ct || '').toLowerCase())) return Promise.resolve('ok');   // (a file of shapes only)
   if (MDLV.has(id)) return MDLV.get(id);
   const p = (async () => {
-    const m = await galGet('/r/inscription/' + id), len = m && m.content_length || 0;
-    if (!(len > 0) || len > MDLV_BYTES) return 'unchecked';
-    const P = mdlPics(await galGet('/content/' + id, 'bytes'));
+    let u = bytes;
+    if (u) { if (u.length > MDLV_BYTES) return 'unchecked'; }
+    else { const m = await galGet('/r/inscription/' + id), len = m && m.content_length || 0; if (!(len > 0) || len > MDLV_BYTES) return 'unchecked'; u = await stlBytes(id); if (!u) return 'unchecked'; }   // (5 Dec 2026: read through stlBytes, so the page's own player then uses the same copy of the file instead of downloading it again)
+    const P = mdlPics(u);
     if (!P) return 'ok';   // (not a glTF file: no pictures in it)
     let v = P.miss || P.n > MDLV_MAX ? 'unchecked' : 'ok';
     for (let i = 0; i < P.pics.length; i++) {
@@ -4731,8 +4816,15 @@ function mdlPv(t, ids, k, base) {
   if (K.empty) { words(); return; }
   const id = K.ptr ? K.ptr.id : ids[k], ct = K.ptr ? K.ptr.ct : (t.ins && t.ins[k] ? t.ins[k].ct || '' : t.ct || '');
   if (STL_RE.test(ct)) stlPv(t, ids, k, id);
-  else pvSafe(t, ids, k, id, base, pvRow(ids, k, t));
+  else if (!ownPv(t, ids, k, id, ct)) pvSafe(t, ids, k, id, base, pvRow(ids, k, t));
   if (K.ptr) { const a = $cp.querySelector('a.pvo'); if (a) a.href = 'https://ordinals.com/preview/' + id; const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'its file only points to inscription ' + (K.ptr.n != null ? '#' + fmt(K.ptr.n) : srShort(id)) + ': that model is shown'; $cp.insertBefore(n, $cp.querySelector('.pv2')); }
+}
+// holding a glTF model that was not read with its block: the model itself, from the page's own player (true), where it can show it
+function ownPv(t, ids, k, id, ct) {
+  const w = document.createElement('div'); w.className = 'pv0'; w.textContent = 'reading its 3D model\u2026';
+  const cv = mdlOwnEl(id, ct, {size: 360, below: true, hidden: () => !!vw, ready: () => w.remove(), fail: () => { if (sel === t && (t._pi || 0) % ids.length === k) preview(t); }});
+  if (!cv) return false;
+  $cp.style.display = 'block'; $cp.innerHTML = ''; const d = document.createElement('div'); d.className = 'pvm pvf'; d.append(cv); $cp.append(d, w, pvRow(ids, k, t)); return true;
 }
 function stlPv(t, ids, k, sid = ids[k]) {
   $cp.style.display = 'block'; $cp.innerHTML = '';
@@ -10438,7 +10530,18 @@ function vwRender() {
     else {   // (SAFETY: only what cannot run code is shown here; see insKind)
       const K = insKindOf(it.id);
       if (K === undefined) { $vwc.innerHTML = '<div class="wait">CHECKING WHAT IT IS\u2026</div>'; insKind(it.id, insBases('https://ordinals.com')).then(() => { if (vw && vw.items[vw.i] === it) vwRender(); }); }
-      else { $vwc.appendChild(insSafeEl(K, it.id) || insClosedEl(K, it.id)); if (K.kind === 'closed') { what += ' \u00b7 not opened here'; vw.closedLinks = 1; } }
+      else {
+        // (5 Dec 2026: a glTF model that was not read with its block is shown by the page's own player where it can be, turning slowly and turned by dragging; a parcel whose model is already shown that way on its first page keeps ordinals.com's own viewer on this one)
+        it.turn = it.turn || {yaw: 0, pitch: 0}; let d = null;
+        const cv = K.kind === 'model' && !vw.items.some(x => x.k === 'pic' && x.mdlT) ? mdlOwnEl(it.id, K.ct, {size: 640, big: true, cls: 'stl', held: () => !!d, get yaw() { return it.turn.yaw; }, get pitch() { return it.turn.pitch; }, fail: () => { if (vw && vw.items[vw.i] === it) vwRender(); }}) : null;
+        if (cv) {
+          what += ' \u00b7 shown here from its file \u00b7 drag to turn it'; const hn = document.createElement('div'); hn.className = 'vh'; hn.textContent = 'Drag it to turn it'; $vwc.append(cv, hn);
+          it.draw = () => {}; it.busy = false; it.mm = {cv, get how() { return cv._mm ? cv._mm.how : 'turn'; }, get drawn() { return !!(cv._mm && cv._mm.drawn); }, get spun() { return cv._mm ? cv._mm.spun : 0; }};
+          cv.onpointerdown = e => { d = {x: e.clientX, y: e.clientY}; try { cv.setPointerCapture(e.pointerId); } catch (er) {} cv.style.cursor = 'grabbing'; };
+          cv.onpointermove = e => { if (!d) return; hn.remove(); it.turn.yaw -= (e.clientX - d.x) * .01; it.turn.pitch = Math.max(-1.6, Math.min(1.6, it.turn.pitch + (e.clientY - d.y) * .01)); d = {x: e.clientX, y: e.clientY}; };
+          cv.onpointerup = cv.onpointercancel = () => { d = null; cv.style.cursor = ''; };
+        } else { it.mm = null; it.draw = null; $vwc.appendChild(insSafeEl(K, it.id) || insClosedEl(K, it.id)); if (K.kind === 'closed') { what += ' \u00b7 not opened here'; vw.closedLinks = 1; } }
+      }
     }
     $vwo.href = 'https://ordinals.com/inscription/' + it.id; $vwv.href = VIEWER + '#' + it.id; $vwo.style.display = $vwv.style.display = '';
     if (vw.closedLinks) { vw.closedLinks = 0; $vwo.style.display = 'none'; }   // (21 Nov 2026: its "not opened here" panel already has OPEN ON ORDINALS.COM: one button for it, not two)
@@ -10451,17 +10554,21 @@ function vwRender() {
     else if (ty === 'text/html') { const p = document.createElement('pre'); p.textContent = 'A stamp that is a web page. To keep you safe, its code is not run here. Its code, as text:\n\n' + RR.utf8(it.bytes.subarray(0, 200000)); $vwc.appendChild(p); }
     else { const p = document.createElement('pre'); p.textContent = RR.utf8(it.bytes.subarray(0, 200000)); $vwc.appendChild(p); }
     $vwo.style.display = $vwv.style.display = 'none';
-  } else if (it.k === 'pic' && vwMoving(it.mdlT)) {   // (its 3D model moves by itself: played here from its file and turned by dragging)
-    const t = it.mdlT; what = 'its 3D model \u00b7 it moves by itself' + (t.mdlMv.n > 1 ? ' (' + t.mdlMv.n + ' moves, one after another)' : '') + ', played here from its file \u00b7 drag to turn it';
+  } else if (it.k === 'pic' && mdlShows(it.mdlT)) {   // (its 3D model itself, from the page's own player: one that moves by itself plays its moves, and every one turns slowly and is turned by dragging; 5 Dec 2026: one with no moves of its own too, which was a still picture here)
+    const t = it.mdlT, how = mdlShows(t);
+    what = how === 'move' ? 'its 3D model \u00b7 it moves by itself' + (t.mdlMv.n > 1 ? ' (' + t.mdlMv.n + ' moves, one after another)' : '') + ', played here from its file \u00b7 drag to turn it'
+      : 'its 3D model' + (t.mdlMv && t.mdlMv.no === 'big' ? ' \u00b7 it moves by itself, but it is too big to play its moves here (over ' + fmt(MDL_MAXT) + ' triangles)' : '') + ' \u00b7 shown here from its file \u00b7 drag to turn it';
     const cv = document.createElement('canvas'), hn = document.createElement('div'); cv.className = 'stl'; sharpCv(cv, 640, 640, true); hn.className = 'vh'; hn.textContent = 'Drag it to turn it'; $vwc.append(cv, hn);
-    it.turn = it.turn || {yaw: 0, pitch: 0}; it.draw = () => {}; it.busy = false;
-    const o = it.mm = {get yaw() { return it.turn.yaw; }, get pitch() { return it.turn.pitch; }, cv, fail: A => { t.mdlMv = Object.assign({}, t.mdlMv, {no: A && A.big ? 'big' : 'x'}); if (vw && vw.items[vw.i] === it) vwRender(); }};
-    let d = null; cv.onpointerdown = e => { d = {x: e.clientX, y: e.clientY}; try { cv.setPointerCapture(e.pointerId); } catch (er) {} cv.style.cursor = 'grabbing'; };
+    it.turn = it.turn || {yaw: 0, pitch: 0}; it.draw = () => {}; it.busy = false; let d = null;
+    const o = it.mm = {get yaw() { return it.turn.yaw; }, get pitch() { return it.turn.pitch; }, cv, how, still: how !== 'move', get turn() { return mdlInside(t) === 'ok'; }, held: () => !!d,
+      fail: A => { if (how === 'move') t.mdlMv = Object.assign({}, t.mdlMv, {no: A && A.big ? 'big' : 'x'}); else t.mdlNo = 1; if (vw && vw.items[vw.i] === it) vwRender(); }};
+    cv.onpointerdown = e => { d = {x: e.clientX, y: e.clientY}; try { cv.setPointerCapture(e.pointerId); } catch (er) {} cv.style.cursor = 'grabbing'; };
     cv.onpointermove = e => { if (!d) return; hn.remove(); it.turn.yaw -= (e.clientX - d.x) * .01; it.turn.pitch = Math.max(-1.6, Math.min(1.6, it.turn.pitch + (e.clientY - d.y) * .01)); d = {x: e.clientX, y: e.clientY}; };
     cv.onpointerup = cv.onpointercancel = () => { d = null; cv.style.cursor = ''; };
     mdlMvPlay(cv, t.mdl, o);
     $vwo.style.display = $vwv.style.display = 'none';
   } else if (it.k === 'pic') {   // (a picture made or read here: shown as a picture, where nothing can run)
+    if (it.mdlT) mdlInWait(it.mdlT, 'big', () => { if (vw && vw.items[vw.i] === it) vwRender(); });   // (5 Dec 2026: its 3D model's still picture, while the pictures inside the model are checked: then the model itself)
     if (it.mdlT && it.mdlT.mdlMv && it.mdlT.mdlMv.no === 'big') it.what = 'its 3D model \u00b7 it moves by itself, but it is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles): its still picture';
     what = it.what + ' · ' + vwKind(it.type) + ' · ' + fmt(it.bytes.length) + ' bytes';
     vwUrl = shownPic(it.bytes, it.type); const im = new Image(); im.src = vwUrl; im.alt = ''; im.onload = () => im.classList.toggle('px', im.naturalWidth < 320); $vwc.appendChild(im); fgShow(im, it.mdlT ? it.mdlT.art || it : it.id || it, {bytes: it.bytes, type: it.type});
@@ -12700,7 +12807,7 @@ function tradeAsk(k) {
       ['made', (r.ts ? new Date(r.ts * 1000).toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}) + ' UTC' + ' · ' : '') + (r.h != null ? 'block ' + fmt(r.h) : '')],
       ['sits on', c && c.v != null ? fmt(c.v) + ' sats (the sats this inscription sits on, as the chain says)' : ''], ['held by', mine ? 'your wallet: the chain says so' : 'their wallet: the chain says so']]);
     row(s, [I && !room.held ? btn('PICK IT UP TO LOOK CLOSER', () => { close(); rmHold(I.it); }) : null, X ? btn('OPEN ON ORDINALS.COM ↗', () => { try { window.open('https://ordinals.com/inscription/' + X, '_blank', 'noopener'); } catch (e) {} }) : null, X ? btn('RUN IT IN THE VIEWER ↗', () => { try { window.open(VIEWER + '#' + X, '_blank', 'noopener'); } catch (e) {} }) : null]);
-    s.append(el('p', 'fine', 'Picked up, it shows on your tablet; VIEW BIG shows it full size' + (t && t.art && t.art.mdl ? (stlOf(t) ? ', where you turn the 3D model by dragging it.' : ', where ordinals.com\u2019s own viewer turns the 3D model.') : '.')));
+    s.append(el('p', 'fine', 'Picked up, it shows on your tablet; VIEW BIG shows it full size' + (t && t.art && t.art.mdl ? (stlOf(t) ? ', where you turn the 3D model by dragging it.' : mdlShows(t) ? ', where the 3D model itself turns slowly, and you turn it by dragging it.' : ', where ordinals.com\u2019s own viewer turns the 3D model.') : '.')));
   } else sec().append(el('p', '', (mine ? 'You' : nm(who)) + ' put a block here: the chain is being asked whether ' + (mine ? 'your' : 'their') + ' wallet holds it…'));
   // how it works
   const h = sec('HOW IT WORKS'), ol = el('ol');
@@ -12784,7 +12891,7 @@ function showCard(t) {
   if (X) rows.push(['inscription id', X]);
   if (r.ts && !t.gal) rows.push(['made', new Date(r.ts * 1000).toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}) + ' UTC']);
   if (!t.ct && r.ct) rows.push(['type', r.ct + (r.len ? ' · ' + fmt(r.len) + ' bytes' : '')]);
-  if (t.art && t.art.mdl) rows.push(['picture', stlOf(t) ? 'its 3D model (STL), drawn here from the model · in VIEW BIG, drag it to turn it' : 'its 3D model, drawn here from the model · VIEW BIG turns the model (in ordinals.com\u2019s own viewer)']);
+  if (t.art && t.art.mdl) rows.push(['picture', stlOf(t) ? 'its 3D model (STL), drawn here from the model · in VIEW BIG, drag it to turn it' : mdlShows(t) ? 'its 3D model, drawn here from the model · held and in VIEW BIG, the model itself turns slowly' : 'its 3D model, drawn here from the model · VIEW BIG turns the model (in ordinals.com\u2019s own viewer)']);
   { const c = tradeCost(t.gal ? t.gid : t.ordIds && t.ordIds[0]); if (c && c.v != null) rows.push(['sits on', fmt(c.v) + ' sats']); }
   if (t.ct) rows.push(['type', t.ct + (t.len ? ' · ' + fmt(t.len) + ' bytes' : '')]);
   if (t.word && t.word.a && !t.art && !t.word.num) rows.push(['it says', t.word.a.length > 64 ? t.word.a.slice(0, 63) + '…' : t.word.a]);
@@ -13203,18 +13310,18 @@ const FEED = (() => {
     const d = document.createElement('div'); d.className = 'fdleft'; d.textContent = 'This page went to another site, so it was closed here. ';
     const a = document.createElement('a'); a.href = 'https://ordinals.com/inscription/' + (K.pid || ''); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open it on ordinals.com \u2197'; d.append(a); K.m.append(d);
   }
-  function hold3(K, id, ct) {
+  function hold3(K, id, ct, bytes) {   // (bytes: its file, when it was read with its block)
     const G = window.FamilyGuard; if (!G || !K.m) return false;
     const m = K.m, held = () => m.classList.contains('fg-hold') || m.classList.contains('fg-wait');
-    ct = typeof ct === 'string' ? ct : ''; const v = mdlVerdict(id, ct), o = {key: id, kind: '3D model', quiet: /^model\/(stl|obj)\b/.test(ct)};   // (quiet: a file of shapes only is answered at once, so no "Checking" note)
+    ct = typeof ct === 'string' ? ct : ''; const v = mdlVerdict(id, ct, bytes), o = {key: id, kind: '3D model', quiet: /^model\/(stl|obj)\b/.test(ct)};   // (quiet: a file of shapes only is answered at once, so no "Checking" note)
     G.guard(m, v, o); if (!held()) return false;
     K.hold = () => K.m === m && held();
     K.again3 = () => { if (K.hold && K.hold()) G.guard(m, v, o); };   // (asked again as it comes on screen: a model the person has just chosen to show on another card, as the BRC-420 pieces that all point to one model do, is not asked about twice)
     const mo = new MutationObserver(() => { if (K.dead || K.m !== m) return mo.disconnect(); if (held()) return; mo.disconnect(); K.hold = null; if (K.go3) { const g = K.go3; K.go3 = null; g(); } if (K.live) play(K); });
     mo.observe(m, {attributes: true, attributeFilter: ['class']}); return true;
   }
-  // (28 Nov 2026, bitmap22: "check 3D models on the swipe version") A 3D model. A glTF model plays in ordinals.com's own viewer (sealed, only while
-  // on screen), where it turns by itself. What that viewer shows as an empty black square is shown the way the hall's tablet shows it: an STL or
+  // (28 Nov 2026, bitmap22: "check 3D models on the swipe version") A 3D model. A glTF model played in ordinals.com's own viewer (sealed, only while
+  // on screen), where it turns by itself (5 Dec 2026: it is now shown by the page's own player, see turn3, and ordinals.com's viewer is what is used when that cannot show it). What that viewer shows as an empty black square is shown the way the hall's tablet shows it: an STL or
   // OBJ model is drawn by the page from the file's own shapes (such a file holds no code to run) and turns slowly while it is on screen; a file
   // with no shape in it at all is done by one of Block Hall's people when it is a VRM move, and otherwise says what it is; a file that only
   // points to another inscription shows what it points to.
@@ -13222,20 +13329,47 @@ const FEED = (() => {
   const note3 = (head, words, id) => { const d = document.createElement('div'), b = document.createElement('b'), w = document.createElement('span'), a = document.createElement('a'); d.className = 'pvm pvx'; b.textContent = head; w.textContent = words; a.textContent = 'ITS PAGE ON ORDINALS.COM \u2197'; a.href = 'https://ordinals.com/inscription/' + id; a.target = '_blank'; a.rel = 'noopener noreferrer'; d.append(b, w, a); return d; };
   const noShape3 = (M, id) => { const w = mdlEmptyWords(M); return note3(M.moves ? 'A 3D ANIMATION' : 'NO SHAPE', w.charAt(0).toUpperCase() + w.slice(1) + '.', id); };
   const vrm3 = M => !!(M.vrm && M.moves && PP.st !== -1 && typeof DecompressionStream === 'function');   // (a VRM move, and this browser can play it)
-  function gone3(K, node) { if (K.m) K.m.remove(); K.m = null; K.d3 = K.mvp = null; K.says = ''; panel(K, node); }   // (it could not be shown after all: a note in its place)
+  function gone3(K, node) { if (K.m) K.m.remove(); K.m = null; K.d3 = K.mvp = K.t3 = null; K.says = ''; panel(K, node); }   // (it could not be shown after all: a note in its place)
   function model3(K, Kd) {
     const id = K.it.id;
     mdlKind(id).then(M => {
       if (K.dead) return; M = M || {};
       if (M.empty) return vrm3(M) ? mover3(K, id) : panel(K, noShape3(M, id));
-      if (!M.ptr) return OWN3D.test(Kd.ct || '') ? drawn3(K, id) : seal3(K, id, Kd.base, Kd.ct || true);
+      if (!M.ptr) return OWN3D.test(Kd.ct || '') ? drawn3(K, id) : turn3(K, id, Kd.ct || '', Kd.base);
       const to = M.ptr.id; K.ptr = to;
       insKind(to, bases()).then(P => {
         if (K.dead) return; if (P.kind !== 'model') return kind(K, P, to);
         if (OWN3D.test(P.ct || '')) return drawn3(K, to);
-        K.says = 'the 3D model its file points to (inscription ' + to + '), running sealed in ordinals.com’s preview'; seal3(K, to, P.base, P.ct || true);
+        turn3(K, to, P.ct || '', P.base);
       });
     });
+  }
+  // (5 Dec 2026, bitmap22: "our automatic model rotation isn't a smooth movement, it's back and forth instead of a constant slow spin":
+  // ordinals.com's own viewer rocks a model from side to side until it is touched) A glTF model is shown by the page's own player, as
+  // on the hall's tablet: read from its file (only numbers and pictures are read: nothing of it runs), it turns slowly at one steady
+  // speed while its card is on screen, and one that moves by itself plays its moves. Its file is read only once its card is on screen
+  // (16 MB at most) and the model is let go when its card leaves (its last picture stays). When the player cannot show it, it runs in
+  // ordinals.com's preview, sealed, as before. The safety check is the same either way: the pictures in its file are checked before
+  // anything of it is shown, and in Family mode it waits to be chosen.
+  const GLTF3 = /^model\/gltf(-binary|\+json)\b/;
+  function turn3(K, id, ct, base, bytes) {   // (bytes: its file, when it was read with its block: nothing is downloaded)
+    const sealed = () => { if (K.ptr) K.says = 'the 3D model its file points to (inscription ' + K.ptr + '), running sealed in ordinals.com’s preview'; seal3(K, id, base, ct || true); };
+    if (!bytes && !GLTF3.test(String(ct || '').toLowerCase())) return sealed();
+    const m = mount(K, 'square', 'md'), cv = document.createElement('canvas'); fit(K);
+    const side = parseFloat(m.style.width) || 320; cv.width = cv.height = Math.max(256, Math.min(F.W < 720 ? 640 : 768, Math.round(side * dpr() / 64) * 64)); m.appendChild(cv);
+    const P = K.t3 = {id, cv, on: false, drawn: false, how: '', yaw: 0, o: null, go: null, end: null};
+    K.says = (K.ptr ? 'the 3D model its file points to (inscription ' + K.ptr + ')' : 'its 3D model') + ', shown here from its file by the page’s own player (nothing of it runs)';
+    const mine = () => !K.dead && K.t3 === P;
+    const back = () => { if (!mine()) return; m.remove(); if (K.m === m) K.m = null; K.t3 = null; K.hold = K.again3 = null; K.says = ''; sealed(); };   // (it cannot be shown here after all: ordinals.com's preview, as before)
+    const show = (how, b) => {
+      P.how = how; const o = P.o = {get yaw() { return P.yaw; }, still: how !== 'move', turn: true, hidden: () => !K.live || !F.on, over: () => !mine() || P.o !== o,
+        ready: () => { if (mine()) { P.drawn = true; ready(K); } }, fail: () => { if (!mine() || P.o !== o) return; if (how === 'move') show('turn', b); else back(); }};
+      mdlMvPlay(cv, b, o);
+    };
+    P.go = () => { if (P.on) return; P.on = true; (bytes ? Promise.resolve(bytes) : stlBytes(id)).then(b => { if (!mine() || !P.on || P.o) return; if (!b) return back(); show(P.how || (mdlMoving(b) ? 'move' : 'turn'), b); }, back); };
+    P.end = () => { if (!P.on) return; P.on = false; if (P.o) { P.yaw += P.o.spun || 0; P.o = null; } };   // (it starts again from where it had turned to)
+    if (hold3(K, id, ct, bytes)) ready(K);
+    if (K.live) play(K);
   }
   function drawn3(K, id) {   // an STL or OBJ model, drawn here
     const m = mount(K, 'square', 'md'), cv = document.createElement('canvas'); cv.width = cv.height = 2; m.appendChild(cv); fit(K);
@@ -13287,7 +13421,7 @@ const FEED = (() => {
   function kind(K, Kd, at) {   // (at: another inscription's file shown on this card, when this one's file only points to it)
     const id = at || K.it.id, ct = K.ct = Kd.ct || '', G = window.FamilyGuard;
     if (!ct) return bare(K, Kd);
-    if (Kd.kind === 'model') return at ? (OWN3D.test(ct) ? drawn3(K, id) : seal3(K, id, Kd.base, ct || true)) : model3(K, Kd);
+    if (Kd.kind === 'model') return at ? (OWN3D.test(ct) ? drawn3(K, id) : turn3(K, id, ct, Kd.base)) : model3(K, Kd);
     if (/^text\/html\b/.test(ct)) { if (G && G.strict()) return panel(K, insClosedEl(Kd, id)); return seal3(K, id, Kd.base, 'page'); }
     if (Kd.kind === 'image' && Kd.url && /^image\/svg\+xml/i.test(ct)) {   // (28 Nov 2026: an SVG that names other inscriptions' pictures has them filled in, else they show black)
       fetch(Kd.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => svgFill(new Uint8Array(b)))
@@ -13310,6 +13444,7 @@ const FEED = (() => {
     if (it.id) {
       if (!it.pair && it.of === 1 && t.word && t.word.k === 'bitmap' && !t.art) return tile(K, t.word);   // a bitmap: its tile, as on its shelf in the hall
       if (it.of === 1 && img(t.art)) return own(it.id);   // a picture already read from the block's own bytes: no download
+      if (it.of === 1 && t.mdl && t.art && t.art.mdl && t.mdl.length > 4 && (new DataView(t.mdl.buffer, t.mdl.byteOffset, 4).getUint32(0, true) === 0x46546c67 || t.mdl[0] === 123)) return turn3(K, it.id, 'model/gltf-binary', null, t.mdl);   // (5 Dec 2026: a glTF model already read from the block's own bytes, and drawn from them for its box: shown from those bytes by the page's own player, no download)
       insKind(it.id, bases()).then(Kd => { if (!K.dead) kind(K, Kd); });
       return;
     }
@@ -13331,12 +13466,14 @@ const FEED = (() => {
     if (K.src && !K.frame && K.m && !(K.hold && K.hold())) { const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer'); f.title = K.title; const r = ring(); let loads = 0; f.addEventListener('load', () => { r.remove(); if (++loads > 1) leftPreview(K, f); }); f.src = K.src; K.m.append(f, r); K.frame = f; K.fring = r; }
     if (K.vid) K.vid.play().catch(() => {});
     if (K.d3) spin3(K);
+    if (K.t3 && !(K.hold && K.hold())) K.t3.go();
     if (K.oct) K.oct();
     if (K.mvp && !K.mvp.on) { const P = K.mvp; P.on = true; mvPlay(P.cv, P.id, {hidden: () => !K.live || !F.on, ready: () => { P.drawn = true; if (!K.dead && K.mvp === P) ready(K); }, fail: () => { if (!K.dead && K.mvp === P) gone3(K, noShape3({moves: 1, vrm: true}, P.id)); }}); }
     if (K.pay === 1) setTimeout(() => { if (F.cur === K && !K.dead) payLoad(K); }, 260);
   }
   function stop(K) {
     if (K.frame) { K.frame.remove(); K.frame = null; if (K.fring) { K.fring.remove(); K.fring = null; } }
+    if (K.t3) K.t3.end();
     K.el.querySelectorAll('video,audio').forEach(v => { try { v.pause(); } catch (e) {} });
   }
   function kill(K) { K.dead = true; K.live = false; stop(K); if (K.mo) K.mo.disconnect(); K.el.remove(); for (const u of K.urls) { try { URL.revokeObjectURL(u); } catch (e) {} } F.cards.delete(K.key); if (F.cur === K) F.cur = null; }
@@ -13867,7 +14004,7 @@ const FEED = (() => {
     const m = K && K.m; if (!m) return 'still being read';
     const c = m.classList, two = K.t2 ? ', beside its token tile' : '', held = K.el.querySelector('.fg-hold') ? ' (hidden by the safety check until the person chooses to show it)' : K.el.querySelector('.fg-wait') ? ' (being checked before it is shown)' : '';
     if (K.hold && K.hold()) return 'a 3D model' + (held || ' (hidden by the safety check until the person chooses to show it)') + two;   // (while its pictures are checked, when one may be adult or could not be checked, and in Family mode: no preview of it is started and nothing of it is drawn until then)
-    if (c.contains('md')) return (K.d3 && !K.d3.ok) || (K.mvp && !K.mvp.drawn) ? 'still being read' : (K.says || 'its 3D model') + (K.d3 ? (K.d3.still || calm() ? ', as one still picture' : ', turning slowly while it is on screen') : '') + two;
+    if (c.contains('md')) return (K.d3 && !K.d3.ok) || (K.mvp && !K.mvp.drawn) || (K.t3 && !K.t3.drawn) ? 'still being read' : (K.says || 'its 3D model') + (K.d3 ? (K.d3.still || calm() ? ', as one still picture' : ', turning slowly while it is on screen') : K.t3 ? (K.t3.how === 'move' ? ', playing its own moves' : '') + (calm() ? '' : ', turning slowly while it is on screen') : '') + two;
     if (c.contains('fr')) return (K.says || 'the inscription itself, running sealed in ordinals.com’s preview') + two;
     if (c.contains('py')) return 'a payment: how much moved and its fee rate, then its coins in and out' + (c.contains('qv') ? ', inside a quantum forcefield (it makes or opens a quantum vault: see quantumVault in its facts)' : '');
     if (c.contains('ti')) return 'its tile';
@@ -21405,7 +21542,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (t.gal) return {piece: t.gi, is: t.par ? 'the parent' : 'a child', inscription: t.gid || undefined, number: t.n || undefined, madeInBlock: t.h != null ? t.h : undefined, markers: mk.length ? mk : undefined};   // (a piece on a stand in a collection's hall: its card says the rest)
     const o = {n: t.idx, txid: t.id, feeRate: rf(t.rate), fee: t.fee, vsize: t.vsize, types: typesOf(t)};
     if (t.qv || t.qvWas) o.quantumVault = {events: t.qv || [], wasInAVault: t.qvWas || undefined, note: QV_NOTE};   // (5 Dec 2026)
-    if (t.art && t.art.mdl && !t.cat21 && !t.labitbu) o.shows = stlOf(t) ? 'its 3D model (STL), as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; turnBig() turns it)' : 'its 3D model, as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; VIEW BIG turns it in ordinals.com\'s own viewer, for the person at your screen: the kit cannot see inside that)';
+    if (t.art && t.art.mdl && !t.cat21 && !t.labitbu) o.shows = stlOf(t) ? 'its 3D model (STL), as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; turnBig() turns it)' : mdlShows(t) ? 'its 3D model, as a picture on its box drawn here from the model (hold it: the model itself is shown on the tablet from its file, ' + (mdlShows(t) === 'move' ? 'playing its own moves' + (mdlInside(t) === 'ok' ? ' and turning slowly' : '') : 'turning slowly') + '; then viewBig() shows it large, look({picture: true}) gives you a picture of it and turnBig() turns it)' : 'its 3D model, as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; VIEW BIG turns it in ordinals.com\'s own viewer, for the person at your screen: the kit cannot see inside that)';
     else if (stlOf(t)) o.shows = 'its 3D model (STL): hold it and it is drawn on your tablet; viewBig() and look({picture: true}) show it large, and turnBig() turns it';
     if ((t.cat21 || t.labitbu) && t.art) o.shows = (t.cat21 ? 'its CAT-21 cat' : 'its Labitbu') + ', a picture on its box: hold it, then viewBig() and look({picture: true}) to see it';
     { const K = (t.ordIds || []).map(mdlKindOf).find(x => x && (x.ptr || x.empty)); if (K) o.shows = K.empty ? 'its 3D file: ' + mdlEmptyWords(K) : 'its 3D model file only points to inscription ' + K.ptr.id + ': that model is shown on your tablet and in viewBig()'; }
@@ -21667,7 +21804,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (it.k === 'ins' && it.empty) { o.why = mdlEmptyWords(it.empty);
       if (it.mv && it.mv.drawn && it.mv.cv && it.mv.cv.isConnected) { const cv = it.mv.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; o.why += ' (played here on one of Block Hall\u2019s people: look({picture: true}) again shows another moment of it; tryMove() does it yourself, in a crew)'; }
       return o; }
-    if (it.mm && it.mm.cv && it.mm.cv.isConnected) { o.why = 'a 3D model that moves by itself, played here from its file (nothing of it runs): turnBig({right, up}) turns it, as a player drags it; look({picture: true}) again shows another moment of its moves';
+    if (it.mm && it.mm.cv && it.mm.cv.isConnected) { o.why = it.mm.how === 'move' ? 'a 3D model that moves by itself, played here from its file and turning slowly (nothing of it runs): turnBig({right, up}) turns it, as a player drags it; look({picture: true}) again shows another moment of its moves' : 'a 3D model, shown here from its file and turning slowly by itself (nothing of it runs): turnBig({right, up}) turns it, as a player drags it; look({picture: true}) again shows it from further round';
       if (it.mm.drawn) { const cv = it.mm.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; }
       return o; }
     if (it.k === 'ins' && STL_RE.test(it.type || '') && !it.del) { o.why = 'an STL 3D model, drawn here from its file (nothing of it runs' + (it.lite ? '; ' + it.lite : '') + '): turnBig({right, up}) turns it, as a player drags it'; const cv = $vwc.querySelector('canvas.stl');
@@ -22195,8 +22332,8 @@ window.AgentKit = window.AgentKit || (() => {
     {name: 'events', ro: true, untrusted: true, does: 'What has happened since you last asked: crewmates joined, left, moved to another block or room, started a dance or emote, sat down, picked something up or started talking on voice chat; a new Bitcoin block was found; the music box changed; in the bitmap garden, a crewmate\'s chess move (piece, from, to, what it took), throw and cheers, and every ping-pong point and cornhole score; and what the person at your screen typed to you. Gives back {events[], note} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"events":{"type":"array"},"note":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'all', type: 'boolean', does: 'every event kept (the last 80), not only new ones'}], run: ({all}) => { evTick(); const L = all ? EVT.list : EVT.list.slice(EVT.read); EVT.read = EVT.list.length; return {events: L, note: L.length ? undefined : 'nothing new'}; }},
     {name: 'putBack', does: 'Put the parcel you hold back on its shelf. Gives back {ok} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"error":{"type":"string"}}}, run: async () => { if (!(inRoom() && room.held)) return {ok: true, note: 'you were not holding a parcel'}; rmPut(); await wait(800); return {ok: true}; }},
     {name: 'viewBig', untrusted: true, does: 'See the parcel you hold large (VIEW BIG). It tells you what it shows (an image: look({picture: true}) gives you the picture of it; a text: its words). Gives back {untrusted, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"untrusted":{},"seen":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, run: async () => { if (!inRoom() || !room.held) return {ok: false, error: 'hold a parcel first'}; vwOpen(); await wait(600); await until(() => !!text($('vwn')) && !/READING|LOADING|…$/m.test(text($('vw'))), 12000); const B = await bigSeen(); let words = B && B.words; if (words && window.FamilyGuard) { const G = window.FamilyGuard, v = await G.checkWords(words, 'agent-words:' + words.slice(0, 200), {label: 'words an agent asked to read'}); words = G.strict() ? 'hidden: Family mode is on, so words from inscriptions are not handed to agents' : v === 'adult' ? 'hidden: the Family Guard thinks these words may be adult (18+), so they are not handed to agents' : v !== 'ok' ? 'hidden: the Family Guard could not check these words, so they are not handed to agents' : (G.tidy ? G.tidy(words) : words); } return {untrusted: {screen: text($('vw')), words}, seen: B ? bigWords(Object.assign({}, B, {words: undefined})) + (words ? ' Its words are under untrusted.words.' : '') : undefined}; }},
-    {name: 'turnBig', does: 'Turn the STL 3D model (or a 3D model that moves by itself) in the big view (VIEW BIG), as a player drags it: right and up, in degrees. Then look({picture: true}) shows it turned. Gives back {ok, turnedFromStart, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"turnedFromStart":{},"seen":{},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (minus: to the left)'}, {name: 'up', type: 'number', does: 'degrees to tip it, as dragging up does (minus: as dragging down)'}],
-      run: async ({right, up}) => { const it = typeof vw !== 'undefined' && vw && vw.items[vw.i]; if (!it || !it.draw) return {ok: false, error: 'the big view is not showing an STL 3D model or a model that moves by itself: hold one, then viewBig()'};
+    {name: 'turnBig', does: 'Turn the 3D model in the big view (VIEW BIG), as a player drags it: right and up, in degrees (a model shown there from its file turns slowly by itself as well). Then look({picture: true}) shows it turned. Gives back {ok, turnedFromStart, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"turnedFromStart":{},"seen":{},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (minus: to the left)'}, {name: 'up', type: 'number', does: 'degrees to tip it, as dragging up does (minus: as dragging down)'}],
+      run: async ({right, up}) => { const it = typeof vw !== 'undefined' && vw && vw.items[vw.i]; if (!it || !it.draw) return {ok: false, error: 'the big view is not showing a 3D model that can be turned here: hold one, then viewBig()'};
         it.turn.yaw -= (+right || 0) * Math.PI / 180; it.turn.pitch = Math.max(-1.6, Math.min(1.6, it.turn.pitch - (+up || 0) * Math.PI / 180)); it.draw(); await wait(60); await until(() => !it.busy, 8000);
         return {ok: true, turnedFromStart: {right: Math.round(-it.turn.yaw * 180 / Math.PI), up: Math.round(-it.turn.pitch * 180 / Math.PI)}, seen: 'look({picture: true}) shows it'}; }},
     {name: 'tryMove', does: 'Holding a parcel whose file is a VRM move (movements only), do the move yourself, as TRY THIS MOVE does: your crew sees it, until you move. In a crew only, as emotes are. Gives back {ok, doing, stop} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"doing":{},"stop":{},"error":{"type":"string"}}}, run: async () => { if (!inRoom() || !room.held) return {ok: false, error: 'hold a parcel first'}; if (!crew.on) return {ok: false, error: 'moves are seen by a crew: join or start one first (as emotes)'}; const t = room.held.it.t, ids = t.ordIds || (t.gid ? [t.gid] : []); for (const id of ids) { const K = await mdlKind(id); if (K && K.empty && K.vrm && K.moves) { const ok = await mvTry(id); return ok ? {ok: true, doing: 'a move from inscription ' + id, stop: 'move, or emote() something else'} : {ok: false, error: 'this move could not be played here'}; } } return {ok: false, error: 'the parcel you hold has no VRM move'}; }},
