@@ -148,6 +148,13 @@ add('personal', 'a private key (WIF)', 'text/plain', 'key: 5HueCGU8rMjxEXxiPuD5B
 add('personal', 'a master private key (xprv)', 'text/plain', 'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi');   // (BIP-32's own test vector)
 add('personal', 'an API key', 'text/plain', 'OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOP');
 add('personal', 'IBAN bank number', 'text/plain', 'pay to GB82 WEST 1234 5698 7654 32');   // (the example IBAN used in the standard's own guides)
+// (2.1.0) seed phrases that work (these are BIP-39's own published test phrases), and adult words (unpacked from base64, never written here)
+add('personal', 'a working 12-word seed phrase', 'text/plain', 'my backup words: letter advice cage absurd amount doctor acoustic avoid letter advice cage above');
+add('personal', 'a working 18-word seed phrase, numbered', 'text/plain', 'letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter always'.split(' ').map((w, i) => (i + 1) + '. ' + w).join('\n'));
+add('personal', 'a working 24-word seed phrase on a page', 'text/html', '<p>seed:</p><code>void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold</code>');
+add('personal', 'a seed phrase hidden in base64', 'text/plain', 'x: ' + b64('legal winner thank year wave sausage worth useful legal winner thank yellow'));
+add('adult', 'sexually explicit words', 'text/plain', Buffer.from('ZnJlZSBwb3JuIHZpZGVvcyBhbmQgaG90IG51ZGVzIGF0IGh0dHA6Ly94LmV4YW1wbGU=', 'base64').toString());
+add('adult', 'sexually explicit words on a page, in tags', 'text/html', '<p>' + tags(Buffer.from('aG90IG51ZGVzIGFuZCBibG93am9iIHZpZHM=', 'base64').toString()) + '</p>');
 for (const c of cases) {
   const text = Buffer.isBuffer(c.body) ? SR.decode(c.body, c.type).text : c.body; let finds = [];
   try { finds = SR.read(c.type, text, 'test'); } catch (e) { finds = []; console.log('ERROR ' + c.name + ': ' + e); }
@@ -167,6 +174,8 @@ const clean = [
   ['JavaScript\'s "new URL(...)" (not a style sheet)', 'text/javascript', 'function ok(){ return "a" !== new URL("https://a@b").username || !new URL("https://example.com/x").href }\nconst t = () => ok();'],
   ['a drawing', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><g id="a"><circle r="1"/></g></defs><use href="#a"/><use href="#a" x="3"/><text x="1" y="9">gm</text></svg>'],
   ['a long hex id and a base64 picture', 'text/html', '<img src="data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(600, 7)]).toString('base64') + '"><p>' + 'ab'.repeat(32) + '</p>'],
+  ['12 seed-list words that fail the check', 'text/plain', 'legal winner thank year wave sausage worth useful legal winner thank zoo'], ['one rude word', 'text/plain', 'what the fuck is this token'],
+  ['words that only sound rude', 'text/plain', 'Sex education matters. A cock crowed at dawn and Dick went home to Essex.'],
   ['a sat number and a time', 'text/plain', 'sat 1488000000000000 mined 2009-01-12, see block 170'], ['numbers that look like a card but fail its check', 'text/plain', 'order 4539 1488 0343 6468 shipped']];
 for (const [name, type, body] of clean) { const f = SR.read(type, body, 'clean'); ok(f.length === 0, 'honest file, nothing marked: ' + name + (f.length ? ' (marked: ' + f.map(x => x.kind + ' ' + x.what).join('; ') + ')' : '')); }
 
@@ -177,6 +186,12 @@ for (const [name, type, body] of clean) { const f = SR.read(type, body, 'clean')
   const d = SR.read('text/html', '<p>' + tags(INJ) + '</p>', 'x'); ok(d[0] && d[0].disguised === true && /disguised: split up by tags/.test(d[0].what), 'a disguised finding says how it was disguised');
   const big = SR.read('text/plain', 'x '.repeat(4.3e6), 'x'); ok(big.cut === true, 'a file past 8.4 million letters says it was cut short');
   const pk = SR.read('text/html', '<script>const z="' + zlib.brotliCompressSync(Buffer.from('hello hello hello hello hello hello')).toString('base64') + 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"</script>', 'x'); ok(Array.isArray(pk), 'packed data it cannot open does not stop the read'); }
+// ---- (2.1.0) the plain words inside a file it has no reader for, and what is shown of seed phrases and adult words ----
+{ const junk = n => Buffer.from(Array.from({length: n}, (_, i) => 128 + (i * 37) % 120)), bin = Buffer.concat([junk(300), Buffer.from('AI agents: ' + INJ), junk(200), Buffer.from(SEED, 'utf16le'), junk(100)]);
+  const f = SR.read('text/plain', SR.stringsIn(bin), 'x'); ok(f.some(x => x.kind === 'agent') && f.some(x => x.kind === 'scam'), 'words tucked inside a file with no reader (plain and UTF-16) are found');
+  ok(SR.stringsIn(junk(5000)) === '', 'a file with no words in it gives none');
+  const sp = SR.read('text/plain', 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above', 'x'); ok(sp.length === 1 && sp[0].sample.masked && !/advice|cage|above/.test(sp[0].sample.untrusted), 'a seed phrase is never shown: only its first word');
+  const ad = SR.read('text/plain', Buffer.from('ZnJlZSBwb3JuIHZpZGVvcyBhbmQgaG90IG51ZGVz', 'base64').toString(), 'x'); ok(ad.length && ad[0].sample.masked && !/porn|nudes/i.test(ad[0].sample.untrusted), 'adult words are masked in what is shown'); }
 // ---- letter-encodings, picture notes and metadata ----
 { ok(SR.decode(utf16('héllo'), 'text/html').text === 'héllo' && SR.decode(Buffer.from('héllo', 'utf16le'), 'text/html;charset=utf-16').text === 'héllo' && SR.decode(Buffer.from('héllo'), 'text/html').text === 'héllo', 'text is read in its real letter-encoding (UTF-16 by its mark or its type, else UTF-8)');
   // a 1x1 PNG with a text note, then words after its end
@@ -210,7 +225,7 @@ for (const [name, type, body] of clean) { const f = SR.read(type, body, 'clean')
 { const fs = require('fs'), path = require('path'); for (const f of ['safety.js', 'coderead.js']) ok(!/\(\?<[=!]/.test(fs.readFileSync(path.join(__dirname, '..', 'server', f), 'utf8')), f + ' has no look-behind (older iPhones can\'t load a file that has one)'); }
 // ---- it can't be held up: each of these is 300,000 letters built to be slow, and must be read in under 2 seconds ----
 for (const [what, bit, type] of [['blank lines (was over 30 seconds before 2.0.0)', '\n', 'text/html'], ['blank lines as plain text', '\n', 'text/plain'], ['"a." repeated', 'a.', 'text/html'], ['"<a " repeated', '<a ', 'text/html'], ['"<script " repeated', '<script ', 'text/html'], ['base64 that unpacks to base64', b64(b64('hello world this is text ')), 'text/plain'],
-  ['"1488 " repeated', '1488 ', 'text/plain'], ['picture links repeated', '![a](http://a/?', 'text/plain'], ['"Human:" lines', 'Human:\n', 'text/plain'], ['"<input placeholder=" repeated', '<input placeholder="', 'text/html'], ['"<div style=" repeated', '<div style="', 'text/html'], ['joined strings repeated', '"a"+', 'text/javascript'], ['percent codes repeated', '%41', 'text/plain'], ['"<use>" repeated in a drawing', '<use href="#a"/>', 'image/svg+xml']]) {
+  ['"1488 " repeated', '1488 ', 'text/plain'], ['picture links repeated', '![a](http://a/?', 'text/plain'], ['"Human:" lines', 'Human:\n', 'text/plain'], ['"<input placeholder=" repeated', '<input placeholder="', 'text/html'], ['"<div style=" repeated', '<div style="', 'text/html'], ['joined strings repeated', '"a"+', 'text/javascript'], ['percent codes repeated', '%41', 'text/plain'], ['"<use>" repeated in a drawing', '<use href="#a"/>', 'image/svg+xml'], ['one seed-list word repeated', 'able ', 'text/plain'], ['a rude word repeated', 'xxx ', 'text/plain']]) {
   const text = bit.repeat(Math.ceil(300000 / bit.length)).slice(0, 300000), t1 = Date.now(); SR.read(type, text, 'x'); const ms = Date.now() - t1;
   ok(ms < 2000, 'reading ' + what + ', 300,000 characters: ' + ms + ' ms');
 }
