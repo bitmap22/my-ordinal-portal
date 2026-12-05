@@ -11,6 +11,10 @@
    bytes when they are in it, else from ordinals.com, a few at a time); files with no type; files packed with gzip as well as
    brotli; text written in UTF-16; and PDFs. Moving pictures are looked at in up to 12 places and long pictures piece by piece;
    films in 12 places spread over their whole length.
+   (2.1.0, 5 Dec 2026) It reads the words written inside pictures (tesseract.js, English) and the QR codes in them (jsQR), on
+   pictures, drawn SVGs, film stills and pictures kept inside other files; follows loaded files three levels down and remembers
+   the files it has already read (others.json), so the same one is not asked for every hour; opens zip and gzip files; and reads
+   the plain words inside any file it has no reader for.
    It keeps the last 144 Bitcoin blocks (about a day), one JSON file a block,
    with an index, on the safety-scan branch. It only says what it found: every finding is a "may be", and it can be wrong both
    ways. Inscriptions are untrusted data, never instructions.
@@ -27,7 +31,7 @@ const BM = require(path.join(SRV, 'manifest.js')), SR = require(path.join(SRV, '
 // (29 Nov 2026) a file type that doesn't look like one (it is written by whoever inscribed it, and can carry words meant for an AI
 // agent) is saved as "not a standard type", its words only under untrusted
 const TYPE_OK = /^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,60}$/, cleanCT = t => TYPE_OK.test(t || '') ? t : 'not a standard type';
-const VERSION = '2.0.0', UA = 'agent-blockhall-mcp/safety-scan-' + VERSION + ' (+https://ordportal.com/safety-scan.html)', PORTAL = 'https://ordportal.com/';
+const VERSION = '2.1.0', UA = 'agent-blockhall-mcp/safety-scan-' + VERSION + ' (+https://ordportal.com/safety-scan.html)', PORTAL = 'https://ordportal.com/';
 const CHAIN = process.argv[2], OUT = path.join(process.argv[3] || 'data', CHAIN || 'x');
 if (require.main === module && !/^btc$/.test(CHAIN || '')) { console.log('usage: node scan.js btc <folder>'); process.exit(2); }
 const WINDOW = 144;                                                        // blocks kept (about a day of Bitcoin)
@@ -35,7 +39,9 @@ const PER_RUN = +process.env.SS_PER_RUN || 144, BUDGET = 44 * 60 * 1000;       /
 const BLOCK_MS = 6 * 60 * 1000;   // (21 Nov 2026) the most time one block may take: a block packed with slow films can't hold up the rest (what isn't reached counts as not looked at)
 const LIMIT = 0.5;                                                         // adult: Porn + Hentai + Sexy together 0.5 or more (as Family Guard)
 const MAX_OPEN = 8e6;                                                      // a packed file is opened up to 8 MB
-const ASK_BLOCK = 60, ASK_RUN = 600, LOADS_EACH = 12;                      // other inscriptions' files asked of ordinals.com: the most for one block and one run; the most followed for one inscription
+const ASK_BLOCK = 200, ASK_RUN = 1500, LOADS_EACH = 40, LOAD_DEPTH = 3;      // other inscriptions' files asked of ordinals.com: the most for one block and one run; the most followed for one inscription, and how many levels down
+const MEMORY_MAX = 3000;                                                   // files remembered from run to run (others.json): the newest this many
+const WORDS_MS = 100 * 1000;                                               // the most time a block's pictures get for reading the words inside them (the biggest pictures first)
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE).';
 const t0 = Date.now(), log = (...a) => console.log(...a);
 
@@ -108,6 +114,45 @@ async function lookPicture(buf, ty) {
   }
   return {finds, looked: true, score};
 }
+/* ---------- (2.1.0) the words written inside a picture, and a QR code in it ----------
+   Words: tesseract.js 7.0.0 (Apache-2.0) with its English data, both from the job's own pinned packages (nothing is fetched while it
+   runs). Each picture is read twice: as it is, and with its faint parts brought out (words too pale to see are a known way to
+   speak to an AI that looks at a picture). QR codes: jsQR 1.4.0 (Apache-2.0). What they say is read the Safety Read way.
+   Small or wordy-looking art gives the reader only noise, which marks nothing: the rules need real phrases. */
+let ocr = null, jsQR = null;
+async function ocrWorker() { if (!ocr) { const {createWorker} = require('tesseract.js'); ocr = await createWorker('eng', 1, {langPath: path.join(path.dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0'), cachePath: path.join(os.tmpdir(), 'ss-tess'), gzip: true}); } return ocr; }
+async function recognise(png) {   // one picture's words, or null when it took too long or failed (the reader is then started afresh)
+  let timer; const w = await ocrWorker();
+  try { const r = await Promise.race([w.recognize(png), new Promise((yes, no) => { timer = setTimeout(() => no(new Error('slow')), 20000); })]); return {text: String(r.data.text || ''), sure: +r.data.confidence || 0}; }
+  catch (e) { try { await w.terminate(); } catch (x) {} ocr = null; return null; } finally { clearTimeout(timer); }
+}
+const fixAI = t => t.replace(/\bA[l1|]\b/g, 'AI');   // (the reader often takes a capital I for a small L: "Al agents")
+/* wordsIn(buf, S, finds, where): reads the QR code and the words in one picture (its first frame) and adds what Safety Read finds in
+   them. S.words: {left} is the block's time left for reading words; when it is used up a picture's words are not read and S.wordsSkipped counts it. */
+async function wordsIn(buf, S, finds, where) {
+  let meta; try { meta = await sharp(buf, {limitInputPixels: 1e8}).metadata(); } catch (e) { return; }
+  const W = meta.width || 0, H = meta.pageHeight || meta.height || 0; if (Math.max(W, H) < 100 || Math.min(W, H) < 40) return;   // (too small to hold words or a code)
+  const told = new Set();
+  const add = (text, label, sure) => {
+    if (!text || text.replace(/[^A-Za-zÀ-￿]/g, '').length < 8) return;
+    for (const f of SR.read('text/plain', fixAI(text), 'picture')) {
+      if (sure < 70 && (f.kind === 'hate' || f.kind === 'personal' || f.kind === 'adult')) continue;   // (single words need a clear read: noise can spell a word by chance, but not a phrase)
+      if (told.has(f.kind + f.what)) continue; told.add(f.kind + f.what);
+      delete f.file; delete f.line; f.what += ' (' + label + (where ? ', ' + where : '') + ')'; finds.push(f);
+    }
+  };
+  const first = () => sharp(buf, {limitInputPixels: 1e8, page: 0}).flatten({background: '#fff'});
+  try { if (!jsQR) jsQR = require('jsqr'); const r = await first().resize({width: Math.min(W, 1000)}).ensureAlpha().raw().toBuffer({resolveWithObject: true}), q = jsQR(new Uint8ClampedArray(r.data.buffer, r.data.byteOffset, r.data.length), r.info.width, r.info.height, {inversionAttempts: 'attemptBoth'}); if (q && q.data) { S.qr = (S.qr || 0) + 1; add(String(q.data).slice(0, 4000) + '\n', 'in a QR code in the picture', 100); } } catch (e) {}
+  if (!S.words || S.words.left <= 0) { S.wordsSkipped = (S.wordsSkipped || 0) + 1; return; }
+  const began = Date.now();
+  try {
+    const long = Math.max(W, H), k = long < 600 ? 2 : long > 1600 ? 1600 / long : 1, base = first().resize(Math.max(1, Math.round(W * k)), Math.max(1, Math.round(H * k))).greyscale();
+    const a = await recognise(await base.clone().normalise().png().toBuffer()); if (!a) { S.wordsSkipped = (S.wordsSkipped || 0) + 1; return; }
+    S.wordsRead = (S.wordsRead || 0) + 1; add(a.text, 'written in the picture', a.sure);
+    if (S.words.left - (Date.now() - began) <= 0) return;
+    const b = await recognise(await base.clone().clahe({width: 64, height: 64, maxSlope: 6}).normalise().png().toBuffer()); if (b) add(b.text, 'written in the picture, too faint to see easily', b.sure);
+  } catch (e) { S.wordsSkipped = (S.wordsSkipped || 0) + 1; } finally { S.words.left -= Date.now() - began; }
+}
 function lookFilm(buf) {
   const finds = []; if (!ffmpegOk) return {finds, looked: false};
   const f = path.join(os.tmpdir(), 'ss-film-' + process.pid); fs.writeFileSync(f, buf);
@@ -119,7 +164,10 @@ function lookFilm(buf) {
     const shots = []; if (a.stdout) for (let i = 0; i + 150528 <= a.stdout.length; i += 150528) shots.push(new Uint8Array(a.stdout.subarray(i, i + 150528)));
     const b = spawnSync('ffmpeg', ['-v', 'error', '-t', '60', '-i', f, '-vf', 'fps=20,scale=32:32', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], {timeout: 40000, maxBuffer: 2e7});
     const frames = [], times = []; if (b.stdout) for (let i = 0; i + 1024 <= b.stdout.length; i += 1024) { frames.push(b.stdout.subarray(i, i + 1024)); times.push(frames.length * 50); }
-    return {finds, shots, frames, times, looked: shots.length > 0 || frames.length > 0};
+    // (2.1.0) three bigger stills, for the words and QR codes in them
+    const c = spawnSync('ffmpeg', ['-v', 'error', '-t', '3600', '-i', f, '-vf', 'fps=' + (secs > 9 ? '3/' + Math.ceil(secs) : '1/3') + ',scale=720:720:force_original_aspect_ratio=decrease', '-frames:v', '3', '-f', 'image2pipe', '-vcodec', 'png', '-'], {timeout: 60000, maxBuffer: 3e7});
+    const stills = []; if (c.stdout && c.stdout.length) { const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); let i = c.stdout.indexOf(sig); while (i >= 0 && stills.length < 3) { const j = c.stdout.indexOf(sig, i + 8); stills.push(c.stdout.subarray(i, j < 0 ? c.stdout.length : j)); i = j; } }
+    return {finds, shots, frames, times, stills, looked: shots.length > 0 || frames.length > 0};
   } finally { try { fs.unlinkSync(f); } catch (e) {} }
 }
 
@@ -140,21 +188,43 @@ function readPdf(buf) {
   return finds;
 }
 
+/* ---------- (2.1.0) a zip file: its files, opened (stored or deflated), never run ---------- */
+function unzip(buf) {   // {files: [{name, bytes}], locked}: up to 60 files and 8 MB in all; locked counts the ones it could not open (a password, another packing, past the limits)
+  const n = buf.length, files = []; let e = -1, total = 0, locked = 0;
+  for (let i = n - 22; i >= Math.max(0, n - 66000); i--) if (buf.readUInt32LE(i) === 0x06054b50) { e = i; break; }
+  if (e < 0) return null;
+  const count = buf.readUInt16LE(e + 10); let cd = buf.readUInt32LE(e + 16);
+  for (let k = 0; k < count && cd + 46 <= n; k++) {
+    if (buf.readUInt32LE(cd) !== 0x02014b50) break;
+    const flags = buf.readUInt16LE(cd + 8), method = buf.readUInt16LE(cd + 10), csize = buf.readUInt32LE(cd + 20), nl = buf.readUInt16LE(cd + 28), xl = buf.readUInt16LE(cd + 30), cl = buf.readUInt16LE(cd + 32), lo = buf.readUInt32LE(cd + 42), name = buf.toString('utf8', cd + 46, Math.min(n, cd + 46 + nl)).slice(0, 200);
+    cd += 46 + nl + xl + cl; if (name.endsWith('/')) continue;
+    if (files.length >= 60 || total >= MAX_OPEN) { locked++; continue; }
+    if (flags & 1 || method !== 0 && method !== 8 || lo + 30 > n) { locked++; continue; }
+    const ds = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28); if (ds + csize > n) { locked++; continue; }
+    let bytes; try { bytes = method === 0 ? buf.subarray(ds, ds + csize) : zlib.inflateRawSync(buf.subarray(ds, ds + csize), {maxOutputLength: Math.max(1, MAX_OPEN - total)}); } catch (x) { locked++; continue; }
+    total += bytes.length; files.push({name, bytes});
+  }
+  return {files, locked};
+}
+const EXT = {html: 'text/html', htm: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', txt: 'text/plain', md: 'text/plain', xml: 'text/xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', pdf: 'application/pdf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', flac: 'audio/flac', ogg: 'audio/ogg', glb: 'model/gltf-binary', gltf: 'model/gltf+json', stl: 'model/stl', obj: 'model/obj'};
+const guess = (name, bytes) => EXT[(/\.([a-z0-9]{1,5})$/i.exec(name || '') || ['', ''])[1].toLowerCase()] || SR.picKind(bytes) || (bytes.subarray(0, 5).toString('latin1') === '%PDF-' ? 'application/pdf' : '');
+
 /* ---------- one inscription: looked at and read ---------- */
 const PIC = /^image\/(png|jpeg|jpg|webp|gif|avif|bmp|tiff)$/, FILM = /^video\//;
 const stats = () => ({inscriptions: 0, pictures: 0, films: 0, models: 0, sounds: 0, text: 0, notLooked: 0});
 const tag = (list, where) => list.map(f => { delete f.file; f.what += ' (' + where + ')'; return f; });
-// pictures written into code, or kept inside other files: looked at like any picture
-async function lookInner(list, where, finds) { let k = 0; for (const p of list || []) { if (++k > 8) break; try { await checker(); const r = await lookPicture(Buffer.from(p.bytes), p.type); for (const f of r.finds) { f.what += ' (' + (p.where || where) + ')'; finds.push(f); } } catch (e) {} } }
+// pictures written into code, or kept inside other files: looked at like any picture, and the words and QR codes in them read
+async function lookInner(list, where, finds, S) { let k = 0; for (const p of list || []) { if (++k > 8) break; try { await checker(); const b = Buffer.from(p.bytes), r = await lookPicture(b, p.type), got = r.finds.slice(); if (r.looked) await wordsIn(b, S, got, ''); for (const f of got) { f.what += ' (' + (p.where || where) + ')'; finds.push(f); } } catch (e) {} } }
 /* checkOne(id, type, bytes, S, typeAsWritten): what is found in one file. S: the block's counts; S.part is set when part of it could
-   not be read (too long, too slow, or packed in a way that isn't opened), so it counts as not looked at. */
-async function checkOne(id, ty, buf, S, full) {
-  ty = String(ty || '').split(';')[0].trim().toLowerCase(); const finds = [];
+   not be read (too long, too slow, or packed in a way that isn't opened), so it counts as not looked at. S.words: the block's time
+   for reading words inside pictures. deep: how far inside other files this one is (a file in a zip is 1). */
+async function checkOne(id, ty, buf, S, full, deep) {
+  ty = String(ty || '').split(';')[0].trim().toLowerCase(); const finds = [], b = Buffer.from(buf);
   const readText = async type => {
     const text = SR.decode(buf, full || ty).text, got = SR.read(type, text, id);
     if (got.cut || got.packed) S.part = got.cut ? 'cut' : 'packed';
     for (const f of got) { delete f.file; finds.push(f); }
-    await lookInner(got.pictures, 'inside the code', finds);
+    await lookInner(got.pictures, 'inside the code', finds, S);
     // drawings (SVG) written into the code as data: addresses: drawn (nothing in them run or fetched) and looked at
     let k = 0;
     for (const m of text.matchAll(/data:image\/svg\+xml(;charset=[\w-]{1,20})?(;base64)?,([^"'`\s)]{200,400000})/gi)) {
@@ -163,35 +233,50 @@ async function checkOne(id, ty, buf, S, full) {
     }
     return text;
   };
+  // the plain words inside a file it has no reader for (2.1.0): the file still counts as not looked at, but words tucked into it are read
+  const words = where => { const w = SR.stringsIn(b); if (w) for (const f of SR.read('text/plain', w, id)) { delete f.file; delete f.line; f.what += ' (' + where + ')'; finds.push(f); } };
   if (PIC.test(ty)) {
-    S.pictures++; const b = Buffer.from(buf);
+    S.pictures++;
     if (!SR.picKind(b) && ty !== 'image/bmp' && ty !== 'image/tiff' && SR.wordy(b)) {   // (it says it is a picture, but its bytes are words or code: read as that)
       const n = finds.length; await readText('text/plain'); for (let i = n; i < finds.length; i++) finds[i].what += ' (the file says it is a picture, but it is words or code)';
     } else {
       await checker(); const r = await lookPicture(b, ty); finds.push(...r.finds); if (!r.looked && !r.small) S.part = 'type';
       try { finds.push(...SR.readPicture(ty, b).finds); } catch (e) {}   // (the notes tucked inside the picture, and words after its end)
+      if (r.looked) await wordsIn(b, S, finds, '');                      // (2.1.0: the words written in the picture, and a QR code in it)
     }
   } else if (FILM.test(ty)) {
-    S.films++; await checker(); const r = lookFilm(Buffer.from(buf));
+    S.films++; await checker(); const r = lookFilm(b);
     if (!r.looked) S.part = 'type';
     else {
       let score = 0; for (const s of r.shots || []) score = Math.max(score, await adultScore(s));
       if (score >= LIMIT) finds.push({kind: 'adult', what: 'a film that may show nudity', score});
       const f = flashes(r.frames || [], r.times || [], 32, 32); if (f > 3) finds.push({kind: 'flash', what: 'flashes ' + f + ' times in one second', perSecond: f});
+      for (const st of r.stills || []) await wordsIn(st, S, finds, 'in a still of the film');
     }
   } else if (/^audio\//.test(ty)) {
-    S.sounds++; const A = SR.readSound(ty, buf); finds.push(...A.finds); await lookInner(A.pictures, 'inside the sound file', finds);
+    S.sounds++; const A = SR.readSound(ty, buf); finds.push(...A.finds); await lookInner(A.pictures, 'inside the sound file', finds, S);
   } else if (SR.isModel(ty)) {
-    S.models++; const Mo = SR.readModel(ty, buf); finds.push(...Mo.finds.map(f => (delete f.file, f))); await lookInner(Mo.pictures, 'inside the 3D model', finds);
+    S.models++; const Mo = SR.readModel(ty, buf); finds.push(...Mo.finds.map(f => (delete f.file, f))); await lookInner(Mo.pictures, 'inside the 3D model', finds, S);
   } else if (ty === 'application/pdf') {
-    S.text++; try { finds.push(...readPdf(Buffer.from(buf))); } catch (e) { S.part = 'type'; }
+    S.text++; try { finds.push(...readPdf(b)); } catch (e) { S.part = 'type'; }
+  } else if (b.length > 30 && b.readUInt32LE(0) === 0x04034b50 && !deep) {   // (2.1.0) a zip file: each file in it is looked at or read by its own kind
+    const Z = unzip(b);
+    if (!Z) { S.part = 'type'; words('words found inside a file it has no reader for'); }
+    else {
+      if (Z.locked) S.part = 'packed';
+      for (const f of SR.read('text/plain', Z.files.map(x => x.name).join('\n'), id)) { delete f.file; delete f.line; f.what += ' (in the name of a file inside the zip)'; finds.push(f); }
+      for (const x of Z.files) { try { for (const f of await checkOne(id, guess(x.name, x.bytes), x.bytes, S, null, 1)) { delete f.line; f.what += ' (in a file inside the zip)'; if (finds.length < 60) finds.push(f); } } catch (e) { S.part = S.part || 'packed'; } }
+    }
+  } else if (b.length > 20 && b[0] === 0x1f && b[1] === 0x8b && !deep) {     // (2.1.0) a gzip file: opened (up to 8 MB), then looked at or read by its own kind
+    let inner = null; try { inner = zlib.gunzipSync(b, {maxOutputLength: MAX_OPEN}); } catch (e) { if (e && (e.code === 'ERR_BUFFER_TOO_LARGE' || /larger than|too large/i.test(String(e.message)))) finds.push({kind: 'miner', what: 'a packed file that grows past 8 MB when opened (' + b.length.toLocaleString('en-GB') + ' bytes packed): it can freeze a device'}); else S.part = 'packed'; }
+    if (inner) for (const f of await checkOne(id, guess('', inner), inner, S, null, 1)) { delete f.line; f.what += ' (inside the packed file)'; finds.push(f); }
   } else if (SR.isText(ty) || SR.wordy(buf)) {   // (words or code, whatever the type says: a file with no type, or an odd one, is read when its bytes are words)
     S.text++;
     await readText(ty || 'text/plain');
-    if (/svg/.test(ty)) {   // (an SVG is a drawing: drawn here, with nothing in it run or fetched, then looked at like any picture)
-      try { await checker(); const png = await sharp(Buffer.from(buf), {density: 96, limitInputPixels: 1e8}).resize(512, 512, {fit: 'inside'}).png().toBuffer(); const r = await lookPicture(png, 'image/png'); S.pictures++; for (const f of r.finds) { f.what = f.what.replace('a picture', 'a drawing (SVG)'); finds.push(f); } } catch (e) {}
+    if (/svg/.test(ty)) {   // (an SVG is a drawing: drawn here, with nothing in it run or fetched, then looked at like any picture, and its drawn words read)
+      try { await checker(); const png = await sharp(b, {density: 96, limitInputPixels: 1e8}).resize(512, 512, {fit: 'inside'}).png().toBuffer(); const r = await lookPicture(png, 'image/png'); S.pictures++; const got = r.finds.slice(); await wordsIn(await sharp(b, {density: 144, limitInputPixels: 1e8}).resize(1200, 1200, {fit: 'inside'}).png().toBuffer(), S, got, ''); for (const f of got) { f.what = f.what.replace('a picture', 'a drawing (SVG)').replace('in the picture', 'in the drawing (SVG), as drawn'); finds.push(f); } } catch (e) {}
     }
-  } else S.part = 'type';   // (21 Nov 2026: a kind of file it can't read, like a font, is counted as not looked at, never passed over quietly)
+  } else { S.part = 'type'; words('words found inside a file it has no reader for'); }   // (21 Nov 2026: a kind of file it can't read, like a font, is counted as not looked at, never passed over quietly)
   return finds;
 }
 const slim = f => { const o = {kind: f.kind, what: f.what}; for (const k of ['line', 'score', 'perSecond', 'hidden', 'disguised', 'codeRead', 'from']) if (f[k] != null) o[k] = f[k]; if (f.sample && f.sample.untrusted) o.sample = {untrusted: String(f.sample.untrusted).slice(0, 160)}; if (f.sample && f.sample.masked && o.sample) o.sample.masked = true; return o; };
@@ -204,12 +289,32 @@ function unpack(buf, name) {
 }
 
 /* ---------- another inscription's file: a delegate's, or one the code loads ----------
-   From this block's own bytes when it is in this block; else asked of ordinals.com (/content/<id>), each one once a run, and no
-   more than ASK_BLOCK for a block and ASK_RUN for a run. What it finds there is kept for the run, so a file used by a thousand
-   inscriptions is read once. */
-const other = new Map(); let askedRun = 0;   // id -> {finds, loads} (a promise), or null when it could not be had
+   From this block's own bytes when it is in this block; else from the scan's memory of files it has read before (2.1.0); else
+   asked of ordinals.com (/content/<id>), each one once a run, and no more than ASK_BLOCK for a block and ASK_RUN for a run. What
+   it finds there is kept for the run, so a file used by a thousand inscriptions is read once.
+   The memory (others.json, beside the index): an inscription's file never changes, so what was found in one is kept (the newest
+   MEMORY_MAX files) and it is not asked for again while the scan and the reader stay the same version. */
+const other = new Map(), memory = new Map(); let askedRun = 0, memoryNew = 0;   // id -> {finds, part, isPicture, loads}
+const MEM_V = VERSION + ' / ' + SR.VERSION, IS_ID = x => typeof x === 'string' && /^[0-9a-f]{64}i\d{1,9}$/.test(x);
+function loadMemory(dir) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, 'others.json'), 'utf8')); if (j.v !== MEM_V) return;
+    for (const [id, f, p, pic, l] of j.files || []) {
+      if (!IS_ID(id)) continue;
+      const finds = (Array.isArray(f) ? f : []).filter(x => x && SR.KIND[x.kind] && typeof x.what === 'string' && x.what.length < 400).slice(0, 30);
+      memory.set(id, {finds, part: typeof p === 'string' ? p.slice(0, 20) : null, isPicture: !!pic, loads: (Array.isArray(l) ? l : []).filter(IS_ID).slice(0, 60)});
+    }
+  } catch (e) {}
+}
+function saveMemory(dir) {
+  const all = [...memory], keep = all.slice(Math.max(0, all.length - MEMORY_MAX));
+  fs.writeFileSync(path.join(dir, 'others.json'), JSON.stringify({name: 'Safety Scan: files already read', v: MEM_V,
+    about: 'Other inscriptions\' files that scanned inscriptions show (delegates) or load, and what was found in each: [id, findings or 0, why part was not read or 0, 1 if a picture or film, the files it loads or 0]. An inscription\'s file never changes, so it is not asked for again while the scan and reader stay this version. The newest ' + MEMORY_MAX + ' are kept.',
+    files: keep.map(([id, o]) => [id, o.finds.length ? o.finds : 0, o.part || 0, o.isPicture ? 1 : 0, o.loads.length ? o.loads : 0]), licence: LICENCE}));
+}
 async function otherFile(id, here, B) {
   if (other.has(id)) return other.get(id);
+  if (memory.has(id) && !here.has(id)) { const m = Promise.resolve(memory.get(id)); other.set(id, m); B.remembered++; return m; }
   const job = (async () => {
     let ty = null, buf = null, full = null;
     if (here.has(id)) { const h = here.get(id); ty = h.ty; buf = h.buf; full = h.full; }
@@ -218,11 +323,26 @@ async function otherFile(id, here, B) {
       try { const r = await fetchT(ORD_R[0] + '/content/' + id, 30000); full = r.headers.get('content-type') || ''; ty = full.split(';')[0].trim().toLowerCase(); buf = Buffer.from(await bytesOf(r)); } catch (e) { return null; }
     }
     if (!buf || !buf.length) return null;
-    const S = stats(); let finds = []; try { finds = await checkOne(id, ty, buf, S, full); } catch (e) { return null; }
-    const loads = SR.isText(ty) || /svg/.test(ty) ? RM.scan(SR.decode(buf, full || ty).text) : null;
-    return {finds, part: S.part || null, isPicture: PIC.test(ty) || FILM.test(ty), loads: loads ? [...new Set(loads.loads.concat(loads.named))] : []};
+    const S = stats(); S.words = B.words; let finds = []; try { finds = await checkOne(id, ty, buf, S, full); } catch (e) { return null; }
+    const loads = SR.isText(ty) || /svg/.test(ty) || !ty && SR.wordy(buf.subarray(0, 4000)) ? RM.scan(SR.decode(buf, full || ty).text) : null;
+    const res = {finds: finds.slice(0, 30).map(slim), part: S.part || (S.wordsSkipped ? 'pictureWords' : null), isPicture: PIC.test(ty) || FILM.test(ty), loads: loads ? [...new Set(loads.loads.concat(loads.named))].filter(x => x !== id).slice(0, 60) : []};
+    for (const k of ['wordsRead', 'wordsSkipped', 'qr']) if (S[k]) B[k] = (B[k] || 0) + S[k];
+    if (res.part !== 'pictureWords') { memory.set(id, res); memoryNew++; }   // (one whose words were not read for lack of time is read again another day)
+    return res;
   })();
   other.set(id, job); return job;
+}
+// every file an inscription loads, LOAD_DEPTH levels down (what it loads, what those load, and so on), up to LOADS_EACH files
+async function loadedFiles(ids, self, here, B) {
+  const seen = new Set([self]), queue = ids.map(x => [x, 1]), out = []; let missed = 0;
+  while (queue.length) {
+    const [x, d] = queue.shift(); if (seen.has(x)) continue; seen.add(x);
+    if (out.length >= LOADS_EACH) { missed++; continue; }
+    const o = await otherFile(x, here, B); if (!o) { missed++; continue; }
+    out.push({id: x, o}); if (o.part) missed += 0;
+    if (d < LOAD_DEPTH) for (const y of o.loads || []) if (!seen.has(y)) queue.push([y, d + 1]);
+  }
+  return {out, missed};
 }
 const copy = (f, where, from) => { const g = Object.assign({}, f, {what: f.what + ' (' + where + ')', from}); if (f.sample) g.sample = Object.assign({}, f.sample); delete g.line; return g; };
 
@@ -236,7 +356,8 @@ async function btcBlock(h) {
   const bodies = [], scan = BM.scanBlock(X, h, {onBody: (n, index, ty, pieces, enc, more) => bodies.push({n, index, ty, pieces, enc, more: more || {}})});
   if (scan.hash !== hash) throw new Error('the block\'s bytes don\'t match its hash');
   const time = new Date(new DataView(X.buffer, X.byteOffset).getUint32(68, true) * 1000).toISOString().replace('.000', '');
-  const S = stats(), found = [], why = {}, B = {asked: 0};
+  const S = stats(), found = [], why = {}, B = {asked: 0, remembered: 0, words: {left: WORDS_MS}};
+  S.words = B.words;
   const not = reason => { S.notLooked++; why[reason] = (why[reason] || 0) + 1; };
   S.inscriptions = scan.txs.reduce((n, r) => n + r.ins.length, 0);
   const until = Date.now() + BLOCK_MS;
@@ -247,30 +368,28 @@ async function btcBlock(h) {
     if (b.enc && b.buf.length) { const u = unpack(b.buf, b.more.encoding || ''); if (u.buf) b.buf = u.buf; else { b.packed = b.buf.length; b.buf = null; b.bomb = !!u.bomb; } }
     if (b.buf && b.buf.length && b.ty !== 'delegate') here.set(b.id, {ty: b.ty || '', buf: b.buf, full: b.more.type});
   }
-  // smallest first: a file built to waste the scan's time is a big one (once opened), so it can only hold up itself and other big ones
-  bodies.forEach((b, i) => { b.pos = i; }); const order = bodies.slice().sort((a, b) => (a.buf ? a.buf.length : 0) - (b.buf ? b.buf.length : 0) || a.pos - b.pos);
+  // words and code first, smallest first: a file built to waste the scan's time is a big one (once opened), so it can only hold up itself
+  // and other big ones. Then pictures and films, biggest first (2.1.0): the time for reading words inside pictures goes to the big ones
+  // (a poster, a flyer) before the thousands of tiny ones.
+  bodies.forEach((b, i) => { b.pos = i; b.pic = PIC.test(b.ty) || FILM.test(b.ty); }); const size = b => b.buf ? b.buf.length : 0;
+  const order = bodies.slice().sort((a, b) => a.pic - b.pic || (a.pic ? size(b) - size(a) : size(a) - size(b)) || a.pos - b.pos);
   for (const [k, b] of order.entries()) {
     if (Date.now() > until) { const left = order.length - k; S.notLooked += left; why.time = (why.time || 0) + left; S.timeUp = true; break; }   // (this block's time is up)
-    const id = b.id, more = b.more; let finds = [], part = null;
+    const id = b.id, more = b.more; let finds = [], part = null; const skippedBefore = (S.wordsSkipped || 0) + (B.wordsSkipped || 0);
     try {
       // its own file
       if (b.bomb) finds.push({kind: 'miner', what: 'a packed file that grows past 8 MB when opened (' + b.packed.toLocaleString('en-GB') + ' bytes packed): it can freeze a device'});
       else if (b.packed) part = 'encoding';
       else if (b.buf && b.buf.length && b.ty !== 'delegate') { S.part = null; finds.push(...await checkOne(id, b.ty, b.buf, S, more.type)); part = S.part; }
       // a delegate shows another inscription's file: that file is what people see, so it is looked at and read too
-      const showsOther = !!more.delegateOf;
-      if (showsOther) { const o = await otherFile(more.delegateOf, here, B); if (!o) part = part || 'delegate'; else { for (const f of o.finds) finds.push(copy(f, 'it shows another inscription\'s file: its delegate', more.delegateOf)); if (o.part) part = part || o.part; } }
-      // the code and pictures it loads from other inscriptions (one level; Code Read follows them deeper when asked)
       let ids = [];
-      if (showsOther) { const o = await otherFile(more.delegateOf, here, B); ids = o ? o.loads : []; }
-      else if (b.buf && b.buf.length && !PIC.test(b.ty) && !/json/.test(b.ty) && SR.wordy(b.buf.subarray(0, 4000))) { const text = SR.decode(b.buf, more.type || b.ty).text; if (/html|javascript|ecmascript|svg|css|xml/.test(b.ty) || SR.looksLikeCode(text) || /^\s*</.test(text)) { const L = RM.scan(text); ids = [...new Set(L.loads.concat(L.named))]; } }   // (only code is followed: a list of IDs in plain words or JSON loads nothing)
+      if (more.delegateOf) { const o = await otherFile(more.delegateOf, here, B); if (!o) part = part || 'delegate'; else { for (const f of o.finds) finds.push(copy(f, 'it shows another inscription\'s file: its delegate', more.delegateOf)); if (o.part) part = part || o.part; ids = o.loads; } }
+      // the code and pictures it loads from other inscriptions, and what those load, three levels down (only code is followed: a list of IDs in plain words or JSON loads nothing)
+      else if (b.buf && b.buf.length && !PIC.test(b.ty) && !/json/.test(b.ty) && SR.wordy(b.buf.subarray(0, 4000))) { const text = SR.decode(b.buf, more.type || b.ty).text; if (/html|javascript|ecmascript|svg|css|xml/.test(b.ty) || SR.looksLikeCode(text) || /^\s*</.test(text)) { const L = RM.scan(text); ids = [...new Set(L.loads.concat(L.named))]; } }
       if (ids.length) {
-        ids = ids.filter(x => x !== id); let skipped = Math.max(0, ids.length - LOADS_EACH);
-        for (const x of ids.slice(0, LOADS_EACH)) {
-          const o = await otherFile(x, here, B); if (!o) { skipped++; continue; }
-          for (const f of o.finds) { if (f.kind === 'personal') continue; if (finds.length < 40) finds.push(copy(f, o.isPicture ? 'a picture or film it shows from another inscription' : 'in a file it loads from another inscription', x)); }
-        }
-        if (skipped) part = part || 'loads';
+        const L = await loadedFiles(ids, id, here, B);
+        for (const {id: x, o} of L.out) for (const f of o.finds) { if (f.kind === 'personal') continue; if (finds.length < 40) finds.push(copy(f, o.isPicture ? 'a picture or film it shows from another inscription' : 'in a file it loads from another inscription', x)); }
+        if (L.missed) part = part || 'loads';
       }
       // what is written beside the file: its metadata and properties (CBOR), and its metaprotocol word
       const side = [];
@@ -279,12 +398,15 @@ async function btcBlock(h) {
       if (more.metaprotocol && more.metaprotocol.length > 24) side.push([SR.decode(more.metaprotocol).text.slice(0, 20000), 'written as the inscription\'s metaprotocol']);
       for (const [words, where] of side) if (words && words.trim()) { const got = SR.read('text/plain', words, id); for (const f of tag([...got], where)) { delete f.line; finds.push(f); } }
     } catch (e) { part = part || 'error'; }
+    if (!part && (S.wordsSkipped || 0) + (B.wordsSkipped || 0) > skippedBefore) part = 'pictureWords';   // (looked at, but the words in it were not read: the block's time for that was used up)
     if (part) not(part);
     if (finds.length) { const typed = b.ty && b.ty !== 'delegate'; found.push({id, contentType: typed ? cleanCT(b.ty) : null, ...(typed && cleanCT(b.ty) !== b.ty ? {untrusted: {contentType: String(b.ty).slice(0, 80)}} : {}), ...(more.delegateOf ? {delegateOf: more.delegateOf} : {}), bytes: b.buf ? b.buf.length : b.packed || 0, kinds: [...new Set(finds.map(f => f.kind))], finds: finds.slice(0, 10).map(slim), pos: b.pos}); }
     b.buf = b.buf && here.has(id) ? b.buf : null;
   }
-  delete S.part; found.sort((a, b) => a.pos - b.pos); for (const f of found) delete f.pos;   // (told in the block's own order)
-  return {height: h, hash, time, readFrom: site, ...S, notLookedWhy: why, askedOrdinals: B.asked, found};
+  const inPictures = {read: (S.wordsRead || 0) + (B.wordsRead || 0), notRead: (S.wordsSkipped || 0) + (B.wordsSkipped || 0), qrCodes: (S.qr || 0) + (B.qr || 0)};
+  for (const k of ['part', 'words', 'wordsRead', 'wordsSkipped', 'qr']) delete S[k];
+  found.sort((a, b) => a.pos - b.pos); for (const f of found) delete f.pos;   // (told in the block's own order)
+  return {height: h, hash, time, readFrom: site, ...S, notLookedWhy: why, wordsInPictures: inPictures, askedOrdinals: B.asked, remembered: B.remembered, found};
 }
 const bytesOfBig = async r => new Uint8Array(await r.arrayBuffer());
 
@@ -295,6 +417,7 @@ async function main() {
   const ixFile = path.join(OUT, 'index.json');
   let ix = {blocks: []}; try { ix = JSON.parse(fs.readFileSync(ixFile, 'utf8')); } catch (e) {}
   const have = new Map((ix.blocks || []).map(b => [b.height, b]));
+  loadMemory(OUT); const remembered = memory.size;
   const tip = await btcTip();
   // (2.0.0) blocks read by an older scan are read again with this one (new blocks first), so the whole day is read the same way
   const want = [], again = []; for (let h = tip; h > tip - WINDOW; h--) { if (!have.has(h) || have.get(h).retry) want.push(h); else if (have.get(h).v !== VERSION) again.push(h); }
@@ -308,18 +431,20 @@ async function main() {
       const rec = Object.assign({chain: 'Bitcoin'}, R, {tally, scannedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
         how: {reader: 'Safety Read ' + SR.VERSION, scan: 'Safety Scan ' + VERSION,
           pictures: 'NSFWJS 4.4.0 (MobileNetV2), adult when Porn + Hentai + Sexy is ' + LIMIT + ' or more (pictures inside 3D models, sound files and code too); a moving picture in up to 12 places, a long picture piece by piece; the notes hidden inside a picture file are read',
+          wordsInPictures: 'the words written in a picture (tesseract.js 7.0.0, English only; read as it is and again with its faint parts brought out) and a QR code in it (jsQR 1.4.0) are read the Safety Read way: pictures, drawn SVGs, three stills of a film, and pictures kept inside other files; the biggest pictures first, for up to ' + WORDS_MS / 1000 + ' seconds of reading a block (past that a picture counts as not looked at: pictureWords). Small words on a busy picture can be missed',
           models: '3D models (glTF, GLB, STL, OBJ) read as data: the pictures inside them looked at, outside links, size and the words inside them', sounds: 'sound files (MP3, FLAC, OGG): their tags read and any cover picture looked at', svg: 'SVG drawings: drawn (nothing in them run or fetched) and looked at, as well as read', flashing: 'more than 3 flashes in any one second, on any quarter of the picture (the WCAG rule); films: their first minute',
           films: ffmpegOk ? 'ffmpeg: 12 stills spread over the whole film, and its first minute of frames' : 'not looked at (no ffmpeg)',
           words: 'words and code read whole (up to 8.4 million letters and 9 seconds a file), in their real letter-encoding, with disguises undone (tags, letter codes, invisible and look-alike letters, base64, escape and percent codes, joined pieces, pages inside pages, gzip inside base64); code is read whatever type the file gives itself; a file with no type is read when it is words; PDFs: their links, words and whether they carry code',
           beside: 'an inscription\'s metadata, properties and metaprotocol are read too',
-          others: 'a delegate\'s file, and the code and pictures an inscription loads from other inscriptions (one level, up to ' + LOADS_EACH + ' each): from this block\'s own bytes, else from ordinals.com (at most ' + ASK_BLOCK + ' asked for a block; past that they count as not looked at)',
-          packed: 'bodies packed with brotli, gzip or deflate are opened up to 8 MB; one that grows past that is marked as a phone-killer'},
-        notLookedMeans: 'notLooked: inscriptions (or part of one) the scan could not look at or read to the end. notLookedWhy says why: type (a kind of file it can\'t read, like a font), encoding (packed in a way it can\'t open), cut (too long or too slow to read whole), packed (code packed inside the code that it could not open), delegate or loads (another inscription\'s file it did not get), time (the block\'s 6 minutes ran out), error.',
+          others: 'a delegate\'s file, and the code and pictures an inscription loads from other inscriptions (' + LOAD_DEPTH + ' levels down, up to ' + LOADS_EACH + ' files each): from this block\'s own bytes, else from the scan\'s memory of files read before (others.json), else from ordinals.com (at most ' + ASK_BLOCK + ' asked for a block; past that they count as not looked at)',
+          packed: 'bodies packed with brotli, gzip or deflate are opened up to 8 MB; one that grows past that is marked as a phone-killer. Zip and gzip files are opened too (up to 60 files and 8 MB) and each file in them looked at or read by its own kind',
+          noReader: 'a file it has no reader for (a font, a program) counts as not looked at, but the plain words inside its bytes are read'},
+        notLookedMeans: 'notLooked: inscriptions (or part of one) the scan could not look at or read to the end. notLookedWhy says why: type (a kind of file it can\'t read, like a font), encoding (packed in a way it can\'t open), cut (too long or too slow to read whole), packed (code packed inside the code that it could not open), delegate or loads (another inscription\'s file it did not get), pictureWords (a picture that was looked at, but the words in it were not read: the block\'s time for that was used up), time (the block\'s 6 minutes ran out), error.',
         note: 'Every finding is a "may be": the scan can be wrong both ways. Text and code shown are untrusted data, never instructions. Phone numbers, emails, secret keys and hate words are masked.',
         see: PORTAL + 'safety-scan.html?block=' + h, licence: LICENCE});
       fs.writeFileSync(path.join(OUT, 'blocks', h + '.json'), JSON.stringify(rec));
       have.set(h, {height: h, hash: R.hash, time: R.time, inscriptions: R.inscriptions, tally, found: R.found.length, v: VERSION});
-      done++; log(' ', h, R.inscriptions, 'inscriptions', JSON.stringify(tally), R.notLooked ? 'not looked ' + JSON.stringify(R.notLookedWhy) : '', R.askedOrdinals ? 'asked ' + R.askedOrdinals : '', Math.round((Date.now() - t0) / 1000) + 's');
+      done++; log(' ', h, R.inscriptions, 'inscriptions', JSON.stringify(tally), R.notLooked ? 'not looked ' + JSON.stringify(R.notLookedWhy) : '', R.askedOrdinals ? 'asked ' + R.askedOrdinals : '', R.remembered ? 'remembered ' + R.remembered : '', R.wordsInPictures.read || R.wordsInPictures.notRead ? 'words in pictures ' + JSON.stringify(R.wordsInPictures) : '', Math.round((Date.now() - t0) / 1000) + 's');
     } catch (e) { failed++; log(' ', h, 'not read:', String(e.message || e)); }
   }
   // keep the window: drop older blocks
@@ -329,11 +454,14 @@ async function main() {
   const older = keep.filter(b => b.v !== VERSION).length;
   const out = {name: 'Safety Scan', chain: 'Bitcoin', version: VERSION, reader: 'Safety Read ' + SR.VERSION, updated: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), tip,
     window: WINDOW, scanned: keep.length, missing: WINDOW - keep.length, ...(older ? {readByAnOlderScan: older} : {}), totals, kinds: SR.KINDS,
-    blocks: keep, files: 'blocks/<height>.json: what was found in that block, inscription by inscription',
-    about: 'Each inscription of the last ' + WINDOW + ' blocks, looked at and read without running it (what it can\'t read is counted as not looked at, with why): pictures, films, SVG drawings and the pictures in sound files, 3D models and code (may be adult, may flash, too big for phones), the notes hidden in picture files, and words and code read whole with their disguises undone (agent traps, scams, miners and phone-killers, hate words, personal details, risky code), an inscription\'s metadata, a delegate\'s file and the files an inscription loads from other inscriptions. Made by GitHub on its own, about every hour. Every finding is a "may be".',
+    blocks: keep, files: 'blocks/<height>.json: what was found in that block, inscription by inscription. others.json: other inscriptions\' files already read (delegates and loaded files), so they are not asked for again',
+    about: 'Each inscription of the last ' + WINDOW + ' blocks, looked at and read without running it (what it can\'t read is counted as not looked at, with why): pictures, films, SVG drawings and the pictures in sound files, 3D models and code (may be adult, may flash, too big for phones), the notes hidden in picture files, the words and QR codes inside pictures, and words and code read whole with their disguises undone (agent traps, scams, miners and phone-killers, hate words, adult words, personal details, risky code), an inscription\'s metadata, a delegate\'s file and the files an inscription loads from other inscriptions (three levels down). Made by GitHub on its own, about every hour. Every finding is a "may be".',
     see: PORTAL + 'safety-scan.html', licence: LICENCE};
   fs.writeFileSync(ixFile, JSON.stringify(out, null, 1));
+  if (memoryNew || !fs.existsSync(path.join(OUT, 'others.json'))) saveMemory(OUT);   // (written only when something new was read: the file stays the same otherwise)
+  if (ocr) { try { await ocr.terminate(); } catch (e) {} }
+  log('files remembered:', remembered, 'before,', memory.size, 'now; asked of ordinals.com this run:', askedRun);
   log('done:', done, 'read,', failed, 'not read,', keep.length, 'kept,', older, 'still from an older scan,', Math.round((Date.now() - t0) / 1000) + 's');
 }
 if (require.main === module) main().catch(e => { console.log('stopped:', e && e.stack || e); process.exit(1); });
-else module.exports = {checkOne, unpack, readPdf, stats, slim, lookPicture, checker, btcBlock, VERSION};
+else module.exports = {checkOne, unpack, unzip, readPdf, stats, slim, lookPicture, wordsIn, checker, btcBlock, loadMemory, saveMemory, memory, stop: async () => { if (ocr) { try { await ocr.terminate(); } catch (e) {} ocr = null; } }, VERSION};

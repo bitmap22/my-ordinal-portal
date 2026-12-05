@@ -4,6 +4,8 @@
 # a day) are kept on the safety-scan branch, one JSON file a block. Free: GitHub runs it.
 # (5 Dec 2026, Safety Scan 2.0.0) It also reads an inscription's metadata, a delegate's file and the files an inscription loads from other
 # inscriptions (from the block's own bytes, else a few asked of ordinals.com), the notes inside pictures, and words in their disguises.
+# (2.1.0) And the words and QR codes inside pictures (tesseract.js and jsQR, from the job's own pinned packages), zip files, and it keeps a
+# memory of other inscriptions' files already read (others.json), so the same file is not asked for every hour.
 # The keeper (keeper.yml) also starts it when its last run is over an hour old. © 2026 bitmap22. All rights reserved.
 #
 # (21 Nov 2026) Two jobs, so the scan can never write anywhere:
@@ -61,7 +63,8 @@ jobs:
       - name: Get the picture checker
         if: steps.due.outputs.go == 'true'
         run: |
-          cd .github/safety-scan && npm ci --no-audit --no-fund
+          # (5 Dec 2026) install scripts off: the packages (pinned in the lock file, each checked against its fingerprint) are only unpacked, none runs anything while it installs
+          cd .github/safety-scan && npm ci --ignore-scripts --no-audit --no-fund
           command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
       - name: Get the last scan (to read only)
         if: steps.due.outputs.go == 'true'
@@ -107,10 +110,10 @@ jobs:
       - name: Check the results are only the scan's JSON files
         run: |
           mkdir -p new && cd new
-          # (only plain files named btc|doge/index.json or btc|doge/blocks/<number>.json: anything else stops the save)
+          # (only plain files named btc|doge/index.json, btc|doge/others.json (the scan's memory of files already read) or btc|doge/blocks/<number>.json: anything else stops the save)
           kinds=$(tar -tvzf ../in/scan.tgz | awk '{print substr($1,1,1)}' | sort -u | tr -d '\n')
           if [ -n "$kinds" ] && [ "$kinds" != "-" ]; then echo "something that isn't a plain file"; exit 1; fi
-          odd=$(tar -tzf ../in/scan.tgz | grep -Ev '^(btc|doge)/(index\.json|blocks/[0-9]{1,9}\.json)$' || true)
+          odd=$(tar -tzf ../in/scan.tgz | grep -Ev '^(btc|doge)/(index\.json|others\.json|blocks/[0-9]{1,9}\.json)$' || true)
           if [ -n "$odd" ]; then echo "a file the scan doesn't make"; exit 1; fi
           tar -xzf ../in/scan.tgz --no-same-owner --no-same-permissions
           find . -type f -name '*.json' -print0 | xargs -0 -r -n 200 jq empty
