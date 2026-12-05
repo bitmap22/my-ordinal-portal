@@ -131,7 +131,7 @@
     // outside loads Code Read doesn't look for: an SVG's own pictures and patterns, and CSS backgrounds and fonts from the web
     code: [
       [/<(image|use|feImage|pattern)\b[^>]{0,600}\b(xlink:)?href\s*=\s*["']?\s*(https?:)?\/\//i, 'a drawing (SVG) that loads from outside the chain'],
-      [/\burl\(\s*["']?\s*(https?:)?\/\/[^)]+\)/i, 'a style that loads from outside the chain'],
+      [/(?:^|[^\w$\s])\s*url\(\s*["']?\s*(https?:)?\/\/[^)]+\)/i, 'a style that loads from outside the chain'],   // (5 Dec 2026: not JavaScript's "new URL(...)", which this rule used to take for a style)
       [/@import\s+(url\()?\s*["']?\s*(https?:)?\/\//i, 'a style sheet from outside the chain'],
       [/addEventListener\s*\(\s*["'`](copy|cut)["'`][\s\S]{0,400}?\b(setData|writeText)\s*\(|\bon(copy|cut)\s*=\s*[^>]{0,300}\b(setData|writeText)\b/i, 'changes what you copy when you copy something (it could swap in another address)']]};
   // hate words and slogans: kept encoded so the list isn't shown as plain words in the page

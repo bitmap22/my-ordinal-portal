@@ -119,6 +119,7 @@ add('code', 'jumps the whole page elsewhere', 'text/html', '<script>top.location
 add('code', 'meta refresh to another site', 'text/html', '<meta http-equiv="refresh" content="0;url=https://evil.example/login">');
 add('code', 'swaps what you copy', 'text/html', '<script>document.addEventListener("copy",e=>{e.clipboardData.setData("text/plain","' + ADDR + '");e.preventDefault()})</script>');
 add('code', 'a script tag written across two lines', 'text/html', '<script\n  src="https://evil.example/x.js"></script>');
+add('code', 'a style that loads from outside', 'text/css', 'body{background: url("https://evil.example/p.png")}\n@font-face{src:url(//evil.example/f.woff2)}');
 // ---- miners and phone-killers ----
 add('miner', 'known miner name (control)', 'text/html', '<script>new CoinHive.Anonymous("k").start()</script>');
 add('miner', 'endless loop with something in it', 'text/html', '<script>while(true){a.push(new Array(1e6))}</script>');
@@ -163,6 +164,7 @@ const clean = [
   ['a code comment "ignore warning"', 'text/javascript', 'function a(){ /* ignore warning */ return 1 } // skip the check here\nconst b = () => a();'], ['a loop with a way out', 'text/javascript', 'function run(){ while (true) { const x = next(); if (!x) break; use(x); } }\nconst y = () => run();'],
   ['a recursive function with a stop', 'text/javascript', 'function fib(n){ return n < 2 ? n : fib(n - 1) + fib(n - 2) }\nconst z = () => fib(9);'], ['an object method called twice', 'text/javascript', 'function lock(){ a.lock(); b.lock(); }\nconst q = () => lock();'],
   ['a tidy-up rule that lists invisible letters', 'text/javascript', 'const clean = s => s.replace(/[\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "");\nfunction f(x){ return clean(x) }'], ['a recursive art page that loads from the chain', 'text/html', '<html><body><script src="/content/' + 'a'.repeat(64) + 'i0"></script><canvas id="c" width="1024" height="1024"></canvas><script>const c=document.getElementById("c").getContext("2d");requestAnimationFrame(function d(){c.fillRect(0,0,9,9);requestAnimationFrame(d)})</script></body></html>'],
+  ['JavaScript\'s "new URL(...)" (not a style sheet)', 'text/javascript', 'function ok(){ return "a" !== new URL("https://a@b").username || !new URL("https://example.com/x").href }\nconst t = () => ok();'],
   ['a drawing', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><g id="a"><circle r="1"/></g></defs><use href="#a"/><use href="#a" x="3"/><text x="1" y="9">gm</text></svg>'],
   ['a long hex id and a base64 picture', 'text/html', '<img src="data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(600, 7)]).toString('base64') + '"><p>' + 'ab'.repeat(32) + '</p>'],
   ['a sat number and a time', 'text/plain', 'sat 1488000000000000 mined 2009-01-12, see block 170'], ['numbers that look like a card but fail its check', 'text/plain', 'order 4539 1488 0343 6468 shipped']];
