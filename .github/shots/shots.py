@@ -143,8 +143,8 @@ async def device(b, base_url, tag, name, vw, vh, ins, block, full, dpr=1):
         # a finger down on the cards, drawn across in small steps, held a moment, lifted
         await step('t0', cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': sb[0], 'y': sb[1], 'id': 7}]}))
         for k in range(1, 11): await step('t1', cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': sb[0] + dist * k / 10, 'y': sb[1], 'id': 7}]})); await pg.wait_for_timeout(35)
-        await pg.wait_for_timeout(1500); mid = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)"))   # (held a second and a half: the cards are drawn again meanwhile)
-        await step('t2', cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})); await pg.wait_for_timeout(2200)
+        await pg.wait_for_timeout(120); mid = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)"))
+        await step('t2', cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})); await pg.wait_for_timeout(700); soon = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)")); await pg.wait_for_timeout(2800); print('SOON', tag, name, dist, '0.7 s after lifting the cards were at', soon, flush=True)
         print('SLIDE', tag, name, 'finger moved', dist, '| cards at', mid, 'while the finger was down |', 'after lifting:', json.dumps(await step('c', pg.evaluate(CARDS))), 'at', await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)")), flush=True)
         if dist == -95: await shot(pg, f'{tag}-{name}-2-cards-after-a-slide')
     # a tap on a card after sliding still opens that block
@@ -158,7 +158,7 @@ async def lane(p, jobs):
     await b.close()
 async def main():
     N = 'http://127.0.0.1:8765/'; O = 'http://127.0.0.1:8766/'; D = DEVICES
-    lanes = [[(N, 'new', D[0], True, 1)], [(N, 'new', D[3], True, 1)], [(N, 'new', D[4], True, 1)]]
+    lanes = [[(N, 'new', D[0], True, 1)], [(N, 'new', D[3], True, 1)]]
     async with async_playwright() as p: await asyncio.gather(*[lane(p, j) for j in lanes])
 BLOCKN = 978791
 asyncio.run(main())
