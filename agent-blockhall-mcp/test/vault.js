@@ -69,6 +69,11 @@ ok('the block: one SegWit vault opened', R.opened.length === 1 && R.opened[0].tx
 ok('the block: two spends that may open a written-out vault', R.mayOpen.length === 2 && R.mayOpen[0].tx === OPEN_PQB && R.mayOpen[0].spends.txid === VAULT_PQB && R.mayOpen[1].tx === OPEN_LEG && R.mayOpen[1].spends.txid === VAULT_LEG);
 ok('the block: its place in the block is counted from the second transaction', R.opened[0].n === 2 && R.made[0].n === 3);
 ok('it says what it does not say', /does not say the lock is safe/.test(R.note));
+ok('nothing in the block is listed as an unknown big lock', Array.isArray(R.unknown) && R.unknown.length === 0);
+// a big written-out lock of no known design (a real one with one opcode changed) is listed as unknown, never as a vault
+{ const X = Uint8Array.from(Buffer.from(FX[MAKE_PQB], 'hex')), T = V.readTx(X, 0); X[T.outs[0].spk[0]] = 0x75;   // (its first opcode, DEPTH, made DROP)
+  const B2 = Uint8Array.from(Buffer.concat([Buffer.alloc(80), Buffer.from([2]), Buffer.from(FX[VAULT_SW], 'hex'), Buffer.from(X)])), R2 = V.scanBlock(B2);
+  ok('a changed lock is not a vault, and is listed as unknown', R2.made.length === 0 && R2.unknown.length === 1 && R2.unknown[0].lockBytes === 4696 && R2.unknown[0].output === 0); }
 ok('a block cut short is refused, not half read', (() => { try { V.scanBlock(block.subarray(0, block.length - 9)); return false; } catch (e) { return true; } })());
 ok('something that is not a block is refused', (() => { try { V.scanBlock(new Uint8Array(10)); return false; } catch (e) { return true; } })());
 

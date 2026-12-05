@@ -127,28 +127,31 @@
       sats(i) { let v = 0; for (let k = 7; k >= 0; k--) v = v * 256 + X[outs[i].vo + k]; return v; }};
   }
   // a whole block (its raw bytes): every vault made in it, every vault opened in it, and every spend that may be opening a
-  // written-out vault (that one needs the coin it spends looked up: see confirm)
+  // written-out vault (that one needs the coin it spends looked up: see confirm). Also unknown: big locks of no design it knows
+  // (a written-out lock of 600 bytes or more, or one shown by a spend with 30 or more unlocking pieces): never marked as a vault,
+  // only listed, so a new design is noticed.
   function scanBlock(X) {
     if (!(X instanceof Uint8Array) || X.length < 81) throw new Error('not a block');
     let p = 80; const f = X[p++]; let ntx = f; if (f >= 253) { const n = f === 253 ? 2 : f === 254 ? 4 : 8; ntx = 0; for (let i = 0; i < n; i++) ntx += X[p++] * 2 ** (8 * i); }
-    const made = [], opened = [], mayOpen = [];
+    const made = [], opened = [], mayOpen = [], unknown = [];
     for (let t = 0; t < ntx && p < X.length; t++) {
       const T = readTx(X, p); p = T.end; if (!t) continue;
       let id = null; const txid = () => id || (id = T.id());
-      T.outs.forEach((o, i) => { const l = o.spk[1] - o.spk[0]; if (l < 600) return; const d = lockDesign(X.subarray(o.spk[0], o.spk[1]), 'output'); if (d) made.push(Object.assign({tx: txid(), n: t, output: i, sats: T.sats(i), inputs: T.ins.map((_, k) => T.spends(k))}, d)); });
+      T.outs.forEach((o, i) => { const l = o.spk[1] - o.spk[0]; if (l < 600 || X[o.spk[0]] === 0x6a) return; const d = lockDesign(X.subarray(o.spk[0], o.spk[1]), 'output'); if (d) made.push(Object.assign({tx: txid(), n: t, output: i, sats: T.sats(i), inputs: T.ins.map((_, k) => T.spends(k))}, d)); else unknown.push({tx: txid(), n: t, output: i, lockBytes: l, what: 'a written-out lock of no known design'}); });
       T.ins.forEach((x, i) => {
         const sl = x.sig[1] - x.sig[0];
         if (x.w && x.w.length >= 3 && !sl) {
           const lw = x.w[x.w.length - 1]; if (lw[1] - lw[0] < 600) return;
           const lock = X.subarray(lw[0], lw[1]), d = lockDesign(lock, 'witness');
           if (d) opened.push(Object.assign({tx: txid(), n: t, input: i, spends: T.spends(i), lockSha256: hex(sha256(lock)), proven: false}, d));
+          else if (x.w.length >= 30 && !(lw[1] - lw[0] >= 33 && (lw[1] - lw[0] - 33) % 32 === 0 && (X[lw[0]] & 0xfe) === 0xc0)) unknown.push({tx: txid(), n: t, input: i, lockBytes: lw[1] - lw[0], what: 'a lock of no known design, shown by a spend with ' + x.w.length + ' unlocking pieces'});
         } else if ((!x.w || !x.w.length) && sl >= 600) {
           const o = ops(X.subarray(x.sig[0], x.sig[1])); if (!o || o.length < 30 || o.some(q => !q[1] && q[0] !== 0 && !(q[0] >= 0x4f && q[0] <= 0x60))) return;
           mayOpen.push({tx: txid(), n: t, input: i, spends: T.spends(i), unlockBytes: sl});
         }
       });
     }
-    return {made, opened, mayOpen, note: NOTE};
+    return {made, opened, mayOpen, unknown, note: NOTE};
   }
   // an opening, checked against the chain. ev: one entry of opened or mayOpen; prevTx: the raw bytes of the transaction that made
   // the coin it spends. Proven only when that transaction is the one named, and the coin is locked to exactly this lock
