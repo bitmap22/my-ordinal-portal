@@ -19,15 +19,11 @@ async function tx(id, why, follow) {
 }
 (async () => {
   const list = [
-    ['305a24ffea912b9cf428f29ebf952321c96dab5bab284fc0d0801562f5abab07', 'reported StarkWare QSB spend, block 964199', true],
-    ['4fab76e9b0538a49a77443030f8e0243a5d2558155647a839acea0efaa4edc91', 'StarkWare repo: pipeline funding', true],
-    ['ff70bb3068c8692e391c3f848118724365985547c2a30c1cfc425a86ff3e2072', 'StarkWare repo: transactions funding', true],
-    ['0379ec2cbf258fb2e2d73822755ce0a5d3bbf63886a95516ba719ec3ac6c0f30', 'StarkWare repo: transactions spend', false],
-    ['b597741822a4f427a5c9efcd78c7e26d306b71d8b8511c61a396bb8c8ea2e246', 'opening of the unknown 9846-byte lock, block 978535', true],
-    ['9e663c2323a03d2f1aa9580739eeb1b0401c2fd8ee7ba8a5fefe806e8d478448', 'Espresso first-version SegWit spend, block 978245', true],
-    ['664cbbc55362fcd6bd5dda5ae4dea346a09c911b27593a64a68f9b925e8f01ac', 'Espresso first-version SegWit spend, block 978324', true],
-    ['fa160ab0659890d7d6945f63fd84448b074f1592d476b4fed931254778cd57b4', 'Espresso pins-88 spend', false]
+    ['b129ba001294f71a425c3220e430ad141aa64d64cc7e03f0c6a56457086beeb5', 'record unknown: spend from a 9954-byte lock, block 977468', true],
+    ['51856d2d5f13aa3ef4c2c35e32e56ef2c7f47ca2deb905ba5a3b106fb80ffb89', 'record unknown: spend from a 9923-byte lock, block 978411', true],
+    ['17ce828794a7394d2f26f4466118b022975f35fb10644fb01f5dc6476efb05e6', 'record unknown: 2165-byte lock shown by a spend, block 978237', true]
   ];
+
   for (const [id, why, follow] of list) { try { await tx(id, why, follow); } catch (e) { console.log('ERR ' + id + ' ' + e.message); } }
   const tip = await get(A + '/blocks/tip/height'); console.log('TIP ' + tip);
   console.log('DONE');
