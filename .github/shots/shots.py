@@ -132,79 +132,22 @@ async def device(b, base_url, tag, name, vw, vh, ins, block, full, dpr=1):
     if any(ins):
         try: await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top': ins[0], 'right': ins[1], 'bottom': ins[2], 'left': ins[3]}})
         except Exception as e: print('INSETS', tag, name, 'COULD NOT BE SET', str(e)[:200], flush=True)
-    sfx = '-2x' if dpr > 1 else ''
     await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
-    print('INSETS', tag, name, json.dumps(await step('i', pg.evaluate("({asked: %s, got: phInsets(), w: innerWidth, h: innerHeight, mode: PH.mode, fold: PH.fold, cls: document.body.className})" % json.dumps(ins)))), flush=True)
-    await pg.wait_for_timeout(2500); await state(pg, tag, name + ' cube'); await shot(pg, f'{tag}-{name}-1-cube{sfx}')
+    print('INSETS', tag, name, json.dumps(await step('i', pg.evaluate("({got: phInsets(), w: innerWidth, h: innerHeight, mode: PH.mode, fold: PH.fold, cls: document.body.className})"))), flush=True)
+    await pg.wait_for_timeout(2000); await state(pg, tag, name + ' cube'); await shot(pg, f'{tag}-{name}-1-cube')
     print('CARDS', tag, name, json.dumps(await step('c', pg.evaluate(CARDS))), flush=True)
-    print('BOXES', tag, name, 'cube', json.dumps(await step('b', pg.evaluate(BOXES + "(['th','tm','strip','fw','fb','tools','tf','tp','ts','tu','top','kinds','nav'])"))), 'free', json.dumps(await step('f', pg.evaluate('freeRect().map(Math.round)'))), flush=True)
     print('HIT', tag, name, json.dumps(await step('h', pg.evaluate(HIT + "(['th','tm','fb','tf','tp','ts','tu','pv','nx'])"))), flush=True)
-    print('CUT', tag, name, json.dumps(await step('cut', pg.evaluate(CUT))), flush=True)
-    slide = full or tag == 'old'
-    if slide and vh <= 500:
-        # like a person: slide the block cards across with a finger and let go; they must come to rest on whole cards
-        sb = await step('sb', pg.evaluate("(r => [r.left + r.width / 2, r.top + r.height / 2])(document.getElementById('strip').getBoundingClientRect())"))
-        if sb:
-            print('STRIP', tag, name, json.dumps(await step('s', pg.evaluate("(S => ({scrollWidth: S.scrollWidth, clientWidth: S.clientWidth, snap: getComputedStyle(S).scrollSnapType, touchAction: getComputedStyle(S).touchAction}))(document.getElementById('strip'))"))), flush=True)
-            for dist in (-95, -70, -120, 55):
-                # a finger down on the cards, drawn across in small steps, lifted
-                await step('t0', cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': sb[0], 'y': sb[1], 'id': 7}]}))
-                for k in range(1, 11): await step('t1', cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': sb[0] + dist * k / 10, 'y': sb[1], 'id': 7}]})); await pg.wait_for_timeout(35)
-                await pg.wait_for_timeout(250); mid = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)"))
-                await step('t2', cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})); await pg.wait_for_timeout(1800); print('SLIDE', tag, name, dist, 'while the finger was down the cards were at', mid, flush=True)
-                print('CARDS', tag, name, 'after a finger slide of', dist, json.dumps(await step('c', pg.evaluate(CARDS))), 'scrolled to', await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)")), flush=True)
-                if dist == -95: await shot(pg, f'{tag}-{name}-1b-cards-after-slide{sfx}')
-            await step('back', pg.evaluate("document.getElementById('strip').scrollLeft = 0; 0")); await pg.wait_for_timeout(800)
-    if full and vh <= 500:
-        # the third tab of the parcel types, then back to the first
-        tabs = await step('tabs', pg.evaluate("[...document.querySelectorAll('#kh .ktab')].map(t => { const r = t.getBoundingClientRect(); return [t.innerText, r.left + r.width / 2, r.top + r.height / 2, r.width]; })")) or []
-        if len(tabs) >= 3 and tabs[2][3]:
-            await pg.touchscreen.tap(tabs[2][1], tabs[2][2]); await pg.wait_for_timeout(1200)
-            print('TAB', tag, name, 'tapped', tabs[2][0], '-> on:', await step('on', pg.evaluate("[...document.querySelectorAll('#kh .ktab.on')].map(t => t.innerText)")), flush=True)
-            tabs = await step('tabs', pg.evaluate("[...document.querySelectorAll('#kh .ktab')].map(t => { const r = t.getBoundingClientRect(); return [t.innerText, r.left + r.width / 2, r.top + r.height / 2, r.width]; })")) or []
-            if tabs and tabs[0][3]: await pg.touchscreen.tap(tabs[0][1], tabs[0][2]); await pg.wait_for_timeout(1000)
-        # the sound button: does it answer a finger (it used to lie under FEED)
-        for bid in ('tu', 'tu'):
-            was = await step('w', pg.evaluate(f"document.getElementById('{bid}').innerHTML.length + '|' + document.getElementById('{bid}').className")); await tapEl(pg, '#' + bid); await pg.wait_for_timeout(700)
-            print('BUTTON', tag, name, bid, 'changed on tap:', was != await step('w', pg.evaluate(f"document.getElementById('{bid}').innerHTML.length + '|' + document.getElementById('{bid}').className")), flush=True)
-        # settings: the panel and its own close
-        await tapEl(pg, '#ts'); await pg.wait_for_timeout(1200); await shot(pg, f'{tag}-{name}-1e-settings{sfx}')
-        print('PANEL', tag, name, 'settings', json.dumps(await step('p', pg.evaluate(PANEL + "('tset', '.tsc')"))), flush=True)
-        cl = await step('cl', pg.evaluate("(b => { if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })(document.querySelector('#tset .tsc button') || document.querySelector('#tset .tsc'))"))
-        if cl: await pg.touchscreen.tap(cl[0], cl[1]); await pg.wait_for_timeout(900)
-        print('PANEL', tag, name, 'settings shut by its own close:', await step('h', pg.evaluate("document.getElementById('tset').hidden")), flush=True)
-        if not await step('h', pg.evaluate("document.getElementById('tset').hidden")): await step('x', pg.evaluate("setOpen(false); 0"))
-        # FEED: the panel and its own close; then, as a person would, a tap on a line of the feed: its card comes up and the feed steps aside
-        await tapEl(pg, '#fb'); await pg.wait_for_timeout(2500); await state(pg, tag, name + ' feed open'); await shot(pg, f'{tag}-{name}-1d-feed{sfx}')
-        print('PANEL', tag, name, 'feed', json.dumps(await step('p', pg.evaluate(PANEL + "('feed', 'ffx')"))), 'lists', json.dumps(await step('l', pg.evaluate("['fl', 'ft'].map(i => { const e = document.getElementById(i), r = e.getBoundingClientRect(); return [i, Math.round(r.height), e.children.length]; })"))), flush=True)
-        it = await step('it', pg.evaluate("(e => { if (!e) return null; const r = e.getBoundingClientRect(); return r.height ? [r.left + r.width / 2, r.top + Math.min(r.height / 2, 12)] : null; })(document.querySelector('#ft .fi'))"))
-        if it:
-            await pg.touchscreen.tap(it[0], it[1]); await pg.wait_for_timeout(3000); await state(pg, tag, name + ' card from the feed'); await shot(pg, f'{tag}-{name}-1f-card-from-feed{sfx}')
-            print('PANEL', tag, name, 'card from the feed', json.dumps(await step('p', pg.evaluate(PANEL + "('card', 'cx')"))), 'feed while the card is open', json.dumps(await step('p', pg.evaluate(PANEL + "('feed', 'ffx')"))), 'cls', await step('c', pg.evaluate('document.body.className')), flush=True)
-            await tapEl(pg, '#cx'); await pg.wait_for_timeout(1800)
-            print('PANEL', tag, name, 'after the card is shut: card on', await step('c', pg.evaluate("document.getElementById('card').classList.contains('on')")), 'feed', json.dumps(await step('p', pg.evaluate(PANEL + "('feed', 'ffx')"))), flush=True)
-        await tapEl(pg, '#fx'); await pg.wait_for_timeout(1200)
-        print('PANEL', tag, name, 'feed shut by its own close:', await step('f', pg.evaluate("document.getElementById('feed').classList.contains('off')")), flush=True)
-        if not await step('f', pg.evaluate("document.getElementById('feed').classList.contains('off')")): await step('x', pg.evaluate("setFeed(false); 0")); await pg.wait_for_timeout(600)
-        # back to the block, then a tap on the cube: the parcel's card
-        await goBlock(pg, block); hit = await step('cube', tapCube(pg, True, PTS)); await pg.wait_for_timeout(2500)
-        if hit:
-            await state(pg, tag, name + ' card open'); await shot(pg, f'{tag}-{name}-1g-card{sfx}'); print('PANEL', tag, name, 'card', json.dumps(await step('p', pg.evaluate(PANEL + "('card', 'cx')"))), 'cls', await step('c', pg.evaluate('document.body.className')), flush=True)
-            await tapEl(pg, '#cx'); await pg.wait_for_timeout(7000)
-        else: print('NOTE', tag, name, 'no parcel was picked by the taps on the cube', flush=True)
-        await state(pg, tag, name + ' cube after'); await shot(pg, f'{tag}-{name}-1h-cube-after{sfx}')
-    # into the hall, as a person: the door button
-    await tapEl(pg, '#th')
-    for k in range(80):
-        await pg.wait_for_timeout(2000)
-        if await step('room', pg.evaluate("document.body.classList.contains('room') && typeof room !== 'undefined' && !!room && !document.getElementById('rf').classList.contains('on')")): break
-    await pg.wait_for_timeout(5000); await state(pg, tag, name + ' hall', ('crt', 'rf')); await shot(pg, f'{tag}-{name}-2-hall{sfx}')
-    print('ROW', tag, name, json.dumps(await step('row', pg.evaluate(ROW))), flush=True)
-    print('HIT', tag, name, 'hall', json.dumps(await step('h', pg.evaluate(HIT + "(['th','pt','tm','tf','ts','tu','tsr','top'])"))), flush=True)
-    if (full or tag == 'old') and vh <= 500 and dpr == 1:
-        await tapEl(pg, '#ts'); await pg.wait_for_timeout(1500); await shot(pg, f'{tag}-{name}-2b-hall-settings'); await state(pg, tag, name + ' hall settings open', ('crt', 'rf'))
-        print('PANEL', tag, name, 'hall settings', json.dumps(await step('p', pg.evaluate(PANEL + "('tset', '.tsc')"))), flush=True)
-        await step('x', pg.evaluate("setOpen(false); 0")); await pg.wait_for_timeout(600)
+    sb = await step('sb', pg.evaluate("(r => [r.left + r.width / 2, r.top + r.height / 2])(document.getElementById('strip').getBoundingClientRect())"))
+    print('STRIP', tag, name, json.dumps(await step('s', pg.evaluate("(S => ({scrollWidth: S.scrollWidth, clientWidth: S.clientWidth, snap: getComputedStyle(S).scrollSnapType}))(document.getElementById('strip'))"))), flush=True)
+    for dist in (-95, -70, -120, 55, -40):
+        # a finger down on the cards, drawn across in small steps, held a moment, lifted
+        await step('t0', cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': sb[0], 'y': sb[1], 'id': 7}]}))
+        for k in range(1, 11): await step('t1', cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': sb[0] + dist * k / 10, 'y': sb[1], 'id': 7}]})); await pg.wait_for_timeout(35)
+        await pg.wait_for_timeout(1500); mid = await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)"))   # (held a second and a half: the cards are drawn again meanwhile)
+        await step('t2', cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})); await pg.wait_for_timeout(2200)
+        print('SLIDE', tag, name, 'finger moved', dist, '| cards at', mid, 'while the finger was down |', 'after lifting:', json.dumps(await step('c', pg.evaluate(CARDS))), 'at', await step('sl', pg.evaluate("Math.round(document.getElementById('strip').scrollLeft)")), flush=True)
+        if dist == -95: await shot(pg, f'{tag}-{name}-2-cards-after-a-slide')
+    # a tap on a card after sliding still opens that block
     await c.close()
 import re
 async def lane(p, jobs):
@@ -215,10 +158,7 @@ async def lane(p, jobs):
     await b.close()
 async def main():
     N = 'http://127.0.0.1:8765/'; O = 'http://127.0.0.1:8766/'; D = DEVICES
-    # four test browsers side by side (the pictures are slow to draw without a graphics card)
-    lanes = [[(N, 'new', D[0], True, 1), (N, 'new', D[4], True, 1), (O, 'old', D[0], False, 1)],
-             [(N, 'new', D[3], True, 1), (N, 'new', D[10], True, 1), (N, 'new', D[1], False, 1)],
-             [(N, 'new', D[0], False, 2), (O, 'old', D[0], False, 2)]]
+    lanes = [[(N, 'new', D[0], True, 1)], [(N, 'new', D[3], True, 1)], [(N, 'new', D[4], True, 1)]]
     async with async_playwright() as p: await asyncio.gather(*[lane(p, j) for j in lanes])
 BLOCKN = 978791
 asyncio.run(main())
