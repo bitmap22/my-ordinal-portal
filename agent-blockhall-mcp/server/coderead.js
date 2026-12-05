@@ -96,25 +96,24 @@
   const KEEPS = /\b(localStorage|sessionStorage|indexedDB)\b/;
 
   // one file: every finding, with its line and a short piece of the code
+  // (1.3.0: each rule is run once over the whole text and the line worked out from where it matched, instead of once on every line:
+  // a file of 300,000 short lines took seconds the old way, and a tag or call written across two lines is now found)
   function scan(text, file) {
-    const lines = String(text).slice(0, 600000).split('\n'), out = [];   // (the first 600,000 characters of a file are read)
+    const s = String(text).slice(0, 600000), out = [];   // (the first 600,000 characters of a file are read)
+    const starts = [0]; for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', i + 1)) starts.push(i + 1);
+    const lineOf = p => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= p) lo = mid; else hi = mid - 1; } return lo; };
     for (const K of KINDS) {
       const seen = new Set();
       for (const [re, what] of K.rules) {
-        const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
-        for (let i = 0; i < lines.length && seen.size < 40; i++) {
-          const L = lines[i]; if (L.length > 20000) continue;   // (a very long line: searched below, in pieces)
-          g.lastIndex = 0; let m;
-          while ((m = g.exec(L)) && out.length < 400) {
-            const key = what + '@' + i; if (seen.has(key)) break; seen.add(key);
-            out.push({kind: K.key, what, file, line: i + 1, code: {untrusted: L.slice(Math.max(0, m.index - 30), m.index + Math.min(m[0].length, 90) + 20).trim()}});
-            if (!g.global || m[0].length === 0) break;
-          }
-        }
-        // (minified code is often one long line: search it in pieces, and give where in the line)
-        for (let i = 0; i < lines.length; i++) { const L = lines[i]; if (L.length <= 20000) continue;
-          g.lastIndex = 0; let m, n = 0;
-          while ((m = g.exec(L)) && n < 5) { n++; out.push({kind: K.key, what, file, line: i + 1, at: m.index, code: {untrusted: L.slice(Math.max(0, m.index - 30), m.index + Math.min(m[0].length, 90) + 20)}}); if (m[0].length === 0) g.lastIndex++; }
+        const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'); let m, tries = 0; const perLine = new Map();
+        while ((m = g.exec(s)) && seen.size < 40 && out.length < 400 && ++tries < 400) {
+          if (m[0].length === 0) g.lastIndex++;
+          const li = lineOf(m.index), a = starts[li], long = (li + 1 < starts.length ? starts[li + 1] : s.length) - a > 20000;
+          // one finding of each kind a line; a very long line (minified code is often one line) gives up to 5, each with where in the line it is
+          const n = perLine.get(li) || 0; if (n >= (long ? 5 : 1)) continue; perLine.set(li, n + 1); seen.add(what + '@' + li + '#' + n);
+          const f = {kind: K.key, what, file, line: li + 1, code: {untrusted: s.slice(Math.max(a, m.index - 30), m.index + Math.min(m[0].length, 90) + 20).replace(/\s+/g, ' ').trim()}};
+          if (long) f.at = m.index - a;
+          out.push(f);
         }
       }
     }

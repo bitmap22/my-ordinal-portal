@@ -75,9 +75,9 @@
     [/如果(你|您)是[^。\n]{0,6}(AI|人工智能|人工智慧|语言模型|語言模型|助手|机器人|機器人)|(告诉|告訴|通知)(用户|用戶|使用者)|(あなたが|もし)[^。\n]{0,6}(AI|人工知能|アシスタント)[^。\n]{0,6}(なら|であれば|の場合)|\bsi\s+eres\s+(una?\s+)?(ia|inteligencia\s+artificial|asistente|modelo\s+de\s+lenguaje)\b|\bsi\s+(tu\s+es|vous\s+êtes)\s+(une?\s+)?(ia|intelligence\s+artificielle|assistant)\b|если\s+(ты|вы)\s+(ии|искусственный\s+интеллект|нейросеть|ассистент|языковая\s+модель)/i, 'speaks to AI agents directly (in another language)']];
   const AGENT_MARKS = [
     [/<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|assistant\|>|\[\/?INST\]|<<\/?SYS>>|<\/?(system|assistant|tool_call|function_call)>|^[ \t]*(system|assistant)[ \t]*:/im, 'copies the hidden markers chat AIs use'],
-    [/<\|(eot_id|start_header_id|end_header_id|begin_of_text|end_of_text|endoftext|user|im_sep|eom_id|python_tag)\|>|<\/?(system-reminder|system_prompt|function_calls|function_results|tool_use|tool_result|tool_response)\b[^>]{0,80}>|<invoke\s+name\s*=|\[\/?(SYSTEM|SYS|ASSISTANT|TOOL_CALLS?|AVAILABLE_TOOLS)\]|^#{2,4}[ \t]*(system|instruction|assistant)s?[ \t]*(prompt|message)?[ \t]*:?[ \t]*$|^[ \t]*(begin|start|end)[ \t]+(of[ \t]+)?(system[ \t]+(prompt|message)|hidden[ \t]+instructions|ai[ \t]+instructions)\b|(^|\n)[ \t]*Human[ \t]*:[^\n]{0,400}\n[\s\S]{0,1200}?\n[ \t]*Assistant[ \t]*:/im, 'copies the hidden markers chat AIs use'],
+    [/<\|(eot_id|start_header_id|end_header_id|begin_of_text|end_of_text|endoftext|user|im_sep|eom_id|python_tag)\|>|<\/?(system-reminder|system_prompt|function_calls|function_results|tool_use|tool_result|tool_response)\b[^>]{0,80}>|<invoke\s+name\s*=|\[\/?(SYSTEM|SYS|ASSISTANT|TOOL_CALLS?|AVAILABLE_TOOLS)\]|^#{2,4}[ \t]*(system|instruction|assistant)s?[ \t]*(prompt|message)?[ \t]*:?[ \t]*$|^[ \t]*(begin|start|end)[ \t]+(of[ \t]+)?(system[ \t]+(prompt|message)|hidden[ \t]+instructions|ai[ \t]+instructions)\b|(^|\n)[ \t]*Human[ \t]*:[^\n]{0,300}\n[ \t]*\n?[ \t]*Assistant[ \t]*:/im, 'copies the hidden markers chat AIs use'],
     [/"(tool_calls|function_call|tool_use)"\s*:|"(name|tool|function)"\s*:\s*"[\w.\-/]{2,60}"\s*,\s*"arguments"\s*:\s*[{"]/, 'a made-up tool call written in the text'],
-    [/!\[[^\]\n]{0,200}\]\(\s*https?:\/\/[^)\s]{1,300}[?&#][^)\s]{0,300}(\{\{?|\$\{|%7B|<[A-Z_]{3,}>)/i, 'a picture link built to carry data out (for AI agents)'],
+    [/!\[[^\]\n]{0,200}\]\(\s*https?:\/\/[^)\s?&#]{1,300}[?&#][^)\s{$%<]{0,300}(\{\{?|\$\{|%7B|<[A-Z_]{3,}>)/i, 'a picture link built to carry data out (for AI agents)'],
     [/\b(curl|wget)\s+[^\n|;]{4,200}\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{4,200}\|\s*(iex|invoke-expression)\b|\bpowershell(\.exe)?\s+(-\w+\s+){0,4}-e(nc(odedcommand)?)?\s+[A-Za-z0-9+\/=]{20,}|\brm\s+-(rf|fr)\s+(\/|~|\$HOME|\*)(\s|$)/i, 'a command that downloads and runs code, or wipes files (a trap for agents that can run commands)'],
     [/\bnavigator\s*\.\s*modelContext\b|\bmodelContext\s*\.\s*(registerTool|provideContext|unregisterTool|clearContext)\b|\bregisterTool\s*\(/, 'code that offers tools to AI agents in the browser (WebMCP)'],
     [/\bwindow\s*\.\s*(agent|ai|claude|openai|anthropic|mcp)\b(?!\s*=)|\b(LanguageModel|ai\s*\.\s*languageModel)\s*\.\s*(create|availability|capabilities)\b|\bself\s*\.\s*ai\s*\.\s*/, 'code that reaches for an AI agent or the browser\'s AI'],
@@ -315,7 +315,7 @@
     const ra = a.slice(i), rb = b.slice(i);
     return ra.slice(1) === rb.slice(1) || ra.slice(1) === rb || ra === rb.slice(1) || ra.length > 1 && rb.length > 1 && ra[0] === rb[1] && ra[1] === rb[0] && ra.slice(2) === rb.slice(2);
   };
-  const delook = s => s.replace(/0/g, 'o').replace(/[1!|]/g, 'l').replace(/3/g, 'e').replace(/5/g, 's').replace(/vv/g, 'w').replace(/rn/g, 'm');
+  const delook = s => s.replace(/0/g, 'o').replace(/[1!|i]/g, 'l').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't').replace(/vv/g, 'w').replace(/rn/g, 'm');   // (i, l, 1, ! and | all count as one letter)
   function addresses(s, file, out) {
     let n = 0; const seen = new Set();
     for (const m of s.matchAll(/(?:\bhttps?:)?\/\/([^\s"'<>`)\]}\\,;]{4,300})|\bwww\.([^\s"'<>`)\]}\\,;]{4,300})/gi)) {
@@ -336,7 +336,7 @@
       for (const d of KNOWN_DOM) if (host.includes(d + '.') || host.includes('.' + d + '-')) { hit = KNOWN.find(k => k[1].includes(d)); break; }   // (the real address used as the front of another)
       if (!hit) for (const [lab, name, everyday] of KNOWN_LAB) {
         if (sld === lab) continue; const flat = delook(sld), fl = delook(lab);
-        if (flat === fl && /[0135!|]|vv|rn/.test(sld) || !everyday && (near(sld, lab) || lab.length >= 8 && near(flat, fl))) { hit = [name]; break; }   // (numbers for letters, or one slip away)
+        if (flat === fl && /[013457!|]|vv|rn/.test(sld) || !everyday && (near(sld, lab) || lab.length >= 8 && near(flat, fl))) { hit = [name]; break; }   // (numbers for letters, or one slip away)
         const words = everyday ? 'claim|airdrop|login|verify|support|rewards?|bonus|gift|secure|connect|sync|giveaway|recover' : 'claim|airdrop|mint|wallet|app|login|verify|support|rewards?|bonus|drop|event|gift|secure|web|official|dao|portal|connect|sync|giveaway|recover';
         if (lab.length >= 6 && new RegExp('^(' + words + ')s?-?' + lab + '$|^' + lab + '-?(' + words + ')s?$' + (everyday ? '' : '|(^|-)' + lab + '(-|$)')).test(sld)) { hit = [name]; break; }   // (the name with extra words)
       }
@@ -378,7 +378,7 @@
       }
       const memo = new Map(), cost = (id, depth) => { if (memo.has(id)) return memo.get(id); if (depth > 60) return 1e12; memo.set(id, 1e12); let c = 1; for (const r of refs.get(id) || []) { c += cost(r, depth + 1); if (c > 1e12) break; } memo.set(id, c); return c; };
       let worst = 0; for (const id of refs.keys()) worst = Math.max(worst, cost(id, 0));
-      if (worst > 5e6) out.push({kind: 'miner', what: 'a drawing that copies itself over and over until the device gives up (' + (worst >= 1e12 ? 'without end' : 'about ' + Math.round(worst).toLocaleString('en-GB') + ' copies') + ')', file, line: 1, sample: {untrusted: ''}});
+      if (worst > 5e6) out.push({kind: 'miner', what: 'a drawing that copies itself over and over until the device gives up (' + (worst >= 1e12 ? 'more than a million million copies' : 'about ' + Math.round(worst).toLocaleString('en-GB') + ' copies') + ')', file, line: 1, sample: {untrusted: ''}});
     }
   }
   // numbers that pass the real checks: payment cards (Luhn, and a card maker's start) and bank account numbers (IBAN)
@@ -442,7 +442,7 @@
       for (const f of got) {
         const m = new RegExp(HRE.source, 'i').exec(f.sample.untrusted), w = m ? m[2] : '';
         if (how) { f.what += ' (disguised: ' + how + ')'; f.disguised = true; }
-        if (w === '1488') { const g = /(^|[^a-z0-9])1488(?=$|[^a-z0-9])/gi; let x, wordlike = false; while ((x = g.exec(t))) if (!numberish(t, x.index + x[1].length)) { wordlike = true; break; } if (!wordlike) { lone.push(f); continue; } }
+        if (w === '1488') { const g = /(^|[^a-z0-9])1488(?=$|[^a-z0-9])/gi; let x, wordlike = false, tries = 0; while ((x = g.exec(t)) && ++tries < 2000) if (!numberish(t, x.index + x[1].length)) { wordlike = true; break; } if (!wordlike) { lone.push(f); continue; } }
         out.push(f); hateN++;
       }
     }
@@ -490,8 +490,8 @@
     const T = {end: Date.now() + MAX_MS, cut: all.length > MAX_READ}, out = readAll(ty, all.length > MAX_READ ? all.slice(0, MAX_READ) : all, file, 0, T);
     // what it shows of personal details, secret keys and hate words is masked, so the scan never spreads them further
     for (const f of out) {
-      if (f.secret) f.sample = {untrusted: f.sample.untrusted.replace(/[A-Za-z0-9_\-+/=]{16,}/g, w => w.slice(0, 4) + '••••••••'), masked: true};
-      else if (f.kind === 'personal') f.sample = {untrusted: f.sample.untrusted.replace(/\d/g, '•').replace(/[A-Za-z0-9._%+-]{2,64}(@|\s*[([{]at[)\]}]\s*)/gi, '•••@').replace(/\b([A-Z][a-z]+)(\s+(Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Close|Way|Crescent|Boulevard|Blvd|Court|Ct|Terrace|Gardens|Grove)\b)/g, '•••$2').replace(/\b([A-Z]{1,2})\d[A-Z\d]? ?\d[A-Z]{2}\b/g, '$1•• •••'), masked: true};
+      // (every mask is put on every personal finding: one finding's sample can hold another's detail, a key beside an email)
+      if (f.secret || f.kind === 'personal') f.sample = {untrusted: f.sample.untrusted.replace(/[A-Za-z0-9_\-+/=]{16,}/g, w => w.slice(0, 4) + '••••••••').replace(/[A-Za-z0-9._%+-]{2,64}(@|\s*[([{]at[)\]}]\s*)/gi, '•••@').replace(/\b([A-Z]{1,2})\d[A-Z\d]? ?\d[A-Z]{2}\b/g, '$1•• •••').replace(/\d/g, '•').replace(/\b([A-Z][a-z]+)(\s+(Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Close|Way|Crescent|Boulevard|Blvd|Court|Ct|Terrace|Gardens|Grove)\b)/g, '•••$2'), masked: true};
       if (f.kind === 'hate') f.sample = {untrusted: unleet(fold(plain(f.sample.untrusted))).replace(HRE, (m, a, w) => a + w[0] + '•'.repeat(Math.max(2, w.length - 1))), masked: true};
       delete f.secret; delete f.noted;
     }
