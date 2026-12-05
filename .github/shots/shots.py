@@ -80,57 +80,51 @@ def overlaps(V, ignore=()):
             w = min(a['box'][2], b['box'][2]) - max(a['box'][0], b['box'][0]); h = min(a['box'][3], b['box'][3]) - max(a['box'][1], b['box'][1])
             if w > 4 and h > 4: out.append([a['id'], b['id'], w, h])
     return out
-async def state(pg, tag, label, base=None):
+async def state(pg, tag, label):
     V = await step('vis', pg.evaluate(VIS)) or []
-    new = [v for v in V if base is not None and v['id'] not in {b['id'] for b in base}]
-    print('STATE', tag, label, '| on screen:', ' '.join(sorted({v['id'] for v in V if not v['par']})), flush=True)
-    if base is not None: print('NEW', tag, label, json.dumps([[v['id'], v['box'], v['txt']] for v in new]), flush=True)
-    print('OVERLAP', tag, label, json.dumps(overlaps(V)), flush=True)
-    return V, new
-async def opener(pg, tag, name, sel_, base, panels, touch=True):
-    r = await tapEl(pg, sel_)
-    if not r: print('MENU', tag, name, 'NOT ON SCREEN (its button is not showing)', flush=True); return
-    await pg.wait_for_timeout(2500); V, new = await state(pg, tag, name, base); await shot(pg, f'{tag}-{name}')
-    ids = [p for p in panels if any(v['id'] == p for v in V)] or [v['id'] for v in new if (v['box'][2] - v['box'][0]) * (v['box'][3] - v['box'][1]) > 12000]
-    for p in ids:
-        c = await step('closers', pg.evaluate(CLOSERS + f"('{p}')")); print('MENU', tag, name, 'panel', p, json.dumps(c), flush=True)
-    if not ids: print('MENU', tag, name, 'NO PANEL CAME UP', json.dumps([[v['id'], v['box']] for v in new]), flush=True)
-    # put it away again: its own close option if it has one on the screen, else Escape, else its button again
-    closed = False
-    for p in ids:
-        c = await step('closers', pg.evaluate(CLOSERS + f"('{p}')"))
-        ok = [x for x in (c or {}).get('closers', []) if x['onScreen'] and re.search(r'close|×|done|hide', x['words'], re.I)]
-        if ok: await pg.touchscreen.tap((ok[-1]['box'][0] + ok[-1]['box'][2]) / 2, (ok[-1]['box'][1] + ok[-1]['box'][3]) / 2); await pg.wait_for_timeout(1500); closed = True
-    V2 = await step('vis', pg.evaluate(VIS)) or []
-    still = [p for p in ids if any(v['id'] == p for v in V2)]
-    if still: await pg.keyboard.press('Escape'); await pg.wait_for_timeout(1200); V2 = await step('vis', pg.evaluate(VIS)) or []; still2 = [p for p in ids if any(v['id'] == p for v in V2)]; print('PUTAWAY', tag, name, 'own close option did not put it away' if closed else 'no close option to tap', '| Escape', 'worked' if not still2 else 'did not work', flush=True); still = still2
-    if still: await tapEl(pg, sel_); await pg.wait_for_timeout(1500); V2 = await step('vis', pg.evaluate(VIS)) or []; print('PUTAWAY', tag, name, 'its own button again', 'worked' if not any(v['id'] in still for v in V2) else 'DID NOT WORK', flush=True)
-    elif closed: print('PUTAWAY', tag, name, 'its own close option worked', flush=True)
-PANELS = ['card', 'tset', 'sr', 'vw', 'rs', 'dl', 'feed', 'cinf', 'tmp', 'crt', 'cmd', 'emp', 'clw', 'fol', 'gdask', 'gduw', 'fgd']
-async def gone(pg, id_): return await pg.evaluate(f"(e => !e || e.hidden || e.classList.contains('off') || (e.id === 'cinf' && !e.classList.contains('on')) || (e.id === 'card' && !e.classList.contains('on')) || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || !e.getClientRects().length)(document.getElementById('{id_}'))")
-async def menu(pg, tag, name, open_sel, panel, base):
-    # open it with a finger, look for its close at the bottom, tap that close, see that it has gone
-    r = await tapEl(pg, open_sel)
-    if not r: print('MENU', tag, name, 'NOT ON SCREEN', flush=True); return
-    await pg.wait_for_timeout(2500); V, new = await state(pg, tag, name, base); await shot(pg, f'{tag}-{name}')
-    c = await step('closers', pg.evaluate(CLOSERS + f"('{panel}')")); cl = [x for x in (c or {}).get('closers', []) if re.search(r'close', x['words'], re.I)]
-    print('MENU', tag, name, 'panel', (c or {}).get('panel'), 'scrolls' if (c or {}).get('scrolls') else 'does not scroll', '| close options:', json.dumps(cl), flush=True)
-    ok = [x for x in cl if x['onScreen']]
-    if ok: await pg.touchscreen.tap((ok[-1]['box'][0] + ok[-1]['box'][2]) / 2, (ok[-1]['box'][1] + ok[-1]['box'][3]) / 2); await pg.wait_for_timeout(1800)
-    print('PUTAWAY', tag, name, ('its close at the bottom ' + ('WORKED' if await gone(pg, panel) else 'DID NOT WORK')) if ok else 'NO CLOSE IN VIEW', '| close in the lower half:', bool(ok and ok[-1]['inLowerHalf']), '| px from the panel foot:', (c['panel'][3] - ok[-1]['box'][3]) if ok else None, flush=True)
-async def land(b, base_url, vw, vh, tag, block):
-    c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=1, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
-    pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, str(e)[:300], flush=True))
+    O = overlaps(V)
+    print('OVERLAP', tag, label, json.dumps(O), flush=True)
+    return V
+# the block cards: is each one that shows whole? (a card cut by the edge of its strip counts as cut)
+CARDS = """(() => { const S = document.getElementById('strip'); if (!S || !S.getClientRects().length) return null; const sr = S.getBoundingClientRect();
+  return {strip: [sr.left, sr.top, sr.right, sr.bottom].map(Math.round), cards: [...S.querySelectorAll('.bk')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), r.right <= sr.left || r.left >= sr.right ? 'out of sight' : r.left >= sr.left - 1 && r.right <= sr.right + 1 ? 'whole' : 'CUT']; }).filter(c => c[2] !== 'out of sight')}; })()"""
+BOXES = """(ids => ids.map(i => { const e = document.getElementById(i); if (!e) return [i, null]; const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return [i, r.width && cs.visibility !== 'hidden' && cs.display !== 'none' ? [r.left, r.top, r.right, r.bottom].map(Math.round) : null]; }))"""
+DEVICES = [
+    # name, width, height, safe-area insets [top, right, bottom, left]
+    ('iphone14-zoomed-in-app', 693, 266, [0, 39, 17, 39]),
+    ('iphone14-in-app', 844, 324, [0, 47, 21, 47]),
+    ('iphone14-safari-full', 844, 390, [0, 47, 21, 47]),
+    ('iphone-se', 667, 325, [0, 0, 0, 0]),
+    ('iphone-pro-max', 932, 364, [0, 59, 21, 59]),
+    ('android-small', 740, 320, [0, 0, 0, 0]),
+    ('pixel7', 915, 360, [0, 0, 0, 0]),
+]
+async def device(b, base_url, tag, name, vw, vh, ins, block):
+    c = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE); await c.route('**/*', route)
+    pg = await c.new_page(); pg.on('pageerror', lambda e: print('PAGEERROR', tag, name, str(e)[:300], flush=True))
+    if any(ins):
+        try:
+            cdp = await c.new_cdp_session(pg); await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top': ins[0], 'right': ins[1], 'bottom': ins[2], 'left': ins[3]}})
+        except Exception as e: print('INSETS', tag, name, 'COULD NOT BE SET', str(e)[:200], flush=True)
     await step('load', pg.goto(base_url + 'block-cube.html', wait_until='domcontentloaded', timeout=120000)); await goBlock(pg, block)
-    base, _ = await state(pg, tag, '00-the-cube-screen'); await shot(pg, tag + '-00-the-cube-screen')
-    await menu(pg, tag, '01-portal-menu', '#tm', 'tmp', base)
+    print('INSETS', tag, name, json.dumps(await step('i', pg.evaluate("({asked: %s, got: phInsets(), w: innerWidth, h: innerHeight, mode: PH.mode, fold: PH.fold, cls: document.body.className})" % json.dumps(ins)))), flush=True)
+    await pg.wait_for_timeout(2500); await state(pg, tag, name + ' cube'); await shot(pg, f'{tag}-{name}-1-cube')
+    print('CARDS', tag, name, json.dumps(await step('c', pg.evaluate(CARDS))), flush=True)
+    print('BOXES', tag, name, 'cube', json.dumps(await step('b', pg.evaluate(BOXES + "(['th','tm','strip','fw','fb','tools','tf','tp','ts','tu','top','kinds','nav'])"))), 'free', json.dumps(await step('f', pg.evaluate('freeRect().map(Math.round)'))), flush=True)
+    # into the hall, as a person: the door button
+    await tapEl(pg, '#th')
+    for k in range(40):
+        await pg.wait_for_timeout(1500)
+        if await step('room', pg.evaluate("document.body.classList.contains('room') && typeof room !== 'undefined' && !!room")): break
+    await pg.wait_for_timeout(9000); await state(pg, tag, name + ' hall'); await shot(pg, f'{tag}-{name}-2-hall')
+    print('BOXES', tag, name, 'hall', json.dumps(await step('b', pg.evaluate("[...document.querySelectorAll('body > button, body > div, body > nav, #tools > *')].filter(e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return e.id && r.width > 8 && r.height > 8 && r.top < innerHeight && r.bottom > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > .05 && (r.width < innerWidth * .9 || r.height < innerHeight * .9); }).map(e => { const r = e.getBoundingClientRect(); return [e.id, [r.left, r.top, r.right, r.bottom].map(Math.round)]; })"))), flush=True)
     await c.close()
 import re
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        await land(b, 'http://127.0.0.1:8765/', 844, 390, 'L', BLOCKN)
-        await land(b, 'http://127.0.0.1:8765/', 667, 375, 'S', BLOCKN)
+        for name, vw, vh, ins in DEVICES: await device(b, BASEURL, TAG, name, vw, vh, ins, BLOCKN)
         await b.close()
 BLOCKN = 978791
+BASEURL = 'http://127.0.0.1:8766/'; TAG = 'old'
 asyncio.run(main())
