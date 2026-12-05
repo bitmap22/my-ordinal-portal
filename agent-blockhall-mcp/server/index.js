@@ -73,6 +73,7 @@ const SD = require('./stuck.js');
 const CR = require('./coderead.js');
 const RP = require('./runeproof.js');
 const ET = require('./traits.js');   // (Earned Traits: what a bitmap and its holder have earned, proven on the chain)
+const QV = require('./vault.js');   // (Quantum Vault Read: quantum vaults made or opened in a block, read from the block's own bytes)
 const SR = require('./safety.js');   // (Safety Read: agent traps, scams, miners, hate words, personal details and risky code, read without running)
 const zlib = require('zlib');
 /* ---------- (21 Nov 2026) one safe way to download, for every tool ----------
@@ -215,6 +216,9 @@ const mpJson = async (path, ms) => { const {r, site} = await mpFetch(path, ms); 
 // the Bitmap Record (every bitmap claim of a block from 942,000 on, kept by a GitHub job: .github/bitmap-record), read once and kept for 10 minutes
 let bmRecP = null, bmRecAt = 0;
 const bitmapRecord = () => { if (!bmRecP || Date.now() - bmRecAt > 600000) { bmRecAt = Date.now(); bmRecP = fetchT('https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/bitmap-record/record.json', null, 60000).then(r => r.json()).catch(() => fetchT('https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@bitmap-record/record.json', null, 60000).then(r => r.json())).catch(() => { bmRecP = null; return null; }); } return bmRecP; };   // (jsDelivr's copy as a back-up if GitHub doesn't answer; a copy that is behind is safe: only blocks up to its upTo are trusted)
+// the Quantum Vault Record (every proven quantum vault from block 977,000 on, kept by a GitHub job: .github/quantum-vaults), read once and kept for 10 minutes
+let qvRecP = null, qvRecAt = 0;
+const quantumRecord = () => { if (!qvRecP || Date.now() - qvRecAt > 600000) { qvRecAt = Date.now(); qvRecP = fetchT('https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/quantum-vaults/record.json', null, 60000).then(r => r.json()).catch(() => fetchT('https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@quantum-vaults/record.json', null, 60000).then(r => r.json())).catch(() => { qvRecP = null; return null; }); } return qvRecP; };   // (jsDelivr's copy as a back-up; a copy that is behind is safe: it says how far it has read, in upTo)
 async function ordFetch(path, ms, list) {
   let err = null;
   for (const b of inOrder(list || ORD_R, true)) { try { return {r: await fetchT(b + path, null, ms), site: b}; } catch (e) { err = e; if (b === (list || ORD_R)[0] && /http 404/.test(String(e))) break; } }
@@ -1099,6 +1103,49 @@ async function bitmapClaims({number, recent} = {}) {
   return {newestFirst: nums.map(n => show(n, rec.claims[n])), counts: rec.counts, record: {from, upTo, updated: rec.updated}, note: 'Numbers claimed in the last blocks the record has read. ' + live};
 }
 
+// quantum vaults: locks built from hashes and one-time secrets, not a wallet key, working under Bitcoin's rules as they are today.
+// With block: that block's vaults, read here from the block's own bytes (Quantum Vault Read), each opening checked against the coin
+// it spends. Otherwise from the Quantum Vault Record, which GitHub keeps by reading every block from 977,000 on.
+const QV_SAYS = 'This says which design a lock has, read from the chain. It does not say the lock is safe: these designs are new research that nobody outside has checked.';
+async function quantumVaults({block, id, vault, recent} = {}) {
+  if (block != null && String(block).trim() !== '') {
+    const h = +String(block).replace(/,/g, '').trim(); if (!(h >= 0) || h % 1) throw new Error('block: a block number');
+    const hash = (await (await mpFetch('/api/block-height/' + h, 20000)).r.text()).trim(); if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('block ' + h + ' has not been mined yet');
+    const raw = await rawBlock(hash, h), S = QV.scanBlock(raw.bytes), opened = []; let unproven = 0;
+    for (const e of S.opened.concat(S.mayOpen).slice(0, 40)) {
+      try {
+        const hx = (await (await mpFetch('/api/tx/' + e.spends.txid + '/hex', 20000)).r.text()).trim(); if (!/^([0-9a-f]{2})+$/i.test(hx)) throw new Error('not a transaction');
+        const c = QV.confirm(e, Uint8Array.from(Buffer.from(hx, 'hex')));
+        if (c.proven) opened.push({transaction: e.tx, input: e.input, design: c.design, name: c.name, sats: c.sats, vault: e.spends.txid + ':' + e.spends.vout}); else if (e.lockSha256) unproven++;
+      } catch (x) { if (e.lockSha256) unproven++; }
+    }
+    return {block: h, made: S.made.map(m => ({transaction: m.tx, output: m.output, vault: m.tx + ':' + m.output, design: m.design, name: m.name, sats: m.sats})), opened,
+      openingsNotProven: unproven || undefined, unknownBigLocks: S.unknown.length ? S.unknown.map(u => ({transaction: u.tx, output: u.output, input: u.input, lockBytes: u.lockBytes, what: u.what})) : undefined,
+      designs: QV.DESIGNS, readFrom: raw.site, see: GAME + '#block=' + h,
+      note: QV_SAYS + ' An opening is given only when the coin it spends is locked to exactly that lock. A vault of Espresso PQSB (SegWit) shows only when it is opened: one being made in this block cannot be seen.'};
+  }
+  const R = await quantumRecord();
+  if (!R || !R.vaults) throw new Error('the Quantum Vault Record could not be read just now (GitHub keeps it; a block can still be read from its own bytes with block)');
+  const rec = {from: R.from, upTo: R.upTo, updated: R.updated}, limits = R.limits;
+  const show = (k, v) => ({vault: k, design: v.design, name: (QV.DESIGNS[v.design] || {}).name, sats: v.sats, madeInBlock: v.made ? v.made.block : undefined, resting: !v.opened, opened: v.opened ? {block: v.opened.block, transaction: v.opened.tx} : null, inscriptions: v.inscriptions || undefined});
+  if (id != null && String(id).trim() !== '') {
+    const i = String(id).trim().toLowerCase(); if (!/^[0-9a-f]{64}i\d+$/.test(i)) throw new Error('id: an inscription id (…i0)');
+    const I = R.inscriptions && R.inscriptions[i], v = I && R.vaults[I.vault];
+    if (!I) return {inscription: i, inAVaultNow: false, everSeenInAVault: false, note: 'This inscription is in no vault this record knows. That is not proof it is in none: see limits. ' + QV_SAYS, limits, record: rec};
+    const now = I.until == null && !!v && !v.opened;
+    return {inscription: i, inAVaultNow: now, everSeenInAVault: true, vault: show(I.vault, v || {design: I.design}), since: I.since, until: now ? null : I.until != null ? I.until : v && v.opened ? v.opened.block : null,
+      earlierVaults: R.past && R.past[i] ? R.past[i] : undefined, note: (now ? 'It rests in this vault, as of the last block the record has read (record.upTo). ' : 'It was in this vault and has left it. ') + QV_SAYS, limits, record: rec};
+  }
+  if (vault != null && String(vault).trim() !== '') {
+    const k = String(vault).trim().toLowerCase(); if (!/^[0-9a-f]{64}:\d+$/.test(k)) throw new Error('vault: a coin, written <transaction id>:<output number>');
+    const v = R.vaults[k];
+    return v ? Object.assign(show(k, v), {note: QV_SAYS, record: rec}) : {vault: k, known: false, note: 'Not a vault this record knows. That is not proof it is not one: see limits.', limits, record: rec};
+  }
+  const k = Math.max(1, Math.min(200, +recent || 50)), ids = Object.keys(R.vaults).sort((a, b) => ((R.vaults[b].made || {}).block || 0) - ((R.vaults[a].made || {}).block || 0));
+  return {counts: R.counts, restingNewestFirst: ids.filter(x => !R.vaults[x].opened).slice(0, k).map(x => show(x, R.vaults[x])), openedNewestFirst: ids.filter(x => R.vaults[x].opened).slice(0, Math.min(k, 20)).map(x => show(x, R.vaults[x])),
+    unknownBigLocks: (R.unknown || []).slice(-20), designs: R.designs || QV.DESIGNS, limits, record: rec, note: QV_SAYS};
+}
+
 function about() {
   return {
     name: 'Agent Blockhall', by: 'bitmap22', price: 'always free',
@@ -1144,7 +1191,8 @@ const TOOLS = [
   {name: 'inscriptionCost', title: 'Inscription cost: what inscribing a file of this size costs', description: 'The Inscription Cost Calculator\'s sum: a file of this many bytes goes in the witness (a quarter of the cost) in 520-byte pieces with 3-byte markers, plus extra vbytes for the rest of the transaction (200 unless given), times the fee rate (a number, or a live speed from mempool.space: fastest, half hour (default), hour, economy, lowest), plus postage (330 sats unless given) and any service fee. In sats, BTC and a currency if asked. A guide to the fee only, never advice.', inputSchema: {type: 'object', properties: {bytes: {type: 'integer', description: 'the file\'s size in bytes'}, feeRate: {type: 'string', description: 'sat/vB (like 2.5), or fastest, half hour, hour, economy, lowest'}, currency: {type: 'string', description: 'USD, EUR, GBP, CAD, CHF, AUD or JPY (optional)'}, extraVbytes: {type: 'integer', description: 'extra vbytes (default 200; 0 for none)'}, postage: {type: 'integer', description: 'postage in sats (default 330; 0 for none)'}, service: {type: 'integer', description: 'a service\'s fee in sats (default 0)'}}, required: ['bytes']}, run: inscriptionCost},
   {name: 'hallVisits', title: 'Hall Visits: what people and agents do in the halls', description: 'Anonymous daily totals of what people and AI agents do in Agent Blockhall (hall btc): blocks walked into, time stayed, kinds picked up, time held, each split into person and agent. Nothing personal is kept. With nothing given: the saved days and months. With day (or month): that one in full.', inputSchema: {type: 'object', properties: {day: {type: 'string', description: 'a day, like 2026-11-23'}, month: {type: 'string', description: 'a finished month, like 2026-12'}, hall: {type: 'string', description: 'btc (Agent Blockhall)'}}}, run: hallVisits},
   {name: 'reports', title: 'Reports: every dated report, kept for good', description: 'Every dated report the Ord Portal\'s GitHub jobs make (Daily Data, Blockspace Share, Safety Scan, Source Health, Truth League, Hall Visits, and each tool\'s fact of the day), kept for good. With nothing given: the newest of each, its main fact and numbers, and the time its data is from (not live). With tool: every day kept, newest first. With tool and day: that day (full: true for its whole file).', inputSchema: {type: 'object', properties: {tool: {type: 'string', description: 'daily-data, blockspace-share, safety-scan, source-health, truth-league, hall-visits or highlights'}, day: {type: 'string', description: 'a day, like 2026-11-28'}, full: {type: 'boolean', description: 'with day: the whole day file too'}}}, run: reports},
-  {name: 'bitmapClaims', title: 'Bitmap claims: who won a bitmap number', description: 'Whether a bitmap number (block N) is taken, and if so which inscription won it (the first claim mined, by bop\'s rules) and the later copies; or, with nothing given, the numbers claimed in the newest blocks read. From the Bitmap Record, which GitHub builds by reading every block from 942,000 on (below that, bop\'s on-chain index: use earnedTraits). Claims still waiting to be mined are on the Claim Race page, not here: reading them all takes minutes.', inputSchema: {type: 'object', properties: {number: {type: 'string', description: 'a block number, like 977246 or 977246.bitmap'}, recent: {type: 'integer', description: 'with no number: how many numbers to give (default 50, most 200)'}}}, run: bitmapClaims}
+  {name: 'bitmapClaims', title: 'Bitmap claims: who won a bitmap number', description: 'Whether a bitmap number (block N) is taken, and if so which inscription won it (the first claim mined, by bop\'s rules) and the later copies; or, with nothing given, the numbers claimed in the newest blocks read. From the Bitmap Record, which GitHub builds by reading every block from 942,000 on (below that, bop\'s on-chain index: use earnedTraits). Claims still waiting to be mined are on the Claim Race page, not here: reading them all takes minutes.', inputSchema: {type: 'object', properties: {number: {type: 'string', description: 'a block number, like 977246 or 977246.bitmap'}, recent: {type: 'integer', description: 'with no number: how many numbers to give (default 50, most 200)'}}}, run: bitmapClaims},
+  {name: 'quantumVaults', title: 'Quantum vaults: locks made of hashes, not a wallet key', description: 'Quantum vaults on Bitcoin: locks built from hashes and one-time secrets instead of a wallet key, working under today\'s rules (three designs are read: Espresso PQSB SegWit and Legacy, Fireblocks PQB). With block: the vaults made and opened in that block, read here from the block\'s own bytes, each opening checked against the coin it spends. With id: whether an inscription rests in a proven vault now, or was in one. With vault: one vault, by its coin. With nothing given: the Quantum Vault Record (GitHub reads every block from 977,000 on): counts, the resting vaults, the last opened, big locks of unknown design, and its limits. It says which design a lock has, never that a lock is safe.', inputSchema: {type: 'object', properties: {block: {type: 'integer', description: 'a block number: that block\'s vaults, read from its own bytes'}, id: {type: 'string', description: 'an inscription id (…i0): is it resting in a vault'}, vault: {type: 'string', description: 'a vault\'s coin, written <transaction id>:<output number>'}, recent: {type: 'integer', description: 'with nothing else given: how many resting vaults to give (default 50, most 200)'}}}, run: quantumVaults}
 ].map(t => Object.assign(t, {annotations: RO}));
 const byName = new Map(TOOLS.map(t => [t.name, t]));
 byName.set('tradeCheck', byName.get('authenticityCheck'));   // (its older name still answers)
