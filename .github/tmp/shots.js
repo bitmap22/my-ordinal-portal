@@ -6,9 +6,14 @@ const BASE = 'http://127.0.0.1:8765/test/block-cube.html';
 const BLOCK = +(process.env.BLOCK || 978800), TX = process.env.TX || 'd7984f9a417a59a7dd378de442c1fb027538e2f479310688d0a5b35fce0c9777', WANT = +(process.env.WANT || 4);
 (async () => {
   const b = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']});
-  const pg = await b.newPage({viewport: {width: 1280, height: 800}}); const errs = [];
+  const pg = await b.newPage({viewport: {width: 1100, height: 700}}); const errs = [];
   pg.on('pageerror', e => errs.push(String(e).slice(0, 300))); pg.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|WebSocket|CORS/.test(m.text())) errs.push(m.text().slice(0, 300)); });
-  const shot = async name => { await pg.waitForTimeout(1500); const j = await pg.screenshot({type: 'jpeg', quality: 74}); console.log('SHOT ' + name + ' ' + j.toString('base64')); };
+  const shot = async name => { await pg.waitForTimeout(1500);
+    try { const j = await pg.screenshot({type: 'jpeg', quality: 74, timeout: 150000, animations: 'disabled', caret: 'hide'}); console.log('SHOT ' + name + ' ' + j.toString('base64')); }
+    catch (e) { console.log('SAY shot-failed ' + JSON.stringify(name + ': ' + String(e).slice(0, 120)));
+      // the page's own picture of its 3D view, as its look() command gives an agent
+      const r = await pg.evaluate(async () => { try { const v = await window.agent.look({picture: true}); const s = JSON.stringify(v), m = /data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+\/=]+)/.exec(s); return m ? m[1] : 'none:' + s.slice(0, 300); } catch (e) { return 'threw:' + String(e); } });
+      console.log(/^(none|threw):/.test(r) ? 'SAY look-failed ' + JSON.stringify(r) : 'SHOT ' + name + ' ' + r); } };
   const say = (k, v) => console.log('SAY ' + k + ' ' + JSON.stringify(v).slice(0, 1400));
   const run = async (name, args) => { const r = await pg.evaluate(async ([n, a]) => { try { const v = await window.agent[n](a); return typeof v === 'string' ? v.slice(0, 1200) : v; } catch (e) { return {threw: String(e)}; } }, [name, args || {}]); say(name, r); return r; };
   await pg.goto(BASE, {waitUntil: 'domcontentloaded'});
