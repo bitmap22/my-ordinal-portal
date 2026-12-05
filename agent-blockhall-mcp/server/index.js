@@ -53,7 +53,7 @@
    © 2026 bitmap22. All rights reserved. Free to use under this tool's licence (LICENCE, in its folder). */
 'use strict';
 
-const VERSION = '1.34.0';   // (1.34.0, 5 Dec 2026: quantumVaults: quantum vaults made or opened in a block, whether an inscription rests in one, and the Quantum Vault Record)
+const VERSION = '1.35.0';   // (1.35.0, 5 Dec 2026: Quantum Vault Read 1.1.0: StarkWare QSB vaults read, and the first version of Espresso PQSB (SegWit))
 const NAME = 'agent-blockhall';
 const PORTAL = 'https://ordportal.com/';
 const GAME = PORTAL + 'block-cube.html';
