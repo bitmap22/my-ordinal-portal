@@ -1,20 +1,26 @@
 /* Agent Blockhall's Quantum Vault Record, by bitmap22. Always free.
    A "quantum vault" is a lock built from hashes and one-time secrets instead of a wallet key, working under Bitcoin's rules as
    they are today. This keeps one record of them: it reads every Bitcoin block from 977,000 on with the portal's own reader
-   (Quantum Vault Read, agent-blockhall-mcp/server/vault.js) and writes down
+   (Quantum Vault Read, agent-blockhall-mcp/server/vault.js), and four older blocks by name (where StarkWare's first three
+   vaults were made and the first was opened), and writes down
      - every vault MADE whose lock is written out in full on the chain (so it is seen while it rests),
      - every vault OPENED, but only once the coin it spends has been looked up and is locked to exactly that lock,
      - which inscriptions sit in a resting vault (asked of ordinals.com, which follows every sat), and when each left,
      - and big locks of no design the reader knows: listed only, never called a vault, so a new design is noticed.
    It says which design a lock has. It does NOT say a lock is safe: these designs are new research nobody outside has checked.
+   When the reader learns a new design, the blocks listed under unknown are read again, so a lock it now knows is moved to
+   the vaults.
    Run by GitHub (the Quantum Vault Record workflow) a stretch of blocks at a time until it reaches the newest block, then it
    keeps up. Usage: node build.js <data folder> [minutes]      (QV_FROM and QV_TO: a short stretch, for trying it only)
    © 2026 bitmap22. All rights reserved. */
 'use strict';
 const fs = require('fs'), path = require('path');
 const V = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'vault.js'));
-const VERSION = '1.0.0', UA = 'agent-blockhall-mcp/quantum-vault-record-' + VERSION + ' (+https://ordportal.com/block-cube.html)';
+const VERSION = '1.1.0', UA = 'agent-blockhall-mcp/quantum-vault-record-' + VERSION + ' (+https://ordportal.com/block-cube.html)';
 const FROM = +(process.env.QV_FROM || 977000), TO = +(process.env.QV_TO || 0), SAFE = 6, UNKNOWN_MAX = 300, ASK_MAX = 300;
+// blocks older than FROM that are read by name: StarkWare QSB's first three vaults were made in 945,090, 949,973 and 958,306,
+// and the third was opened in 964,199 (read from the chain on 5 Dec 2026, two sources agreeing)
+const ALSO = process.env.QV_FROM ? [] : [945090, 949973, 958306, 964199];
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal)';
 
 /* ---------- being gentle with the sites (the same way as the Bitmap Record): 6 a second per site, rest any site that asks ---------- */
@@ -71,7 +77,8 @@ async function doBlock(h, R, run) {
   const S = await readBlock(h);
   for (const m of S.made) {
     const id = m.tx + ':' + m.output, old = R.vaults[id];
-    R.vaults[id] = {design: m.design, sats: m.sats, made: {block: h, tx: m.tx}, madeSeen: true, opened: old ? old.opened : null, inscriptions: old ? old.inscriptions : null};
+    if (old) Object.assign(old, {design: m.design, sats: m.sats, made: {block: h, tx: m.tx}, madeSeen: true});   // (met again, or met after its opening: what is known of it is kept)
+    else R.vaults[id] = {design: m.design, sats: m.sats, made: {block: h, tx: m.tx}, madeSeen: true, opened: null, inscriptions: null};
   }
   for (const e of S.opened.concat(S.mayOpen)) {
     const prev = await txBytes(e.spends.txid), c = V.confirm(e, prev), id = e.spends.txid + ':' + e.spends.vout;
@@ -115,17 +122,21 @@ async function contents(R, run) {
   const file = path.join(dir, 'record.json'), stop = Date.now() + minutes * 60000;
   let R = null; try { R = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
   if (!R || R.from !== FROM) R = {record: 'Agent Blockhall Quantum Vault Record ' + VERSION, from: FROM, upTo: FROM - 1, vaults: {}, inscriptions: {}, past: {}, unknown: []};
-  R.record = 'Agent Blockhall Quantum Vault Record ' + VERSION; R.reader = 'Quantum Vault Read ' + V.VERSION; R.past = R.past || {};
+  // the reader has learnt something since this record was last written: read the blocks under unknown again
+  const reader = 'Quantum Vault Read ' + V.VERSION;
+  if (R.reader && R.reader !== reader) R.again = Array.from(new Set((R.again || []).concat(R.unknown.map(u => u.block)))).sort((a, b) => a - b);
+  R.record = 'Agent Blockhall Quantum Vault Record ' + VERSION; R.reader = reader; R.past = R.past || {}; R.alsoRead = R.alsoRead || [];
   const tip = +(await (await mp('/api/blocks/tip/height', 20000)).text()), end = TO || tip - SAFE;   // (the newest few blocks wait: they could still change)
   const save = () => {
     const ids = Object.keys(R.vaults), rest = ids.filter(k => !R.vaults[k].opened), ins = Object.keys(R.inscriptions), by = {};
     for (const k of ids) by[R.vaults[k].design] = (by[R.vaults[k].design] || 0) + 1;
     R.designs = Object.fromEntries(Object.entries(V.DESIGNS).map(([k, d]) => [k, {name: d.name, by: d.by, seen: d.seen}]));
-    R.about = 'Every quantum vault the portal\'s reader can prove, read from every Bitcoin block from ' + FROM.toLocaleString('en-US') + ' to ' + R.upTo.toLocaleString('en-US') + '. vaults: each by its coin (transaction id:output), with its design, sats, where it was made, and where it was opened (null while it rests). inscriptions: each inscription found in a vault, with the vault, the block it has been there since, and the block it left (null while it rests there). unknown: big locks of no design the reader knows, listed only.';
+    R.about = 'Every quantum vault the portal\'s reader can prove, read from every Bitcoin block from ' + FROM.toLocaleString('en-US') + ' to ' + R.upTo.toLocaleString('en-US') + (R.alsoRead.length ? ', and from ' + R.alsoRead.length + ' older blocks read by name (alsoRead)' : '') + '. vaults: each by its coin (transaction id:output), with its design, sats, where it was made, and where it was opened (null while it rests). inscriptions: each inscription found in a vault, with the vault, the block it has been there since, and the block it left (null while it rests there). unknown: big locks of no design the reader knows, listed only.';
     R.limits = ['A vault of Espresso PQSB (SegWit) shows only its lock\'s fingerprint while it rests, so it is in this record only once it has been opened.',
-      'A vault made before block ' + FROM.toLocaleString('en-US') + ' is in this record only once it has been opened.',
+      'Blocks before ' + FROM.toLocaleString('en-US') + ' are not read, but for the few named in alsoRead (where StarkWare QSB\'s first three vaults were made and the first was opened). So any other vault made before block ' + FROM.toLocaleString('en-US') + ' is in this record only if it was opened in that block or later.',
       'A vault of a design the reader does not know, or of a known design with other settings, is not in this record (it may be under unknown).',
       'Which inscriptions a vault holds is asked of ordinals.com once, while the vault rests; a vault opened before this record reached it has a list only when it was the only coin its opening spent and what came out had not moved on.',
+      'When the reader learns a new design, the blocks listed under unknown are read again. unknown keeps its newest ' + UNKNOWN_MAX + ' entries.',
       'The newest ' + SAFE + ' blocks are not read yet (they could still change), so this record is always a little behind the chain: see upTo.'];
     R.note = V.NOTE;
     R.counts = {vaults: ids.length, resting: rest.length, opened: ids.length - rest.length, byDesign: by, inscriptionsResting: ins.filter(k => R.inscriptions[k].until == null).length, inscriptionsLeft: ins.filter(k => R.inscriptions[k].until != null).length, unknown: R.unknown.length};
@@ -133,10 +144,22 @@ async function contents(R, run) {
     fs.writeFileSync(file + '.tmp', JSON.stringify(R)); fs.renameSync(file + '.tmp', file);
   };
   let n = 0; const run = {opened: []};
-  for (let h = R.upTo + 1; h <= end && Date.now() < stop; h++) {
-    let ok = false;
-    for (let a = 0; a < 6 && !ok; a++) { try { const keep = JSON.stringify([R.vaults, R.inscriptions, R.unknown]); try { await doBlock(h, R, run); ok = true; } catch (e) { [R.vaults, R.inscriptions, R.unknown] = JSON.parse(keep); throw e; } } catch (e) { console.log('  block ' + h + ': ' + e.message + ' (trying again)'); await sleep(15000 * (a + 1)); } }
-    if (!ok) { console.log('block ' + h + ' could not be read: stopping here, the next run starts again from it'); break; }
+  // one block, whole or not at all: if it cannot be read, the record is left as it was before the block
+  const whole = async (h, before) => {
+    for (let a = 0; a < 6; a++) { try { const keep = JSON.stringify([R.vaults, R.inscriptions, R.unknown]); try { if (before) before(); await doBlock(h, R, run); return true; } catch (e) { [R.vaults, R.inscriptions, R.unknown] = JSON.parse(keep); throw e; } } catch (e) { console.log('  block ' + h + ': ' + e.message + ' (trying again)'); await sleep(15000 * (a + 1)); } }
+    return false;
+  };
+  // the older blocks read by name, once each; then any blocks to read again with a reader that has learnt a new design
+  for (const h of ALSO) { if (R.alsoRead.indexOf(h) >= 0 || Date.now() >= stop) continue; if (!(await whole(h))) { console.log('block ' + h + ' could not be read: the next run tries it again'); break; } R.alsoRead.push(h); R.alsoRead.sort((a, b) => a - b); n++; }
+  while (R.again && R.again.length && Date.now() < stop) {
+    const h = R.again[0];
+    if (!(await whole(h, () => { R.unknown = R.unknown.filter(u => u.block !== h); }))) { console.log('block ' + h + ' could not be read again: the next run tries it again'); break; }
+    R.again.shift(); n++;
+  }
+  if (R.again && !R.again.length) delete R.again;
+  R.unknown.sort((a, b) => a.block - b.block);
+  for (let h = R.upTo + 1; h <= end && Date.now() < stop && !R.again; h++) {
+    if (!(await whole(h))) { console.log('block ' + h + ' could not be read: stopping here, the next run starts again from it'); break; }
     R.upTo = h; n++;
     if (n % 100 === 0) { await contents(R, run); run.opened = []; save(); console.log('read up to block ' + h + ' (' + (end - h) + ' to go)'); }
   }
