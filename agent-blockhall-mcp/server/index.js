@@ -53,7 +53,7 @@
    © 2026 bitmap22. All rights reserved. Free to use under this tool's licence (LICENCE, in its folder). */
 'use strict';
 
-const VERSION = '1.33.0';   // (1.33.0, 5 Dec 2026: Safety Read 2.1.0 and Code Read 1.3.0: disguised words seen through, whole files read, many more rules, seed phrases, adult words)
+const VERSION = '1.34.0';   // (1.34.0, 5 Dec 2026: quantumVaults: quantum vaults made or opened in a block, whether an inscription rests in one, and the Quantum Vault Record)
 const NAME = 'agent-blockhall';
 const PORTAL = 'https://ordportal.com/';
 const GAME = PORTAL + 'block-cube.html';
