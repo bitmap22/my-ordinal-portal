@@ -1124,20 +1124,24 @@ async function quantumVaults({block, id, vault, recent} = {}) {
       designs: QV.DESIGNS, readFrom: raw.site, see: GAME + '#block=' + h,
       note: QV_SAYS + ' An opening is given only when the coin it spends is locked to exactly that lock. A vault of Espresso PQSB (SegWit) shows only when it is opened: one being made in this block cannot be seen.'};
   }
+  // (what was asked is checked first, so a slip is told as a slip even when the record cannot be read)
+  const wantId = id != null && String(id).trim() !== '' ? String(id).trim().toLowerCase() : null, wantVault = vault != null && String(vault).trim() !== '' ? String(vault).trim().toLowerCase() : null;
+  if (wantId && !/^[0-9a-f]{64}i\d+$/.test(wantId)) throw new Error('id: an inscription id (…i0)');
+  if (!wantId && wantVault && !/^[0-9a-f]{64}:\d+$/.test(wantVault)) throw new Error('vault: a coin, written <transaction id>:<output number>');
   const R = await quantumRecord();
   if (!R || !R.vaults) throw new Error('the Quantum Vault Record could not be read just now (GitHub keeps it; a block can still be read from its own bytes with block)');
   const rec = {from: R.from, upTo: R.upTo, updated: R.updated}, limits = R.limits;
   const show = (k, v) => ({vault: k, design: v.design, name: (QV.DESIGNS[v.design] || {}).name, sats: v.sats, madeInBlock: v.made ? v.made.block : undefined, resting: !v.opened, opened: v.opened ? {block: v.opened.block, transaction: v.opened.tx} : null, inscriptions: v.inscriptions || undefined});
-  if (id != null && String(id).trim() !== '') {
-    const i = String(id).trim().toLowerCase(); if (!/^[0-9a-f]{64}i\d+$/.test(i)) throw new Error('id: an inscription id (…i0)');
+  if (wantId) {
+    const i = wantId;
     const I = R.inscriptions && R.inscriptions[i], v = I && R.vaults[I.vault];
     if (!I) return {inscription: i, inAVaultNow: false, everSeenInAVault: false, note: 'This inscription is in no vault this record knows. That is not proof it is in none: see limits. ' + QV_SAYS, limits, record: rec};
     const now = I.until == null && !!v && !v.opened;
     return {inscription: i, inAVaultNow: now, everSeenInAVault: true, vault: show(I.vault, v || {design: I.design}), since: I.since, until: now ? null : I.until != null ? I.until : v && v.opened ? v.opened.block : null,
       earlierVaults: R.past && R.past[i] ? R.past[i] : undefined, note: (now ? 'It rests in this vault, as of the last block the record has read (record.upTo). ' : 'It was in this vault and has left it. ') + QV_SAYS, limits, record: rec};
   }
-  if (vault != null && String(vault).trim() !== '') {
-    const k = String(vault).trim().toLowerCase(); if (!/^[0-9a-f]{64}:\d+$/.test(k)) throw new Error('vault: a coin, written <transaction id>:<output number>');
+  if (wantVault) {
+    const k = wantVault;
     const v = R.vaults[k];
     return v ? Object.assign(show(k, v), {note: QV_SAYS, record: rec}) : {vault: k, known: false, note: 'Not a vault this record knows. That is not proof it is not one: see limits.', limits, record: rec};
   }
