@@ -1,0 +1,55 @@
+# A try-out for the Safety Scan detection work (5 Dec 2026). NOT part of the portal: it is removed before the change is merged.
+# It runs only when the safety-scan-detection branch is pushed. It reads real Bitcoin blocks with the old reader (main's) and the
+# new one and prints what each finds, then runs the new scan on the newest blocks into a throwaway folder to time it.
+# It can't write anywhere (read-only rights, no saved key) and saves nothing. © 2026 bitmap22. All rights reserved.
+name: Try the Safety Scan (temporary)
+
+on:
+  push:
+    branches: [safety-scan-detection]
+
+permissions: {}
+
+concurrency:
+  group: try-safety-scan
+  cancel-in-progress: true
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - name: The reader's own checks
+        run: node agent-blockhall-mcp/test/safety.js
+      - name: Get the old reader (main's) to compare with
+        run: |
+          mkdir -p /tmp/old
+          for f in safety coderead recursion manifest; do curl -fsS "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/agent-blockhall-mcp/server/$f.js" -o "/tmp/old/$f.js"; done
+          grep -o "VERSION = '[0-9.]*'" /tmp/old/safety.js | head -1
+      - name: Old and new readers on real blocks (the last day, then blocks from 2023 to 2026)
+        timeout-minutes: 20
+        run: |
+          TIP=$(curl -fsS https://mempool.space/api/blocks/tip/height)
+          RECENT=$(node -e "const t=+process.argv[1];console.log(Array.from({length:36},(_,i)=>t-i*4).join(','))" "$TIP")
+          OLDER=$(node -e "const a=[];for(let h=775000;h<975000;h+=4400)a.push(h);console.log(a.join(','))")
+          echo "::group::the last day"; node .github/safety-scan/try.js /tmp/old "$RECENT"; echo "::endgroup::"
+          echo "::group::2023 to 2026"; node .github/safety-scan/try.js /tmp/old "$OLDER"; echo "::endgroup::"
+      - name: Get the picture checker
+        run: |
+          cd .github/safety-scan && npm ci --no-audit --no-fund
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - name: The new scan on the newest 10 blocks, into a throwaway folder (to time it)
+        timeout-minutes: 15
+        env:
+          SS_PER_RUN: 10
+        run: |
+          node .github/safety-scan/scan.js btc /tmp/try-data | grep -v "not read: http 404" | tail -30
+          node -e "const ix=require('/tmp/try-data/btc/index.json');console.log('totals',JSON.stringify(ix.totals),'blocks',ix.blocks.length);const fs=require('fs');for(const b of ix.blocks){const R=JSON.parse(fs.readFileSync('/tmp/try-data/btc/blocks/'+b.height+'.json'));console.log(b.height,R.inscriptions,'inscriptions; pictures',R.pictures,'text',R.text,'not looked',R.notLooked,JSON.stringify(R.notLookedWhy),'asked ordinals.com',R.askedOrdinals,'| marked',R.found.length);for(const f of R.found.slice(0,6))console.log('    ',f.id.slice(0,10),f.contentType,f.kinds.join(','),'|',f.finds.map(x=>x.what).slice(0,3).join(' ; ').slice(0,200));}"
