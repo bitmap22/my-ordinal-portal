@@ -18,13 +18,15 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
   for (let i = 0; i < 40; i++) { await pg.waitForTimeout(1500); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
   await pg.evaluate(() => { window.__fr = 0; window.__ms = 0; const f0 = mdlAnimDraw; mdlAnimDraw = function (...a) { const t = performance.now(); try { return f0.apply(this, a); } finally { window.__fr++; window.__ms += performance.now() - t; } }; });
   const rate = async (label, secs) => { const a = await pg.evaluate(() => [__fr, __ms, performance.now()]); await pg.waitForTimeout(secs * 1000); const b = await pg.evaluate(() => [__fr, __ms, performance.now()]); const n = b[0] - a[0], s = (b[2] - a[2]) / 1000; say(label + ': pictures drawn', {inSeconds: +s.toFixed(1), pictures: n, perSecond: +(n / s).toFixed(2), msEach: n ? Math.round((b[1] - a[1]) / n) : null}); };
-  const h = 978903; await run('block', {height: h});
+  const h = 978903, HALL = STEPS.some(x => ['tablet', 'big', 'feed', 'tally', 'family', 'byid'].includes(x));
+  if (HALL) await run('block', {height: h});
   let st = null;
+  if (HALL)
   for (let i = 0; i < 120; i++) { await pg.waitForTimeout(3000); st = await pg.evaluate(() => { const L = cur && cur.txs ? cur.txs.filter(t => t.mdl) : []; return {block: cur && cur.height, scan: cur && cur.scan, models: L.length, tried: L.filter(t => t.mdlTry).length, drawn: L.filter(t => t.art && t.art.mdl).length}; }); if (st.scan && st.scan.ok && st.models && st.tried >= st.models) break; }
   say('models in the block', st);
-  await run('walkIn', {height: h});
+  if (HALL) await run('walkIn', {height: h});
   let it = null;
-  for (let i = 0; i < 40; i++) { await pg.waitForTimeout(2500); it = await pg.evaluate(() => { try { const R = room && room.rooms && room.rooms[1]; if (!R || !R.ready) return null; const L = R.plan.items.filter(x => x.t && x.t.mdl && !x.gone); return L.length ? L.map(x => ({n: x.t.idx, art: !!(x.t.art && x.t.art.mdl)})) : {none: R.plan.items.length}; } catch (e) { return {err: String(e)}; } }); if (it && (it.length || it.none)) break; }
+  if (HALL) for (let i = 0; i < 40; i++) { await pg.waitForTimeout(2500); it = await pg.evaluate(() => { try { const R = room && room.rooms && room.rooms[1]; if (!R || !R.ready) return null; const L = R.plan.items.filter(x => x.t && x.t.mdl && !x.gone); return L.length ? L.map(x => ({n: x.t.idx, art: !!(x.t.art && x.t.art.mdl)})) : {none: R.plan.items.length}; } catch (e) { return {err: String(e)}; } }); if (it && (it.length || it.none)) break; }
   say('hall boxes with a model', it && it.length);
   const tab = () => pg.evaluate(() => { const m = $cp._mdl, t = sel; return {holding: !!(room && room.held), guard: t && t.art && window.FamilyGuard ? FamilyGuard.known(t.art) : null, inside: t ? t.mdlIn || null : null, player: m ? {how: m.how, drawn: !!m.drawn, turned: m.spun == null ? null : +m.spun.toFixed(3), onTablet: m.cv.isConnected, size: m.cv.width} : null, own: (() => { const c = $cp.querySelector('canvas'); return c && c._mm ? {how: c._mm.how, drawn: !!c._mm.drawn, turned: c._mm.spun == null ? null : +c._mm.spun.toFixed(3)} : c && !m ? 'canvas, not started' : null; })(), picture: !!$cp.querySelector('img.pa'), frame: !!$cp.querySelector('iframe'), words: ($cp.textContent || '').trim().slice(0, 160)}; });
   if (it && it.length && STEPS.includes('tablet')) for (const k of [11, 20]) {
@@ -96,10 +98,16 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
     await cx.unroute(u => true).catch(() => {});
   }
   if (STEPS.includes('mover')) {   // a real model that moves by itself (bitmap22's robot cat, block 969,211): its moves play, and it turns as well
-    await pg.goto('about:blank'); await pg.goto(BASE, {waitUntil: 'domcontentloaded'});
-    for (let i = 0; i < 40; i++) { await pg.waitForTimeout(1500); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
+    if (HALL) { await pg.goto('about:blank'); await pg.goto(BASE, {waitUntil: 'domcontentloaded'}); for (let i = 0; i < 40; i++) { await pg.waitForTimeout(1500); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; } }
+    await pg.evaluate(() => { window.__fr = 0; window.__ms = 0; const f0 = mdlAnimDraw; mdlAnimDraw = function (...a) { const t = performance.now(); try { return f0.apply(this, a); } finally { window.__fr++; window.__ms += performance.now() - t; } }; });
     await run('block', {height: 969211}); say('models in 969,211', await drawnAll());
-    const ns = await models(); await run('walkIn', {height: 969211}); await pg.waitForTimeout(9000);
+    const ns = await models();
+    // what one picture of it costs on this machine, on its own (no hall behind it): its moves posed and drawn, 360 px as on the tablet, and a still model for comparison
+    say('one picture costs (ms, on this machine)', await pg.evaluate(async () => { const t = cur.txs.find(x => x.mdl), A = await mdlAnim(t.mdl), cv = document.createElement('canvas'); cv.width = cv.height = 360; if (!A || A.big) return {cat: A ? 'too big' : 'not read'};
+      const o = {turn: true, round: true, yaw: 0, pitch: 0}, ms = []; for (let i = 0; i < 12; i++) { const t0 = performance.now(); mdlAnimDraw(A, 0, i * .1, cv, o); cv.getContext('2d').getImageData(0, 0, 1, 1); ms.push(performance.now() - t0); await new Promise(r => setTimeout(r, 20)); }
+      let pose = 0; for (let i = 0; i < 12; i++) { const t0 = performance.now(); mdlAnimPose(A, 0, i * .1); pose += performance.now() - t0; }
+      mdlAnimFree(A); ms.sort((a, b) => a - b); return {triangles: [...A.groups.values()].reduce((n, G) => n + G.n / 3, 0), moves: A.anims.length, middlePicture: Math.round(ms[6]), slowest: Math.round(ms[11]), quickest: Math.round(ms[0]), posingOnly: Math.round(pose / 12)}; }));
+    await run('walkIn', {height: 969211}); await pg.waitForTimeout(9000);
     if (ns.length) { const n = ns[0]; const r = await run('hold', {n}); if (!r || !r.ok) { await pg.waitForTimeout(2000); await run('hold', {n}); }
       await watch('MOVER tablet', n, 10); await rate('MOVER tablet', 10); say('MOVER tablet words', (await tab()).words); await shot('mover-tablet', "$cp._mdl && $cp._mdl.cv"); await pg.waitForTimeout(3000); await shot('mover-tablet-later', "$cp._mdl && $cp._mdl.cv");
       await run('viewBig', {}); await pg.waitForTimeout(4000); await rate('MOVER VIEW BIG', 8); say('MOVER VIEW BIG', await pg.evaluate(() => { const it = vw && vw.items[vw.i], m = it && it.mm; return {what: (document.getElementById('vwn') || {}).textContent || '', player: m ? {how: m.how, drawn: !!m.drawn, turns: !!m.turn, turned: m.spun == null ? null : +(+m.spun).toFixed(3)} : null}; })); await shot('mover-big', "vw && vw.items[vw.i].mm && vw.items[vw.i].mm.cv");
