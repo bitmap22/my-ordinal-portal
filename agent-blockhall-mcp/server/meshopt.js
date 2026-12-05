@@ -106,7 +106,7 @@
     const table = n - 16, edges = new Uint32Array(32).fill(0xffffffff), corners = new Uint32Array(16).fill(0xffffffff);
     let p = 1 + tris, eo = 0, co = 0, next = 0, last = 0;
     const edge = (a, b) => { edges[eo * 2] = a; edges[eo * 2 + 1] = b; eo = (eo + 1) & 15; }, corner = v => { corners[co] = v; co = (co + 1) & 15; };
-    const full = () => { const r = number7(src, p, table); p = r[1]; last = (last + unfold(r[0])) >>> 0; return last; };   // (written out: a change from the last one written out)
+    const full = () => { const r = number7(src, p, table), v = r[0]; p = r[1]; last = (last + ((v & 1) ? ~(v >>> 1) : (v >>> 1))) >>> 0; return last; };   // (written out: a change, up or down, from the last one written out)
     for (let t = 0; t < tris; t++) {
       const code = src[1 + t]; let a, b, c;
       if (code < 0xf0) {   // a remembered edge, and a third corner
