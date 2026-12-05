@@ -24,11 +24,11 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
   let it = null;
   for (let i = 0; i < 40; i++) { await pg.waitForTimeout(2500); it = await pg.evaluate(() => { try { const R = room && room.rooms && room.rooms[1]; if (!R || !R.ready) return null; const L = R.plan.items.filter(x => x.t && x.t.mdl && !x.gone); return L.length ? L.map(x => ({n: x.t.idx, art: !!(x.t.art && x.t.art.mdl)})) : {none: R.plan.items.length}; } catch (e) { return {err: String(e)}; } }); if (it && (it.length || it.none)) break; }
   say('hall boxes with a model', it && it.length);
-  const tab = () => pg.evaluate(() => { const m = $cp._mdl, t = sel; return {holding: !!(room && room.held), guard: t && t.art && window.FamilyGuard ? FamilyGuard.known(t.art) : null, inside: t ? t.mdlIn || null : null, player: m ? {how: m.how, drawn: !!m.drawn, turned: m.spun == null ? null : +m.spun.toFixed(3), onTablet: m.cv.isConnected, size: m.cv.width} : null, picture: !!$cp.querySelector('img.pa'), frame: !!$cp.querySelector('iframe'), words: ($cp.textContent || '').trim().slice(0, 160)}; });
+  const tab = () => pg.evaluate(() => { const m = $cp._mdl, t = sel; return {holding: !!(room && room.held), guard: t && t.art && window.FamilyGuard ? FamilyGuard.known(t.art) : null, inside: t ? t.mdlIn || null : null, player: m ? {how: m.how, drawn: !!m.drawn, turned: m.spun == null ? null : +m.spun.toFixed(3), onTablet: m.cv.isConnected, size: m.cv.width} : null, own: (() => { const c = $cp.querySelector('canvas'); return c && c._mm ? {how: c._mm.how, drawn: !!c._mm.drawn, turned: c._mm.spun == null ? null : +c._mm.spun.toFixed(3)} : c && !m ? 'canvas, not started' : null; })(), picture: !!$cp.querySelector('img.pa'), frame: !!$cp.querySelector('iframe'), words: ($cp.textContent || '').trim().slice(0, 160)}; });
   if (it && it.length && STEPS.includes('tablet')) for (const k of [11, 20]) {
     const n = it[k].n; await run('hold', {n});
     const seen = [Object.assign({at: 0}, await tab())]; for (let i = 0; i < 6; i++) { await pg.waitForTimeout(2500); seen.push(Object.assign({at: (i + 1) * 2.5}, await tab())); }
-    say('tablet, parcel ' + n, seen.map(s => ({at: s.at, guard: s.guard, inside: s.inside, player: s.player, picture: s.picture, frame: s.frame}))); say('tablet words', seen[seen.length - 1].words);
+    say('tablet, parcel ' + n, seen.map(s => ({at: s.at, guard: s.guard, inside: s.inside, player: s.player, own: s.own, picture: s.picture, frame: s.frame}))); say('tablet words', seen[seen.length - 1].words);
     await shot('tablet-' + n, "$cp._mdl && $cp._mdl.cv"); await pg.waitForTimeout(4000); await shot('tablet-' + n + '-later', "$cp._mdl && $cp._mdl.cv");
     if (STEPS.includes('big')) {
       await run('viewBig', {}); const big = () => pg.evaluate(() => { const it = vw && vw.items[vw.i], m = it && it.mm; return {open: !!vw, what: (document.getElementById('vwn') || {}).textContent || '', player: m ? {drawn: !!m.drawn, turned: m.spun == null ? null : +m.spun.toFixed(3), on: m.cv.isConnected, size: m.cv.width} : null}; });
@@ -46,6 +46,61 @@ const STEPS = (process.env.STEPS || 'tablet').split(',');
     await fd('next model', {next: 1});
     await fd('back to the first', {next: -1});
     await run('blockFeed', {open: false});
+  }
+
+  const models = () => pg.evaluate(() => cur.txs.filter(t => t.mdl).map(t => t.idx));
+  const drawnAll = async () => { let st = null; for (let i = 0; i < 120; i++) { await pg.waitForTimeout(3000); st = await pg.evaluate(() => { const L = cur && cur.txs ? cur.txs.filter(t => t.mdl) : []; return {block: cur && cur.height, ok: !!(cur && cur.scan && cur.scan.ok), models: L.length, tried: L.filter(t => t.mdlTry).length, drawn: L.filter(t => t.art && t.art.mdl).length}; }); if (st.ok && st.models && st.tried >= st.models) break; } return st; };
+  const watch = async (label, n, secs) => { const seen = [Object.assign({at: 0}, await tab())]; for (let i = 0; i < secs / 2.5; i++) { await pg.waitForTimeout(2500); seen.push(Object.assign({at: (i + 1) * 2.5}, await tab())); } say(label + ', parcel ' + n, seen.map(s => ({at: s.at, guard: s.guard, inside: s.inside, player: s.player, own: s.own, picture: s.picture, frame: s.frame})).filter((v, i, L) => !i || i === L.length - 1 || JSON.stringify(Object.assign({}, v, {at: 0, player: v.player && Object.assign({}, v.player, {turned: 0}), own: v.own && v.own.how ? Object.assign({}, v.own, {turned: 0}) : v.own})) !== JSON.stringify(Object.assign({}, L[i - 1], {at: 0, player: L[i - 1].player && Object.assign({}, L[i - 1].player, {turned: 0}), own: L[i - 1].own && L[i - 1].own.how ? Object.assign({}, L[i - 1].own, {turned: 0}) : L[i - 1].own})))); return seen[seen.length - 1]; };
+  if (STEPS.includes('tally')) {   // the pictures inside each of the 26 models: how the check answers (a model turns by itself only when it says ok)
+    const T = await pg.evaluate(async () => { const L = cur.txs.filter(t => t.mdl), out = []; for (const t of L) { mdlInside(t); const v = await Promise.race([t.mdlInP, new Promise(r => setTimeout(() => r('late'), 60000))]); out.push([t.idx, v, window.FamilyGuard ? FamilyGuard.known(t.art) : null]); } return out; });
+    const c = {}; for (const [, v] of T) c[v] = (c[v] || 0) + 1; say('pictures inside the 26 models', c); say('not ok inside (parcel, inside, its box picture)', T.filter(x => x[1] !== 'ok'));
+  }
+  if (STEPS.includes('family')) {   // Family mode, as a person turns it on with the shield button: nothing of a model is played
+    await pg.evaluate(() => FamilyGuard.setStrict(true)); await pg.waitForTimeout(1500);
+    const n = it[11].n; await run('hold', {n}); await watch('FAMILY MODE tablet', n, 7.5); await run('putBack', {}); await pg.waitForTimeout(1200);
+    await run('blockFeed', {open: true, block: h, shelf: '3D models'}); await pg.waitForTimeout(6000);
+    say('FAMILY MODE feed card', await pg.evaluate(() => [...document.querySelectorAll('.fdm')].filter(m => { const r = m.getBoundingClientRect(); return r.width > 40 && r.top < innerHeight * .7 && r.bottom > innerHeight * .3 && r.left < innerWidth * .7 && r.right > innerWidth * .3; }).map(m => { const cv = m.querySelector('canvas'); let ink = 0; if (cv && cv.width > 8) { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) ink++; } return {cls: m.className, drawnDots: ink, frame: !!m.querySelector('iframe'), words: (m.parentNode.textContent || '').trim().slice(0, 160)}; })));
+    await run('blockFeed', {open: false}); await pg.evaluate(() => FamilyGuard.setStrict(false)); await pg.waitForTimeout(1500);
+  }
+  if (STEPS.includes('byid')) {   // a model the page knows only by its inscription (as a big one is): the same real model, handed over by this test in ordinals.com's place, and one whose file is cut short (the player cannot show it: ordinals.com's viewer)
+    await pg.goto('about:blank'); await pg.goto(BASE, {waitUntil: 'domcontentloaded'});
+    for (let i = 0; i < 40; i++) { await pg.waitForTimeout(1500); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
+    await run('block', {height: h}); say('models again', await drawnAll());
+    const two = await pg.evaluate(() => { const L = cur.txs.filter(t => t.mdl), pick = k => { const t = L[k], u = t.mdl; let b = ''; for (let i = 0; i < u.length; i += 32768) b += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); const id = t.id + 'i0'; t.mdl = null; t.art = null; t._k = null; t.mdlTry = 1; return {n: t.idx, id, b64: btoa(b)}; }; return [pick(11), pick(4)]; });
+    const good = Buffer.from(two[0].b64, 'base64'), bad = Buffer.from(two[1].b64, 'base64').subarray(0, 600), files = {[two[0].id]: good, [two[1].id]: bad}; let asked = [];
+    await cx.route(u => Object.keys(files).some(id => u.pathname.endsWith('/content/' + id) || u.pathname.endsWith('/r/inscription/' + id)), route => {
+      const rq = route.request(), u = new URL(rq.url()), id = Object.keys(files).find(k => u.pathname.endsWith(k)), body = files[id], H = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*'}; asked.push(rq.method() + ' ' + u.host + u.pathname.replace(id, id.slice(0, 6)));
+      if (rq.method() === 'OPTIONS') return route.fulfill({status: 204, headers: H});
+      if (u.pathname.includes('/r/inscription/')) return route.fulfill({status: 200, headers: Object.assign({'content-type': 'application/json'}, H), body: JSON.stringify({id, number: 1, content_type: 'model/gltf-binary', content_length: body.length, height: h})});
+      return route.fulfill({status: 200, headers: Object.assign({'content-type': 'model/gltf-binary', 'content-length': String(body.length)}, H), body: rq.method() === 'HEAD' ? '' : body});
+    });
+    await run('walkIn', {height: h}); await pg.waitForTimeout(9000);
+    for (const [k, label] of [[0, 'BY INSCRIPTION (good file)'], [1, 'BY INSCRIPTION (file cut short)']]) {
+      const n = two[k].n; const r = await run('hold', {n}); if (!r || !r.ok) { await pg.waitForTimeout(2000); await run('hold', {n}); }
+      await watch(label + ' tablet', n, 15); if (!k) await shot('byid-tablet', "$cp.querySelector('canvas')");
+      await run('viewBig', {}); await pg.waitForTimeout(7000);
+      say(label + ' VIEW BIG', await pg.evaluate(() => { const it = vw && vw.items[vw.i], m = it && it.mm; return {open: !!vw, pages: vw ? vw.items.map(x => x.k) : null, what: (document.getElementById('vwn') || {}).textContent || '', player: m ? {how: m.how, drawn: !!m.drawn, turned: m.spun == null ? null : +(+m.spun).toFixed(3), on: m.cv.isConnected} : null, frame: !!document.querySelector('#vwc iframe')}; }));
+      if (!k) { await shot('byid-big', "vw && vw.items[vw.i].mm && vw.items[vw.i].mm.cv"); await run('turnBig', {right: 120, up: 0}); await pg.waitForTimeout(2500); await shot('byid-big-turned', "vw && vw.items[vw.i].mm && vw.items[vw.i].mm.cv"); }
+      await run('closeBig', {}); await pg.waitForTimeout(800); await run('putBack', {}); await pg.waitForTimeout(1500);
+    }
+    const card = () => pg.evaluate(() => [...document.querySelectorAll('.fdm')].filter(m => { const r = m.getBoundingClientRect(); return r.width > 40 && r.top < innerHeight * .7 && r.bottom > innerHeight * .3 && r.left < innerWidth * .7 && r.right > innerWidth * .3; }).map(m => { const cv = m.querySelector('canvas'); let sum = 0; if (cv && cv.width > 8) { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 0; i < d.length; i += 97) sum = (sum * 31 + d[i]) >>> 0; } return m.className.replace('fdm ', '') + (cv ? ' canvas #' + sum : '') + (m.querySelector('iframe') ? ' FRAME ' + m.querySelector('iframe').src.slice(0, 60) : ''); }));
+    for (const [k, label] of [[0, 'good file'], [1, 'file cut short']]) {
+      await run('blockFeed', {open: true, block: h, find: two[k].id}); const seen = []; for (let i = 0; i < 5; i++) { await pg.waitForTimeout(3000); seen.push((await card()).join(' | ')); }
+      say('BY INSCRIPTION feed (' + label + ')', seen); say('feed says', await pg.evaluate(async () => { try { const v = await window.agent.blockFeed({}); return v && v.card && v.card.shows; } catch (e) { return String(e); } }));
+      if (!k) await shot('byid-feed', "[...document.querySelectorAll('.fdm.md')].filter(m => { const r = m.getBoundingClientRect(); return r.width > 40 && r.top < innerHeight * .7 && r.bottom > innerHeight * .3; }).map(m => m.querySelector('canvas'))[0]");
+    }
+    await run('blockFeed', {open: false}); say('asked of ordinals.com for these two (answered by this test)', [...new Set(asked)]);
+    await cx.unroute(u => true).catch(() => {});
+  }
+  if (STEPS.includes('mover')) {   // a real model that moves by itself (bitmap22's robot cat, block 969,211): its moves play, and it turns as well
+    await pg.goto('about:blank'); await pg.goto(BASE, {waitUntil: 'domcontentloaded'});
+    for (let i = 0; i < 40; i++) { await pg.waitForTimeout(1500); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
+    await run('block', {height: 969211}); say('models in 969,211', await drawnAll());
+    const ns = await models(); await run('walkIn', {height: 969211}); await pg.waitForTimeout(9000);
+    if (ns.length) { const n = ns[0]; const r = await run('hold', {n}); if (!r || !r.ok) { await pg.waitForTimeout(2000); await run('hold', {n}); }
+      await watch('MOVER tablet', n, 20); say('MOVER tablet words', (await tab()).words); await shot('mover-tablet', "$cp._mdl && $cp._mdl.cv"); await pg.waitForTimeout(3000); await shot('mover-tablet-later', "$cp._mdl && $cp._mdl.cv");
+      await run('viewBig', {}); await pg.waitForTimeout(8000); say('MOVER VIEW BIG', await pg.evaluate(() => { const it = vw && vw.items[vw.i], m = it && it.mm; return {what: (document.getElementById('vwn') || {}).textContent || '', player: m ? {how: m.how, drawn: !!m.drawn, turns: !!m.turn, turned: m.spun == null ? null : +(+m.spun).toFixed(3)} : null}; })); await shot('mover-big', "vw && vw.items[vw.i].mm && vw.items[vw.i].mm.cv");
+      await run('closeBig', {}); await run('putBack', {}); }
   }
   say('page errors', errs.slice(0, 6));
   await b.close();
