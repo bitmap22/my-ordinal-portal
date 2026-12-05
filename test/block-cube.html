@@ -2338,6 +2338,8 @@ async function scanBlock(B) {
 // lock is written out in the block. A vault OPENED here is marked only once the coin it spends has been looked up and is locked
 // to exactly that lock (for a SegWit vault, its fingerprint). Anything unproven, or of a design the reader does not know, is
 // left unmarked: never a guess. It says which design a lock has, not that the lock is safe.
+let qvRecP = null, qvRecAt = 0;   // (the Quantum Vault Record: .github/quantum-vaults, kept by GitHub; read once and kept for 10 minutes)
+const qvRecord = () => { if (!qvRecP || Date.now() - qvRecAt > 600000) { qvRecAt = Date.now(); qvRecP = fetch('https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/quantum-vaults/record.json').then(r => r.ok ? r.json() : null).then(j => j && j.inscriptions && j.vaults ? j : null).catch(() => null).then(j => { if (!j) qvRecAt = 0; return j; }); } return qvRecP; };
 async function vaultBlock(B, X) {
   if (!window.QVault || B.qv) return;
   const R = QVault.scanBlock(X); B.qv = {made: R.made.length, opened: 0, unproven: 0};
@@ -2353,9 +2355,19 @@ async function vaultBlock(B, X) {
       else if (e.lockSha256) B.qv.unproven++;
     } catch (x) { if (e.lockSha256) B.qv.unproven++; }
   }
+  // an inscription made in this block that rests in a proven vault NOW (the Quantum Vault Record says so, and that its vault has
+  // not been opened): the forcefield on its box here too. One that has left a vault is told in its facts only, with no
+  // forcefield, because it is not in one now.
+  const rec = await qvRecord(); if (!rec) return;
+  for (const t of B.txs) { if (!t.ordIds) continue;
+    for (const iid of t.ordIds) { const I = rec.inscriptions[iid]; if (!I) continue; const v = rec.vaults[I.vault], name = (QVault.DESIGNS[I.design] || {}).name || String(I.design).slice(0, 40);
+      if (I.until == null && v && !v.opened) { (t.qv = t.qv || []).push({what: 'rests', inscription: iid, design: I.design, name, vault: String(I.vault), since: +I.since, asOf: +rec.upTo}); if (room) room.dirty = true; else if (cur === B) { rebuild(); if (sel === t) select(t); } }
+      else (t.qvWas = t.qvWas || []).push({inscription: iid, name, vault: String(I.vault), since: +I.since, until: I.until == null && v && v.opened ? +v.opened.block : +I.until}); } }
 }
-const qvSays = q => q.what === 'made' ? 'made here: ' + q.sats.toLocaleString('en-US') + ' sats locked in output ' + q.output + ' by a ' + q.name + ' lock, written out in full in this block'
-  : 'opened here: input ' + q.input + ' spends ' + q.sats.toLocaleString('en-US') + ' sats from a ' + q.name + ' vault (' + q.vault.slice(0, 8) + '…:' + q.vault.split(':')[1] + '), checked against that coin';
+const qvA = n => (/^[aeiou]/i.test(n) ? 'an ' : 'a ') + n;   // ("an Espresso…", "a Fireblocks…")
+const qvSays = q => q.what === 'rests' ? 'its inscription …' + q.inscription.slice(-10) + ' rests in ' + qvA(q.name) + ' vault (' + q.vault.slice(0, 8) + '…:' + q.vault.split(':')[1] + ') since block ' + q.since.toLocaleString('en-US') + ' · the Quantum Vault Record, read up to block ' + q.asOf.toLocaleString('en-US')
+  : q.what === 'made' ? 'made here: ' + q.sats.toLocaleString('en-US') + ' sats locked in output ' + q.output + ' by ' + qvA(q.name) + ' lock, written out in full in this block'
+  : 'opened here: input ' + q.input + ' spends ' + q.sats.toLocaleString('en-US') + ' sats from ' + qvA(q.name) + ' vault (' + q.vault.slice(0, 8) + '…:' + q.vault.split(':')[1] + '), checked against that coin';
 const QV_NOTE = 'read from the chain: which design the lock has. Not a promise that the lock is safe (these designs are new and unchecked)';
 /* ---------- art: image inscriptions decoded straight from the block's bytes, painted onto their parcels ---------- */
 // the sticker sheet: every picture and word tile in the block on screen, each in a square sized to its parcel
@@ -4764,7 +4776,9 @@ function select(t) {
     }
     if (t.rnLost) rows.push(['new rune', 'tried for ' + t.rnLost + ' · it never came into being (ordinals.com)']);
     if (t.msg) rows.push(['message', '“' + t.msg + '”']);
-    if (t.qv) { for (const q of t.qv) rows.push(['quantum vault', qvSays(q)]); rows.push(['', QV_NOTE]); }
+    if (t.qv) for (const q of t.qv) rows.push(['quantum vault', qvSays(q)]);
+    if (t.qvWas) for (const w of t.qvWas) rows.push(['quantum vault', 'its inscription …' + w.inscription.slice(-10) + ' was in ' + qvA(w.name) + ' vault from block ' + w.since.toLocaleString('en-US') + ' to block ' + w.until.toLocaleString('en-US') + ' (it is not in that vault now)']);
+    if (t.qv || t.qvWas) rows.push(['', QV_NOTE]);
     if (t.cat21 && t.art) rows.push(['picture', 'its CAT-21 cat: drawn from this transaction and its block by the CAT-21 reference code (Ordpool, MIT licence; from MoonCats code by ponderware ltd.)']);
     if (t.labitbu && t.art) rows.push(['picture', 'its Labitbu: the picture hidden in the control block of its taproot spend']);
   }
@@ -21361,7 +21375,7 @@ window.AgentKit = window.AgentKit || (() => {
     const mk = ownWho(t);   // (the markers over it: who holds it, as a player sees them)
     if (t.gal) return {piece: t.gi, is: t.par ? 'the parent' : 'a child', inscription: t.gid || undefined, number: t.n || undefined, madeInBlock: t.h != null ? t.h : undefined, markers: mk.length ? mk : undefined};   // (a piece on a stand in a collection's hall: its card says the rest)
     const o = {n: t.idx, txid: t.id, feeRate: rf(t.rate), fee: t.fee, vsize: t.vsize, types: typesOf(t)};
-    if (t.qv) o.quantumVault = {events: t.qv, note: QV_NOTE};   // (5 Dec 2026)
+    if (t.qv || t.qvWas) o.quantumVault = {events: t.qv || [], wasInAVault: t.qvWas || undefined, note: QV_NOTE};   // (5 Dec 2026)
     if (t.art && t.art.mdl && !t.cat21 && !t.labitbu) o.shows = stlOf(t) ? 'its 3D model (STL), as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; turnBig() turns it)' : 'its 3D model, as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; VIEW BIG turns it in ordinals.com\'s own viewer, for the person at your screen: the kit cannot see inside that)';
     else if (stlOf(t)) o.shows = 'its 3D model (STL): hold it and it is drawn on your tablet; viewBig() and look({picture: true}) show it large, and turnBig() turns it';
     if ((t.cat21 || t.labitbu) && t.art) o.shows = (t.cat21 ? 'its CAT-21 cat' : 'its Labitbu') + ', a picture on its box: hold it, then viewBig() and look({picture: true}) to see it';

@@ -1,0 +1,59 @@
+# Agent Blockhall's Quantum Vault Record: every quantum vault the portal's own reader can prove (a lock built from hashes and
+# one-time secrets, not a wallet key), read from every Bitcoin block from 977,000 on: each vault made with its lock written out,
+# each vault opened (proven against the coin it spends), which inscriptions rest in a vault (asked of ordinals.com), and big
+# locks of unknown design (listed only). Saved as record.json on the quantum-vaults branch. Free: GitHub runs it. Each run reads
+# for up to 50 minutes and saves; it runs every hour, catches up with the newest block, then keeps up. It only writes to the
+# quantum-vaults branch. The keeper (keeper.yml) also starts it when it has not run for 75 minutes.
+# It says which design a lock has, never that a lock is safe. © 2026 bitmap22. All rights reserved.
+name: Quantum Vault Record
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: quantum-vaults
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      # the reader must pass its own checks first (real vaults read as vaults, nothing else is), or nothing is read or saved
+      - name: Check the quantum vault reader
+        run: node agent-blockhall-mcp/test/vault.js
+      - name: Open the quantum-vaults branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin quantum-vaults:quantum-vaults; then git worktree add data quantum-vaults; else
+            git worktree add --detach data && cd data && git checkout --orphan quantum-vaults && git rm -rfq . && cd ..; fi
+      - name: Read the blocks
+        id: read
+        run: node .github/quantum-vaults/build.js data 50
+      - name: Save it
+        if: always()
+        run: |
+          cd data
+          [ -f record.json ] || exit 0
+          jq empty record.json
+          git add -A
+          git commit -qm "Quantum Vault Record: up to block $(node -e "console.log(require('./record.json').upTo)")" || exit 0
+          git push origin quantum-vaults
+      # while it is still catching up, it starts its next run itself as soon as this one has saved, on GitHub alone (as the Bitmap
+      # Record does). Once within 12 blocks it waits for the hourly timer
+      - name: Keep going if still behind
+        if: success() && steps.read.outputs.behind != '' && fromJSON(steps.read.outputs.behind) > 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run quantum-vaults.yml --ref main

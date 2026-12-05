@@ -46,13 +46,14 @@ async function mp(p, ms) {
 const unhex = h => { if (!/^([0-9a-f]{2})+$/i.test(h)) throw new Error('not hex'); const u = new Uint8Array(h.length >> 1); for (let i = 0; i < u.length; i++) u[i] = parseInt(h.substr(i * 2, 2), 16); return u; };
 const txBytes = async id => unhex((await (await mp('/api/tx/' + id + '/hex', 30000)).text()).trim());
 const txBlock = async id => { const s = await (await mp('/api/tx/' + id + '/status', 20000)).json(); return s && s.confirmed ? s.block_height : null; };
-// which inscriptions sit in an output, as ordinals.com follows them (its recursive endpoint /r/utxo). null: it could not be asked
+// which inscriptions sit in an output, as ordinals.com follows them (its recursive endpoint /r/utxo). null: it could not be asked;
+// 'gone': ordinals.com does not have that output (it has been spent, so it holds nothing now)
 let asked = 0;
 async function inscriptionsIn(outpoint) {
   if (asked >= ASK_MAX) return null; asked++;
   for (let a = 0; a < 3; a++) {
     try { const j = await (await fetchT('https://ordinals.com/r/utxo/' + outpoint, 20000)).json(); if (!j || !Array.isArray(j.inscriptions)) return null; return j.inscriptions.filter(x => typeof x === 'string' && /^[0-9a-f]{64}i\d{1,6}$/.test(x)).slice(0, 2000); }
-    catch (e) { await sleep(8000 * (a + 1)); }
+    catch (e) { if (/http 404/.test(e.message)) return 'gone'; await sleep(8000 * (a + 1)); }
   }
   return null;
 }
@@ -95,13 +96,15 @@ async function contents(R, run) {
   for (const o of run.opened) {
     const v = R.vaults[o.id]; if (!v || v.inscriptions != null || o.outs.ins.length !== 1) continue;
     const got = []; let all = true;
-    for (let k = 0; k < Math.min(o.outs.outs.length, 4); k++) { const L = await inscriptionsIn(o.tx + ':' + k); if (L == null) { all = false; break; } got.push(...L); }
+    for (let k = 0; k < Math.min(o.outs.outs.length, 4); k++) { const L = await inscriptionsIn(o.tx + ':' + k); if (L == null) { all = false; break; } if (L !== 'gone') got.push(...L); }
     if (!all) continue;
     if (got.length) { v.inscriptions = got; v.inscriptionsHow = 'what its opening\'s outputs held when this record read them (the vault was the only coin that opening spent)'; for (const iid of got) put(R, iid, o.id, v, v.opened.block); }
   }
   for (const id of Object.keys(R.vaults)) {
-    const v = R.vaults[id]; if (v.opened || v.inscriptions != null) continue;
+    const v = R.vaults[id]; if (v.opened || v.inscriptions != null || (v.askedAt != null && R.upTo - v.askedAt < 36)) continue;
     const L = await inscriptionsIn(id); if (L == null) continue;
+    if (L === 'gone') { v.askedAt = R.upTo; continue; }   // (already spent: its opening is in a block this record has not reached yet, or was not proven; asked again 36 blocks on)
+    delete v.askedAt;
     v.inscriptions = L; v.inscriptionsHow = 'ordinals.com, asked when the vault was resting'; for (const iid of L) put(R, iid, id, v, null);
   }
 }

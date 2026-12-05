@@ -14,7 +14,7 @@ Every page asks these sites gently: a few asks at a time, and a site that asks t
 | mempool.fra.mempool.space | The same, from mempool.space's own Frankfurt server, when mempool.space does not answer | The same as mempool.space |
 | ordpool.space | The same as mempool.space (a back-up), and its ordinal tags (CAT-21, Labitbu, OpenTimestamps) | Its terms are the same as mempool.space's: the same rules are followed |
 | blockstream.info | Bitcoin blocks and transactions, as a back-up and as a second check | Asked gently; named as the source |
-| ordinals.com | Inscriptions, their files, parents and children, block hashes, rune pages | Asked gently; named as the source; risky files are linked to, never run |
+| ordinals.com | Inscriptions, their files, parents and children, block hashes, rune pages, and which inscriptions an output holds (for the Quantum Vault Record) | Asked gently; named as the source; risky files are linked to, never run |
 | CoinGecko (api.coingecko.com) | The price of bitcoin now | "Powered by CoinGecko" is shown, with a link, wherever its price is used. Its free plan carries no commercial licence, so it is read only while the portal is free |
 
 ## Links only (nothing is read from them)
