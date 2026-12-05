@@ -45,6 +45,7 @@ function glbInfo(u) {
         let file = raw, encNote = 'none'; if (enc) { try { file = enc === 'br' ? zlib.brotliDecompressSync(raw) : enc === 'gzip' ? zlib.gunzipSync(raw) : enc === 'deflate' ? zlib.inflateSync(raw) : raw; encNote = enc + ' (' + raw.length + ' -> ' + file.length + ' bytes)'; } catch (e) { encNote = enc + ' (could not be unpacked: ' + e.message + ')'; } }
         const info = glbInfo(new Uint8Array(file.buffer, file.byteOffset, file.length));
         const tagNames = Object.keys(tags).map(Number), extra = {}; if (tags[3]) extra.parent = tags[3].length; if (tags[11]) extra.delegate = true; if (tags[7]) extra.metaprotocol = Buffer.from(tags[7][0]).toString('latin1').slice(0, 30); if (tags[5]) extra.metadataBytes = tags[5].reduce((a, b) => a + b.length, 0); if (tags[2]) extra.pointer = true;
+        console.log('FILE ' + T.id() + 'i' + 0 + ' ' + file.toString('base64'));
         n++; const key = JSON.stringify([ct, enc, info.extensionsRequired, info.extensionsUsed, info.chunks && info.chunks.map(c => c.split(':')[0]), info.endsExactly, info.headerLength === info.fileLength, info.generator]); summary[key] = (summary[key] || 0) + 1;
         console.log('MODEL #' + n + ' tx ' + t + ' ' + T.id() + ' input ' + i + ' | type "' + ct + '" | content-encoding: ' + encNote + ' | tags ' + JSON.stringify(tagNames) + ' ' + JSON.stringify(extra) + ' | body ' + raw.length + 'B | ' + JSON.stringify(info).slice(0, 1500));
         q = k; }
