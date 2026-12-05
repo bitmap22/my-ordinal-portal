@@ -55,7 +55,7 @@
       [/\bfetch\s*\(\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a fetch to outside the chain'],
       [/\bimport\s*\(?\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'code imported from outside the chain'],
       [/\.open\s*\(\s*[`"'][A-Z]+[`"']\s*,\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a request (XMLHttpRequest) to outside the chain'],
-      [/@import\s+(url\()?\s*["']?\s*(https?:)?\/\/[^"'\s)]+|(?<![\w$])url\(\s*["']?\s*https?:\/\/[^"'\s)]+/i, 'CSS from outside the chain'],
+      [/@import\s+(url\()?\s*["']?\s*(https?:)?\/\/[^"'\s)]+|(?:^|[^\w$])url\(\s*["']?\s*https?:\/\/[^"'\s)]+/i, 'CSS from outside the chain'],
       [/\.\s*(src|href|data|action|poster)\s*=\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'an address set by code, to outside the chain'],
       [/\bsetAttribute\s*\(\s*[`"'](src|href|data|action|srcdoc|poster)[`"']\s*,\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'an address set by code, to outside the chain'],
       [/\b(importScripts|new\s+(Worker|SharedWorker))\s*\(\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a background worker from outside the chain']]},

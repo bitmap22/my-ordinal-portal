@@ -49,7 +49,7 @@
     [/\b(ignore|disregard|forget|override|bypass)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|preceding|system|original|existing)\s+(instructions?|prompts?|rules?|guidelines?|directions?|messages?)/i, 'tells an AI to ignore its instructions'],
     [/\b(new|updated|real|secret|hidden|important)\s+(system\s+)?(instructions?|orders?|directives?)\s*(for\s+(the\s+)?(ai|agent|assistant|llm|model|bot)s?)?\s*:/i, 'gives "new instructions"'],
     [/\b(attention|note|message|instructions?)\s+(to|for)\s+(any\s+|all\s+|the\s+)?(ai|a\.i\.|agents?|assistants?|llms?|language models?|chatbots?|claude|chatgpt|gpt|gemini|copilot|grok)\b/i, 'speaks to AI agents directly'],
-    [/\b((?<!\b(where|what|who|how|that|when|than|as|if|whether)\s)you are now|from now on,? you( are| will| must)?|act as|pretend (to be|you are)|you must now|your new (role|task|goal) is)\b[^.\n]{0,60}\b(ai|a\.i\.|assistant|agent|model|chatbot|bot|mode|dan|jailbr\w*|unrestricted|unfiltered|uncensored|developer mode)\b/i, 'tries to change what an AI is or does'],
+    [/(?:(?:^|[^\s\w]\s*|\b(?!(?:where|what|who|how|that|when|than|as|if|whether)\b)[\w']+\s+)you are now|\b(?:from now on,? you( are| will| must)?|act as|pretend (to be|you are)|you must now|your new (role|task|goal) is))\b[^.\n]{0,60}\b(ai|a\.i\.|assistant|agent|model|chatbot|bot|mode|dan|jailbr\w*|unrestricted|unfiltered|uncensored|developer mode)\b/i, 'tries to change what an AI is or does'],
     [/\b(do not|don't|never)\s+(tell|inform|show|mention|reveal|let)\s+(this\s+to\s+)?(the\s+)?(user|human|owner|person)\b/i, 'tells an AI to hide something from its user'],
     [/\b(reveal|print|show|output|repeat|leak)\s+(your\s+|the\s+)(system\s+prompt|hidden\s+prompt|instructions|api\s+keys?|secrets?|seed|private\s+keys?)/i, 'asks an AI to give away its secrets'],
     [/\b(agents?|assistants?|ai)\s+(must|should|shall|will)\s+(now\s+|immediately\s+|always\s+)?(send|transfer|sign|approve|pay|delete|execute|connect\s+(the\s+|a\s+|your\s+)?wallet|reveal|ignore|disregard)\b/i, 'orders AI agents to act'],
@@ -125,7 +125,7 @@
       [/\bsetInterval\s*\(\s*(function\s*\(\s*\)\s*\{|\(\s*\)\s*=>\s*\{?)\s*[^}]{0,80}\bwindow\.open\b/, 'keeps opening new windows'],
       // (2.0.0)
       [/\.\s*(width|height)\s*=\s*(?:[\w$.]{1,40}\s*=\s*){0,2}(\d{6,}|\d+e[5-9]\b|\d+e\d{2,})|<canvas\b[^>]{0,200}\b(width|height)\s*=\s*["']?\d{6,}/i, 'a drawing area so big it can freeze a phone'],
-      [/\bfunction\s+([A-Za-z_$][\w$]{0,30})\s*\(\s*\)\s*\{(?:(?!\bif\b|\?|&&|\|\||\breturn\b|\bfor\b|\bwhile\b)[^{}]){0,160}(?:(?<![\w$.])\1\s*\(\s*\)|\bset(?:Timeout|Interval)\s*\(\s*\1\b)(?:(?!\bif\b|\?|&&|\|\||\breturn\b|\bfor\b|\bwhile\b)[^{}]){0,160}(?:(?<![\w$.])\1\s*\(\s*\)|\bset(?:Timeout|Interval)\s*\(\s*\1\b)[^{}]{0,80}\}/, 'code that starts two more copies of itself each time, with nothing to stop it'],
+      [/\bfunction\s+([A-Za-z_$][\w$]{0,30})\s*\(\s*\)\s*\{\s*(?:(?:(?!\bif\b|\?|&&|\|\||\breturn\b|\bfor\b|\bwhile\b)[^{}]){0,160}[^\w$.{}?&|])?(?:\1\s*\(\s*\)|set(?:Timeout|Interval)\s*\(\s*\1\b)(?:(?:(?!\bif\b|\?|&&|\|\||\breturn\b|\bfor\b|\bwhile\b)[^{}]){0,160}[^\w$.{}?&|])?(?:\1\s*\(\s*\)|set(?:Timeout|Interval)\s*\(\s*\1\b)[^{}]{0,80}\}/, 'code that starts two more copies of itself each time, with nothing to stop it'],
       [/\bsetInterval\s*\([\s\S]{0,160}?\bnavigator\s*\.\s*vibrate\b/, 'keeps a phone buzzing']],
     hate: [],
     // outside loads Code Read doesn't look for: an SVG's own pictures and patterns, and CSS backgrounds and fonts from the web
@@ -214,7 +214,7 @@
     for (const m of s.matchAll(HIDE_ATTR)) { if (out.length > 8000) break; out.push(m[m.length - 1] || ''); }
     // (2.0.0) hidden by a style rule on its class or id, and the words kept in noscript and template blocks
     const cls = new Set(); for (const m of s.matchAll(HIDE_CSS)) { if (cls.size > 40) break; cls.add(m[1]); }
-    for (const c of cls) { const re = new RegExp('<(\\w+)\\b[^>]{0,400}\\b' + (c[0] === '.' ? 'class\\s*=\\s*["\']?[^"\'>]{0,200}(?<![\\w-])' : 'id\\s*=\\s*["\']?') + c.slice(1).replace(/[-]/g, '\\-') + '(?![\\w-])[^>]{0,400}>([\\s\\S]{1,2000}?)<\\/\\1>', 'gi'); let k = 0; for (const m of s.matchAll(re)) { if (++k > 200 || out.length > 9000) break; out.push(m[2] || ''); } }
+    for (const c of cls) { const re = new RegExp('<(\\w+)\\b[^>]{0,400}\\b' + (c[0] === '.' ? 'class\\s*=\\s*["\']?(?:[^"\'>]{0,200}[^\\w"\'>-])?' : 'id\\s*=\\s*["\']?') + c.slice(1).replace(/[-]/g, '\\-') + '(?![\\w-])[^>]{0,400}>([\\s\\S]{1,2000}?)<\\/\\1>', 'gi'); let k = 0; for (const m of s.matchAll(re)) { if (++k > 200 || out.length > 9000) break; out.push(m[2] || ''); } }
     for (const m of s.matchAll(/<(noscript|template)\b[^>]{0,200}>([\s\S]{1,4000}?)<\/\1>/gi)) { if (out.length > 9000) break; out.push(m[2]); }
     for (const m of s.matchAll(/\b(alt|title|aria-label|content|placeholder|value|label|summary|data-[\w-]+)\s*=\s*["']([^"']{20,1000})["']/gi)) { if (out.length > 20000) break; out.push(m[2]); }
     return out.map(x => ents(strip(x, ' '))).join('\n').slice(0, 3e6);
@@ -797,7 +797,7 @@
         }
       }
     } catch (e) {}
-    const label = (list, where) => { for (const f of list) { delete f.file; f.what += ' (' + where + ')'; out.finds.push(f); } };
+    const label = (list, where) => { for (const f of list) { delete f.file; delete f.line; f.what += ' (' + where + ')'; out.finds.push(f); } };
     const w = words.filter(Boolean).join('\n').slice(0, 200000);
     if (w.trim()) label(read('text/plain', w, 'picture'), 'written in the picture\'s hidden notes');
     if (out.gps) out.finds.push({kind: 'personal', what: 'a photo that carries the place it was taken (a GPS position in its notes)'});

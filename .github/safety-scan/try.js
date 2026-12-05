@@ -15,7 +15,19 @@ const PIC = /^image\/(png|jpeg|jpg|webp|gif|avif|bmp|tiff)$/;
 const census = {}, encs = {}, tallyN = {}, tallyO = {}, ex = {}; let ins = 0, delegates = 0, withMeta = 0, withProps = 0, untyped = 0, untypedWordy = 0, tNew = 0, tOld = 0, cut = 0, packed = 0, charset = {}, picNotes = 0, slow = [];
 const key = f => f.kind + ' | ' + f.what.replace(/\d[\d,]*/g, 'N');
 const note = (k, id, f, src) => { tallyN[k] = (tallyN[k] || 0) + 1; if (!src.has(k)) (ex[k] = ex[k] || []).length < 4 && ex[k].push(id.slice(0, 12) + '…' + id.slice(-3) + ' «' + String((f.sample || {}).untrusted || '').replace(/\s+/g, ' ').slice(0, 110) + '»'); };
-(async () => {
+// --full: the whole new scan (pictures, delegates, loaded files and all) on the given blocks, one by one, saving nothing
+if (process.argv.includes('--full')) {
+  const {btcBlock} = require('./scan.js');
+  (async () => {
+    for (const h of heights) {
+      const t = Date.now(); let R; try { R = await btcBlock(h); } catch (e) { console.log('block ' + h + ' not read: ' + String(e.message || e)); continue; }
+      const tally = {}; for (const f of R.found) for (const k of f.kinds) tally[k] = (tally[k] || 0) + 1;
+      console.log('\nblock ' + h + ': ' + R.inscriptions + ' inscriptions, ' + Math.round((Date.now() - t) / 1000) + ' s; pictures ' + R.pictures + ', films ' + R.films + ', models ' + R.models + ', sounds ' + R.sounds + ', text ' + R.text + '; not looked ' + R.notLooked + ' ' + JSON.stringify(R.notLookedWhy) + (R.timeUp ? ' (TIME UP)' : '') + '; asked ordinals.com ' + R.askedOrdinals + '; marked ' + R.found.length + ' ' + JSON.stringify(tally));
+      const whats = {}; for (const f of R.found) for (const x of f.finds) { const k = x.kind + ' | ' + x.what.replace(/\d[\d,.]*/g, 'N'); (whats[k] = whats[k] || []).push(f.id.slice(0, 10) + (f.delegateOf ? ' (delegate)' : '') + ' ' + (f.contentType || '-') + (x.sample ? ' «' + String(x.sample.untrusted).replace(/\s+/g, ' ').slice(0, 90) + '»' : '')); }
+      for (const [k, v] of Object.entries(whats).sort((a, b) => b[1].length - a[1].length)) { console.log(String(v.length).padStart(6) + '  ' + k); for (const e of v.slice(0, 2)) console.log('            ' + e); }
+    }
+  })().catch(e => { console.log('stopped: ' + (e && e.stack || e)); process.exit(1); });
+} else (async () => {
   for (const h of heights) {
     let X, hash; try { hash = await get('/api/block-height/' + h); X = await get('/api/block/' + hash + '/raw', true); } catch (e) { console.log('block ' + h + ' not read: ' + e.message); continue; }
     const bodies = []; const scan = BM.scanBlock(X, h, {onBody: (n, index, ty, pieces, enc, more) => bodies.push({n, index, ty, pieces, enc, more})});

@@ -336,4 +336,4 @@ async function main() {
   log('done:', done, 'read,', failed, 'not read,', keep.length, 'kept,', older, 'still from an older scan,', Math.round((Date.now() - t0) / 1000) + 's');
 }
 if (require.main === module) main().catch(e => { console.log('stopped:', e && e.stack || e); process.exit(1); });
-else module.exports = {checkOne, unpack, readPdf, stats, slim, lookPicture, checker, VERSION};
+else module.exports = {checkOne, unpack, readPdf, stats, slim, lookPicture, checker, btcBlock, VERSION};
