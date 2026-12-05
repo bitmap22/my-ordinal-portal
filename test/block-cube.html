@@ -3323,23 +3323,32 @@ function mdlMvPlay(cv, bytes, o) {
     requestAnimationFrame(step);
   })();
 }
-// holding one: it moves on your tablet (when it cannot be played here, its still picture is shown, as before)
-function mdlMvPv(t, ids, mv) {
+// holding one: the model itself on your tablet, from the page's own player (when it cannot be shown so, its still picture, as before)
+// (5 Dec 2026, bitmap22: "a constant slow spin") how: 'move' (it moves by itself: its moves play) or 'turn' (it has no moves of its
+// own, or they cannot be played here); either way it turns slowly, at one steady speed
+function mdlMvPv(t, ids, how) {
   $cp.style.display = 'block'; $cp.innerHTML = '';
-  const d = document.createElement('div'); d.className = 'pvm pvf'; const cv = document.createElement('canvas'); sharpCv(cv, 360, 360); d.append(cv);
-  const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'a 3D model that moves by itself, played here from its file';
-  $cp.append(d, n); if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
-  mdlMvPlay(cv, t.mdl, {hidden: () => !!vw,
+  const d = document.createElement('div'); d.className = 'pvm pvf'; const cv = document.createElement('canvas'); sharpCv(cv, 360, 360); d.append(cv); $cp.append(d);
+  const n = document.createElement('div'); n.className = 'pvt'; const mv = t.mdlMv;
+  if (how === 'move') n.textContent = 'a 3D model that moves by itself, played here from its file';
+  else if (mv && mv.no === 'big') n.textContent = 'this model moves by itself, but it is too big to play its moves here (over ' + fmt(MDL_MAXT) + ' triangles)';
+  if (n.textContent) $cp.append(n);
+  if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
+  const o = $cp._mdl = {t, how, cv, still: how !== 'move', turn: true, hidden: () => !!vw,
     info: (nm, i, N) => { n.textContent = 'a 3D model that moves by itself' + (N > 1 ? ': move ' + (i + 1) + ' of ' + N : '') + (nm ? ' (' + nm + ')' : '') + ', played here from its file'; },
-    fail: A => { t.mdlMv = Object.assign({}, mv, {no: A && A.big ? 'big' : 'x'}); if (sel === t && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) preview(t); }});
+    fail: A => { if (how === 'move') t.mdlMv = Object.assign({}, mv, {no: A && A.big ? 'big' : 'x'}); else t.mdlNo = 1; if (sel === t && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) preview(t); }};
+  mdlMvPlay(cv, t.mdl, o);
 }
-// VIEW BIG: a parcel whose model (read with its block) moves by itself
-function vwMoving(t) {
+// can the page's own player show this parcel's model (read with its block)? -> 'move' (it moves by itself), 'turn' (it has no moves
+// of its own, or they cannot be played here: it is turned), or null (its still picture)
+function mdlPlays(t) {
   if (!t || !t.mdl) return null;
   if (t.mdlMv === undefined) t.mdlMv = mdlMoving(t.mdl);
   if (window.FamilyGuard && (FamilyGuard.known(t.art) !== 'ok' || FamilyGuard.strict())) return null;   // (20 Nov 2026: played only once its picture is checked fine, and not in Family mode)
-  return t.mdlMv && !t.mdlMv.no ? t : null;
+  return t.mdlMv && !t.mdlMv.no ? 'move' : t.mdlNo ? null : 'turn';
 }
+// VIEW BIG: a parcel whose model (read with its block) moves by itself
+function vwMoving(t) { return mdlPlays(t) === 'move' ? t : null; }
 // a block hall's 3D models, drawn one at a time once the block is read (the model's own bytes, from the block itself)
 async function mdlBlock(B) {
   const L = B.txs.filter(t => t.mdl && !t.art && !t.mdlTry); if (!L.length) return;
@@ -4564,15 +4573,16 @@ function preview(t) {
     if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
     return;
   }
-  if (room && t.art && t.art.mdl && t.mdl && !t.art.big && !t.mdlBig) { t.mdlBig = 1; mdlPng(t.mdl, Math.round(512 * sharpK(512, 512))).then(b => { if (b) { t.art = {ct: 'image/png', bytes: b, mdl: true, big: true}; if (sel === t) preview(t); } }); }
-  if (room && t.art && t.art.mdl && t.mdl && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {   // (a 3D model that moves by itself: played, not a still picture)
-    if (t.mdlMv === undefined) t.mdlMv = mdlMoving(t.mdl);
-    if (t.mdlMv && !t.mdlMv.no && (!window.FamilyGuard || FamilyGuard.known(t.art) === 'ok' && !FamilyGuard.strict())) { mdlMvPv(t, ids, t.mdlMv); return; }   // (20 Nov 2026: only once its picture is checked fine)
+  $cp._mdl = null;
+  if (room && t.art && t.art.mdl && t.mdl && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {   // (a 3D model read with its block: the model itself, from the page's own player, not a still picture: one that moves by itself plays its moves, and every one turns slowly. 20 Nov 2026: only once its picture is checked fine)
+    const how = mdlPlays(t); if (how) { mdlMvPv(t, ids, how); return; }
   }
+  if (room && t.art && t.art.mdl && t.mdl && !t.art.big && !t.mdlBig) { t.mdlBig = 1; mdlPng(t.mdl, Math.round(512 * sharpK(512, 512))).then(b => { if (b) { t.art = {ct: 'image/png', bytes: b, mdl: true, big: true}; if (sel === t) preview(t); } }); }   // (its still picture is to be shown: a sharper one is drawn)
   if (room && t.art && /^image\//.test(t.art.ct || '') && (t.gal || t.cat21 || t.labitbu || t.art.mdl || t.ins && t.ins[0] && /^image\//.test(t.ins[0].ct || '')) && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {
     $cp.style.display = 'block'; $cp.innerHTML = '';
     if (preview.url) URL.revokeObjectURL(preview.url); preview.url = shownPic(t.art.bytes, t.art.ct);
     const im = document.createElement('img'); im.className = 'pa'; im.alt = ''; im.src = preview.url; im.onload = () => im.classList.toggle('px', im.naturalWidth > 0 && im.naturalWidth < 320); $cp.append(im); fgShow(im, t.art, {bytes: t.art.bytes, type: t.art.ct}, {below: true});
+    if (t.art.mdl && t.mdl && !t.mdlNo && window.FamilyGuard && !FamilyGuard.strict() && !FamilyGuard.known(t.art)) { const a = t.art; fgWhen(t, v => { if (v === 'ok' && sel === t && t.art === a && $cp.contains(im)) preview(t); }); }   // (5 Dec 2026: its picture is still being checked: once it is checked fine, the model itself is shown)
     if (t.art.mdl && t.mdlMv && t.mdlMv.no === 'big') { const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'this model moves by itself, but it is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles): its still picture'; $cp.append(n); }
     if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
     return;
