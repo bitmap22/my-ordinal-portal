@@ -2693,12 +2693,13 @@ async function mdlDraw2(M, T, S, o, X, imgs, cam) {
 function mdlAnimDraw2(A, cv, o, X, VP, B = A) {
   const g = X.g; let U = A.gpu2;
   if (!U || U.g !== g) {
-    U = A.gpu2 = {g, D: [], cache: new Map(), f: 0};
+    U = A.gpu2 = {g, D: [], cache: new Map(), f: 0, sent: false};
     for (const [key, G] of A.groups) { const b = {p: g.createBuffer(), n: g.createBuffer(), u: g.createBuffer(), k: g.createBuffer()}; g.bindBuffer(g.ARRAY_BUFFER, b.u); g.bufferData(g.ARRAY_BUFFER, G.u, g.STATIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, b.k); g.bufferData(g.ARRAY_BUFFER, G.k, g.STATIC_DRAW); U.D.push({key, n: G.n, b, G}); }
   }
-  for (const d of U.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }
-  const shade = U.f++ % 4 === 0 || !X.sOk || X.sFor !== A ? true : false; X.sFor = A;
-  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, true, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, B.lo, B.hi, cv.width, cv, {shade});
+  if (!A.still || !U.sent) for (const d of U.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }   // (5 Dec 2026: one with no moves of its own sends its shapes once: only the view of it changes)
+  U.sent = true;
+  const shade = (A.still ? false : U.f++ % 4 === 0) || !X.sOk || X.sFor !== A ? true : false; X.sFor = A;   // (its shadow, seen from straight above, is the same however it is turned: made once for one with no moves)
+  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, A.gltf !== false, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, B.lo, B.hi, cv.width, cv, {shade});
 }
 function mdlAnimFree2(A) { const U = A && A.gpu2; if (!U) return; A.gpu2 = null; if (U.g.isContextLost()) return; for (const d of U.D) for (const b of Object.values(d.b)) U.g.deleteBuffer(b); for (const t of U.cache.values()) if (t) U.g.deleteTexture(t); }
 // the model's parts: its JSON, its data buffers, and each accessor read as numbers (with its own layout)
@@ -3084,6 +3085,31 @@ function mdlSmp(c, t, o) {
 // read once per file: its moves, its nodes, its meshes (with their skeletons and shapes) and how far it reaches over all its moves
 const MDLA = new WeakMap();
 function mdlAnim(bytes) { let p = MDLA.get(bytes); if (!p) { p = mdlAnimPrep(bytes).catch(() => null); MDLA.set(bytes, p); } return p; }
+// (5 Dec 2026, bitmap22: "a constant slow spin" for the models that turn by themselves) A model with no moves of its own, got ready
+// once so it can be turned: the very triangles its still picture is drawn from (a heavy model as its lighter copy, as its picture is;
+// an STL or OBJ too), kept on the card while it turns. Only the last few are kept, and one is let go once nothing shows it any more.
+const MDL_TURN = .4;   // (how fast a model turns by itself, in radians a second: once round in about 16 seconds, as an STL model does in the block feed)
+const MDLS = [];
+function mdlStill(bytes) {
+  const i = MDLS.findIndex(e => e.b === bytes), e = i >= 0 ? MDLS.splice(i, 1)[0] : {b: bytes, p: mdlStillPrep(bytes).catch(() => null)};
+  MDLS.unshift(e); while (MDLS.length > 3) MDLS.pop().p.then(A => { if (A) { A.old = true; mdlStillDrop(A); } });
+  return e.p;
+}
+function mdlStillDrop(A) { if (!A.old || A.use > 0 || A.gone) return; A.gone = true; mdlAnimFree(A); for (const im of [...(A.tx2 || []).values(), ...A.texs.values()]) if (im && im.close) im.close(); A.groups = new Map(); }
+async function mdlStillPrep(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), gltf = u8.length >= 4 && new DataView(u8.buffer, u8.byteOffset, 4).getUint32(0, true) === 0x46546c67 || /^(\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...u8.subarray(0, 16)));   // (as its still picture is read: glTF by its binary mark or JSON; anything else as an OBJ or STL)
+  const M = gltf ? mdlParse(bytes) : {j: {}}; if (!M) return null;
+  if (M.dr && !(await mdlUndraco(M))) return null;
+  const T = await mdlShrink(await (gltf ? mdlTris(M) : objLike(u8) ? objTris(u8) : stlTris(u8))); if (!T) return null;
+  const F = a => a instanceof Float32Array ? a : new Float32Array(a), mats = M.j.materials || [], texs = new Map(), groups = new Map();
+  for (const [key, G] of T.groups) groups.set(key, {n: G.p.length / 3, p: F(G.p), nm: F(G.n), u: F(G.u), k: F(G.k)});
+  const lo = Array.from(T.lo), hi = Array.from(T.hi), c = [0, 1, 2].map(a => (lo[a] + hi[a]) / 2); let R = 0;
+  for (const G of groups.values()) for (let q = 0; q < G.p.length; q += 3) R = Math.max(R, Math.hypot(G.p[q] - c[0], G.p[q + 1] - c[1], G.p[q + 2] - c[2]));
+  if (![...lo, ...hi, R].every(Number.isFinite) || !(R > 0)) return null;
+  const tx2 = mdlCtx2('gla2') ? await mdlTexAll(M, mats, groups.keys()) : null;
+  if (!tx2) for (const key of groups.keys()) { const m = mats[key], ti = m && m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture; if (ti && ti.index != null && !texs.has(ti.index)) texs.set(ti.index, await mdlTex(M, ti.index)); }
+  return {still: true, gltf, anims: [], groups, mats, texs, tx2, tj: M.j.textures, sj: M.j.samplers, lo, hi, R, use: 0, lite: T.shrunk || null};
+}
 // (30 Nov 2026) how big a moving model is, and where it is now: how big it is in one pose (the middle of several moments of its first
 // move), where most of its corners are. Parts its maker sends far off to hide them, as some walks do, are left out (anything far past
 // where most of its corners are), and so is the ground a walk covers: the view follows it, so it walks on the spot. (bitmap22's two
@@ -3216,7 +3242,7 @@ function mdlAnimPose(A, ai, t) {
 }
 // the camera for a moving model: as for a still one (from the front, a little from the right and above, turned as dragged), fitting the
 // box the model reaches over all its moves
-function mdlCam(lo, hi, o) {
+function mdlCam(lo, hi, o, R) {
   const ctr = [0, 1, 2].map(a => (lo[a] + hi[a]) / 2), d0 = mdlDir(o), dl = Math.hypot(...d0), bk = d0.map(e => e / dl), f = bk.map(e => -e);
   let s = [-f[2], 0, f[0]]; const sl = Math.hypot(...s) || 1; s = s.map(e => e / sl);
   const up = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]], C = [];
@@ -3226,17 +3252,18 @@ function mdlCam(lo, hi, o) {
   for (let a = 0; a < 3; a++) ctr[a] += s[a] * (x0 + x1) / 2 + up[a] * (y0 + y1) / 2;
   const fov = 28 * Math.PI / 180, tn = Math.tan(fov / 2) / 1.08; let dist = 0, zf = -1e30, zb = 1e30;
   for (const p of C) { const x = pr(p, s), y = pr(p, up), z = pr(p, bk); dist = Math.max(dist, Math.max(Math.abs(x), Math.abs(y)) / tn + z); zf = Math.max(zf, z); zb = Math.min(zb, z); }
+  if (o && o.round) { const r = R > 0 ? R : Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2; dist = r / Math.sin(fov / 2) * 1.03; zf = r; zb = -r; }   // (5 Dec 2026: one that turns by itself is framed as a ball round the middle of its box, as an STL model is in the block feed: it stays one size and in one place all the way round; a tight fit to each view would make it swell and shrink as it turns)
   dist = Math.max(dist, 1e-4);
   const eye = ctr.map((e, a) => e + bk[a] * dist);
   const V = Float32Array.from([s[0], up[0], -f[0], 0, s[1], up[1], -f[1], 0, s[2], up[2], -f[2], 0, -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]), -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1]);
   const span = Math.max(zf - zb, 1e-6), near = Math.max(dist - zf - span * .05, dist * .002), far = dist - zb + span * .05, q = 1 / Math.tan(fov / 2);
-  const R = mdlMul(Float32Array.from([q, 0, 0, 0, 0, q, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]), V); R.eye = eye; R.s = s; R.up = up; R.bk = bk; return R;
+  const Rm = mdlMul(Float32Array.from([q, 0, 0, 0, 0, q, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]), V); Rm.eye = eye; Rm.s = s; Rm.up = up; Rm.bk = bk; return Rm;
 }
 // one picture of it, at time t of move ai, into the canvas (square), drawn with its own drawing context so it never mixes with the still pictures being made
 function mdlAnimDraw(A, ai, t, cv, o) {
-  mdlAnimPose(A, ai, t);
-  const WB = mdlWalkBox(A), B = WB && mdlWalkAt(A, o.walk || (o.walk = Object.assign({}, WB.walk, {c: null}))) || A;   // (framed round where it is now: it walks on the spot)
-  if (A.tx2) { const X2 = mdlCtx2('gla2'); if (X2) return mdlAnimDraw2(A, cv, o, X2, mdlCam(B.lo, B.hi, o), B); }
+  if (!A.still) mdlAnimPose(A, ai, t);   // (one with no moves of its own stays as its file has it)
+  const WB = A.still ? null : mdlWalkBox(A), B = WB && mdlWalkAt(A, o.walk || (o.walk = Object.assign({}, WB.walk, {c: null}))) || A;   // (framed round where it is now: it walks on the spot)
+  if (A.tx2) { const X2 = mdlCtx2('gla2'); if (X2) return mdlAnimDraw2(A, cv, o, X2, mdlCam(B.lo, B.hi, o, A.R), B); }
   const X = mdlCtx('gla'); if (!X) throw new Error('no WebGL');
   const {c, g, P, L} = X, S = cv.width; if (c.width !== S || c.height !== S) c.width = c.height = S;
   let U = A.gpu;
@@ -3246,7 +3273,7 @@ function mdlAnimDraw(A, ai, t, cv, o) {
     for (const [ti, img] of A.texs) if (img) { const tt = g.createTexture(); g.bindTexture(g.TEXTURE_2D, tt); g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img); for (const [p, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, p, v); U.tx.set(ti, tt); }
   }
   g.viewport(0, 0, S, S); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
-  g.enable(g.DEPTH_TEST); g.disable(g.CULL_FACE); g.useProgram(P); g.uniformMatrix4fv(L.M, false, mdlCam(B.lo, B.hi, o));
+  g.enable(g.DEPTH_TEST); g.disable(g.CULL_FACE); g.useProgram(P); g.uniformMatrix4fv(L.M, false, mdlCam(B.lo, B.hi, o, A.R));
   const order = [...A.groups.keys()].sort((a, b) => ((A.mats[a] || {}).alphaMode === 'BLEND') - ((A.mats[b] || {}).alphaMode === 'BLEND'));
   for (const key of order) {
     const G = A.groups.get(key), B = U.b.get(key), m = A.mats[key] || {}, pb = m.pbrMetallicRoughness || {}, ti = pb.baseColorTexture && pb.baseColorTexture.index, tt = ti != null ? U.tx.get(ti) : null;
@@ -3262,18 +3289,34 @@ function mdlAnimDraw(A, ai, t, cv, o) {
 function mdlAnimFree(A) { mdlAnimFree2(A); const U = A && A.gpu; if (!U) return; A.gpu = null; if (U.g.isContextLost()) return; for (const B of U.b.values()) for (const b of Object.values(B)) U.g.deleteBuffer(b); for (const t of U.tx.values()) U.g.deleteTexture(t); }
 // play it into a canvas for as long as the canvas is shown (25 pictures a second): each of its moves for about 4 seconds (whole times
 // over), then the next. o: yaw and pitch (dragged), hidden() (nothing drawn while it cannot be seen), info(name, i, n), fail(A)
+// (5 Dec 2026, bitmap22: "a constant slow spin") o.turn: it also turns slowly by itself, at one steady speed, the same size all the
+// way round; not while a person is turning it themselves (held()), and not for anyone who has asked their device for less motion.
+// o.still: a model with no moves of its own, shown the same way: drawn again only when the view of it has changed, as often as the
+// screen draws when it is quick to draw, less often when it is slow (it turns at the same speed either way). ready(): its first picture is up.
 function mdlMvPlay(cv, bytes, o) {
   (async () => {
-    const A = await mdlAnim(bytes);
-    if (!A || A.big) { if (cv.isConnected && o.fail) o.fail(A); return; }
-    const N = A.anims.length, span = a => a.dur * Math.max(1, Math.ceil(4 / a.dur));
-    let last = 0, ai = 0, t0 = performance.now(), told = -1;
+    const A = await (o.still ? mdlStill(bytes) : mdlAnim(bytes));
+    if (!A || A.big || A.gone) { if (cv.isConnected && o.fail) o.fail(A); return; }
+    if (A.still) A.use++;
+    const end = () => { mdlAnimFree(A); if (A.still) { A.use--; mdlStillDrop(A); } };
+    const N = A.anims.length, span = a => a.dur * Math.max(1, Math.ceil(4 / a.dur)), calm = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+    let last = 0, ai = 0, t0 = performance.now(), told = -1, spun = 0, seen = 0, cost = 0, was = '';
+    const view = o.turn ? {get yaw() { return (o.yaw || 0) + spun; }, get pitch() { return o.pitch || 0; }, round: true} : o;
     const step = now => {
-      if (!cv.isConnected) { mdlAnimFree(A); return; }
-      if (now - last >= 40 && !(o.hidden && o.hidden())) {
-        last = now; let t = (now - t0) / 1000; if (N > 1 && t >= span(A.anims[ai])) { ai = (ai + 1) % N; t0 = now; t = 0; }
-        if (told !== ai && o.info) { told = ai; o.info(A.anims[ai].name, ai, N); }
-        try { mdlAnimDraw(A, ai, t % A.anims[ai].dur, cv, o); o.drawn = true; } catch (e) { mdlAnimFree(A); if (o.fail) o.fail(null); return; }
+      if (!cv.isConnected) { end(); return; }
+      if (o.hidden && o.hidden()) seen = 0;
+      else {
+        if (o.turn && seen && now - seen < 1000 && !(o.held && o.held()) && !(calm && calm.matches)) spun += (now - seen) / 1000 * MDL_TURN;   // (by the clock, so it turns at one speed however quickly its pictures are drawn; a gap of a second or more is a pause, not a turn)
+        seen = now;
+      }
+      if (seen && now - last >= (N ? 40 : Math.min(250, cost * 2))) {
+        let t = (now - t0) / 1000; if (N > 1 && t >= span(A.anims[ai])) { ai = (ai + 1) % N; t0 = now; t = 0; }
+        if (N && told !== ai && o.info) { told = ai; o.info(A.anims[ai].name, ai, N); }
+        const is = N ? '' : view.yaw + ' ' + view.pitch + ' ' + cv.width;
+        if (N || is !== was) {
+          last = now; was = is;
+          try { const c0 = performance.now(); mdlAnimDraw(A, ai, N ? t % A.anims[ai].dur : 0, cv, view); cost = cost ? cost * .8 + (performance.now() - c0) * .2 : performance.now() - c0; o.spun = spun; if (!o.drawn) { o.drawn = true; if (o.ready) o.ready(A); } } catch (e) { end(); if (o.fail) o.fail(null); return; }
+        }
       }
       requestAnimationFrame(step);
     };
