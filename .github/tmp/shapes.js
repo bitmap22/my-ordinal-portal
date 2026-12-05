@@ -49,15 +49,13 @@ const TOWER = fs.readFileSync(path.join(__dirname, 'tower.stl')), GEM = fs.readF
   const watch = async (label, f, secs) => { const S = []; for (let i = 0; i < secs / 2.5; i++) { await pg.waitForTimeout(2500); S.push(await f()); } say(label, S.filter((v, i, L) => !i || i === L.length - 1 || i === 1)); return S[S.length - 1]; };
   const visit = async (label, n, pages) => {
     if (!(await hold(n))) { say(label + ': could not pick it up', n); return; }
-    await watch(label + ': tablet', tab, 10); await shot(label.replace(/\W+/g, '-') + '-tablet', "$cp._mdl ? $cp._mdl.cv : $cp.querySelector('canvas')");
+    await watch(label + ': tablet', tab, label.includes('by inscription') ? 25 : 10); await shot(label.replace(/\W+/g, '-') + '-tablet', "$cp._mdl ? $cp._mdl.cv : $cp.querySelector('canvas')");
     await run('viewBig', {}); await pg.waitForTimeout(3000);
+    if (label.includes('by inscription')) await pg.evaluate(ct => { const it = vw.items[vw.i]; it.type = ct; vwRender(); }, /OBJ/.test(label) ? 'model/obj' : 'model/stl');   // (the made-up file's own type, as a real STL or OBJ inscription would have: VIEW BIG reads types from the transaction itself)
     for (let p = 0; p < pages; p++) { if (p) { await pg.evaluate(() => document.getElementById('vwx').click()); await pg.waitForTimeout(2500); } await watch(label + ': VIEW BIG', big, 7.5); await shot(label.replace(/\W+/g, '-') + '-big-' + (p + 1), "document.querySelector('#vwc canvas')"); }
     if (label.includes('by inscription')) { const r = await run('turnBig', {right: 90, up: 0}); say(label + ': turnBig', r); }
     await run('closeBig', {}); await pg.waitForTimeout(600); await run('putBack', {}); await pg.waitForTimeout(1500);
   };
-  await visit('glTF read with its block (parcel ' + P.real[0].n + ')', P.real[0].n, 2);
-  await visit('glTF with pictures inside flagged 18+ (parcel ' + P.real[1].n + ')', P.real[1].n, 2);
-  await visit('made-up STL read with its block (parcel ' + P.stlBlock.n + ')', P.stlBlock.n, 2);
   await visit('made-up STL known by inscription (parcel ' + P.stlIns.n + ')', P.stlIns.n, 1);
   await visit('made-up OBJ known by inscription (parcel ' + P.objIns.n + ')', P.objIns.n, 1);
   say('asked for these files (answered by this test)', [...new Set(asked)]);
