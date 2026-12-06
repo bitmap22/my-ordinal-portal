@@ -220,6 +220,7 @@
           if (SH) c._shielded = SH;
           if (SH) note.push('a Shielded Ordinals piece (' + SH.collection.untrusted + '): it sits for good at NUMS, an address nobody has a key to, and who owns it is a secret note kept by the protocol, so no address can be shown to hold it'); }, 'its collection\'s rules');
         if (J && J.satpoint) await tryIt(async () => { const [t, o] = J.satpoint.split(':'); const x = await io.mpJson('/api/tx/' + t); const out1 = x.j.vout[+o]; const sp = (await io.mpJson('/api/tx/' + t + '/outspend/' + o)).j;
+          if (!J.address && !sp.spent && PV && PV.vaultOf) { const V = PV.vaultOf(x.j, +o, true); if (V) { c._vault = V; note.push('it rests in a quantum vault (' + V.name + '), a lock made of hashes and one-time secrets with no address, proven ' + V.proven + ': no address holds it. ' + V.note); } }   // (6 Dec 2026)
           const v = sp.spent ? 'moved since (the output it sat in is spent)' : out1.scriptpubkey_address; out.push(S(x.site, v, !sp.spent && sameA(v), 'the output it sits in (' + t.slice(0, 10) + '…:' + o + ') and its address, as this mempool site has it', 'mempool')); }, 'mempool.space');
       }
       if (k === 'ins.parent') {
@@ -333,6 +334,7 @@
       answer = 'unknown'; verdict = 'Not proven: it names the parent, but the parent\'s moves could not be followed back to the transaction that made it this time, so it could not be shown the parent was spent to make it';
     }
     // (6 Dec 2026) a Shielded Ordinals piece: the address it sits at is no one's, and its owner is a secret, so no address claim can be answered
+    if ((c.kind === 'ins.holder' || c.kind === 'addr.holds') && c._vault && !c._shielded) { answer = 'unknown'; verdict = 'Can\'t be shown by any address: it rests in a quantum vault (' + c._vault.name + '), a lock with no address, opened by whoever holds its secrets'; }
     if ((c.kind === 'ins.holder' || c.kind === 'addr.holds') && c._shielded) {
       answer = 'unknown'; verdict = 'Can\'t be shown by any address: it is a Shielded Ordinals piece (' + c._shielded.collection.untrusted + '), parked for good at NUMS, an address nobody has a key to, and who owns it is a secret note kept by the protocol';
     }

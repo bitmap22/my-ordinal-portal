@@ -72,6 +72,8 @@
     if (w.what === 'fee') { const f = await feeNow(io); return {fee: f.fee, under: f.fee != null && f.fee <= w.value}; }
     if (w.what === 'inscription') { const J = (await io.ordJson('/r/inscription/' + w.value)).j, s = {satpoint: J.satpoint, holder: J.address || null, spentBy: null};
       // (6 Dec 2026) a Shielded Ordinals piece: its owner is hidden, so it is not shown as held by the address it sits at (provenance.js, shielded)
+      // (6 Dec 2026) no address: it may rest in a quantum vault, a lock written out in full (provenance.js, vaultOf)
+      if (PV && PV.vaultOf && !J.address) try { const [t, v] = String(J.satpoint).split(':'), tx = (await io.mpJson('/api/tx/' + t)).j, sp = (await io.mpJson('/api/tx/' + t + '/outspend/' + v)).j; const V = PV.vaultOf(tx, +v, sp ? !sp.spent : null); if (V) s.qv = V.name; } catch (e) {}
       if (PV && PV.shielded && J.address === PV.NUMS_ADDR) try { const SH = await PV.shielded(J, ((await io.ordJson('/r/parents/' + w.value)).j || {}).ids || [], io); if (SH) s.sh = SH.collection.untrusted; } catch (e) {}
       return s; }
     if (w.what === 'address') return {count: await addrCount(io, w.value)};
@@ -80,7 +82,7 @@
     if (!s) return null;
     if (w.what === 'block' || w.what === 'kind') return 'the newest block is ' + fmt(s.tip);
     if (w.what === 'fee') return 'the next-block fee is ' + s.fee + ' sat/vB (' + (s.under ? 'at or under' : 'over') + ' your ' + w.value + ')';
-    if (w.what === 'inscription') return s.spentBy ? 'it is moving: transaction ' + s.spentBy.slice(0, 12) + '… is ' + (s.confirmed ? 'confirmed' : 'waiting in the mempool') : 'it sits at ' + s.satpoint + (s.sh ? ', its owner hidden (Shielded Ordinals · ' + s.sh + ')' : s.holder ? ', held by ' + s.holder : '');
+    if (w.what === 'inscription') return s.spentBy ? 'it is moving: transaction ' + s.spentBy.slice(0, 12) + '… is ' + (s.confirmed ? 'confirmed' : 'waiting in the mempool') : 'it sits at ' + s.satpoint + (s.sh ? ', its owner hidden (Shielded Ordinals · ' + s.sh + ')' : s.qv ? ', in a quantum vault (' + s.qv + ')' : s.holder ? ', held by ' + s.holder : '');
     if (w.what === 'address') return 'it has ' + fmt(s.count) + ' transactions';
   }
 
@@ -188,7 +190,7 @@
     if (w.what === 'block') return w.value == null;
     if (w.what === 'kind') return typeof w.value === 'string' && (!kinds || kinds.includes(w.value));
     if (w.what === 'fee') return typeof w.value === 'number' && w.value > 0 && w.value < 100000 && (st.fee == null || (typeof st.fee === 'number' && isFinite(st.fee))) && typeof st.under === 'boolean';
-    if (w.what === 'inscription') return ID.test(String(w.value)) && SATPOINT.test(String(st.satpoint)) && (st.spentBy == null || TXID.test(String(st.spentBy))) && (st.holder == null || (typeof st.holder === 'string' && /^[A-Za-z0-9]{1,100}$/.test(st.holder))) && (st.sh == null || (typeof st.sh === 'string' && st.sh.length <= 40 && !/[\u0000-\u001f<>]/.test(st.sh))) && (st.confirmed == null || typeof st.confirmed === 'boolean');
+    if (w.what === 'inscription') return ID.test(String(w.value)) && SATPOINT.test(String(st.satpoint)) && (st.spentBy == null || TXID.test(String(st.spentBy))) && (st.holder == null || (typeof st.holder === 'string' && /^[A-Za-z0-9]{1,100}$/.test(st.holder))) && (st.sh == null || (typeof st.sh === 'string' && st.sh.length <= 40 && !/[\u0000-\u001f<>]/.test(st.sh))) && (st.qv == null || (typeof st.qv === 'string' && st.qv.length <= 40 && !/[\u0000-\u001f<>]/.test(st.qv))) && (st.confirmed == null || typeof st.confirmed === 'boolean');
     if (w.what === 'address') return ADDR.test(String(w.value)) && Number.isSafeInteger(st.count) && st.count >= 0;
     return false;
   };

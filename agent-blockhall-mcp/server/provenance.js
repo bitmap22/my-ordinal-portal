@@ -175,6 +175,22 @@
   }
   const shieldedWords = S => 'hidden · Shielded Ordinals · ' + (S && S.collection && S.collection.untrusted || 'a collection');
 
+  /* ---------- (6 Dec 2026) a quantum vault: the lock it rests in ----------
+     The lock of the output an inscription sits in, read by the Quantum Vault Read (vault.js, QVault) when the host has it: a lock
+     written out in full in that output (Fireblocks PQB, StarkWare QSB, Espresso PQSB Legacy) names its design from the chain's own
+     bytes. Such a lock has no address, so "who holds it" is the vault, opened by whoever holds its secrets. An Espresso PQSB (SegWit)
+     vault shows only its fingerprint at rest, so it is not seen here until it is opened (nothing is guessed). Only while the output
+     is unspent. It says which design the lock has, never that it is safe.
+     vaultOf(tx (mempool.space's), vout, unspent (true, false or null)) -> {design, name, by, proven, note} or null */
+  const qv = () => { try { return typeof module === 'object' && module.exports ? require('./vault.js') : (typeof self !== 'undefined' && self.QVault) || null; } catch (e) { return null; } };
+  function vaultOf(tx, vout, unspent) {
+    const Q = qv(), o = tx && tx.vout && tx.vout[vout]; if (!Q || !o || unspent !== true || !/^[0-9a-f]{2,}$/i.test(o.scriptpubkey || '')) return null;
+    let d = null; try { d = Q.lockDesign(fromHex(o.scriptpubkey), 'output'); } catch (e) {}
+    if (!d) return null;
+    return {design: d.design, name: d.name, by: (Q.DESIGNS[d.design] || {}).by || null, proven: 'from the lock written out in full in the output it sits in (' + String(tx.txid || '').slice(0, 10) + '…:' + vout + '), read by the Quantum Vault Read ' + Q.VERSION, note: Q.NOTE};
+  }
+  const vaultWords = V => 'in a quantum vault (' + V.name + '): a lock made of hashes and one-time secrets, opened by whoever holds them';
+
   /* ---------- putting the proof together ----------
      o: {id, info (ordinals.com's /r/inscription), infoSite, parents (ordinals.com's list), second (a second ord site's /r/inscription), secondSite,
          revealStatus ({confirmed, block_height, block_time} from mempool.space), statusSite, revealHex, hexSite,
@@ -252,7 +268,7 @@
       verdict: nNo ? nNo + ' of ' + vals.length + ' checks differ: ' + diffs.join(', ') : nOk + ' of ' + vals.length + ' checks agree' + (nNone - nNotAsked ? ', ' + (nNone - nNotAsked) + ' could not be made' : '') + (nNotAsked ? ', ' + nNotAsked + ' not asked (no second ord site whose terms allow it)' : ''),
       inscription: {id, number: J.number, block: J.height, time: J.timestamp ? new Date(J.timestamp * 1000).toISOString().replace('.000', '') : null,
         contentType: okType(ctype) ? ctype : ctype ? 'not a standard type' : null, bytes: J.content_length != null ? J.content_length : null, fingerprint: fp ? {sha256: fp, of: 'the content as stored in its transaction'} : null,
-        sat: J.sat != null ? J.sat : null, satpoint: J.satpoint || null, holder: J.address || null, shielded: o.shielded || null, parents: o.parents || [], delegate: J.delegate || null,
+        sat: J.sat != null ? J.sat : null, satpoint: J.satpoint || null, holder: J.address || null, shielded: o.shielded || null, quantumVault: vaultOf(o.nowTx, +sp[1], o.outspend ? !o.outspend.spent : null), parents: o.parents || [], delegate: J.delegate || null,
         packed: env && env.encoding ? env.encoding : null, metaprotocol: env && env.metaprotocol ? {untrusted: env.metaprotocol.slice(0, 80)} : null,
         inscriptionInItsTransaction: env ? {index: idx, input: env.input, of: envelopes(tx).length} : null},
       checked: C,
@@ -368,5 +384,5 @@
     return {ord, block};
   }
 
-  return {VERSION, sha256, hex, fromHex, parseTx, envelopes, idFromField, stepBack, buildProvenance, resolve, gather, moreSources, NUMS_ADDR, shielded, shieldedWords};
+  return {VERSION, sha256, hex, fromHex, parseTx, envelopes, idFromField, stepBack, buildProvenance, resolve, gather, moreSources, NUMS_ADDR, shielded, shieldedWords, vaultOf, vaultWords};
 });
