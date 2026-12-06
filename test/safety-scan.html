@@ -142,6 +142,18 @@
     <div id="status" role="status" aria-live="polite">Reading GitHub's scan…</div>
   </div>
 
+  <div class="panel" id="sq">
+    <h2>Shielded and quantum-protected</h2>
+    <div class="facts">
+      <div class="fact"><b>Shielded pieces · last day</b><span id="sqS">–</span></div>
+      <div class="fact"><b>In a quantum vault now</b><span id="sqQ">–</span></div>
+      <div class="fact"><b>Vaults made · last day</b><span id="sqM">–</span></div>
+      <div class="fact"><b>Vaults opened · last day</b><span id="sqO">–</span></div>
+    </div>
+    <ul class="finds" id="sqList" style="margin-top:10px"></ul>
+    <p class="small" id="sqSay" role="status" aria-live="polite"></p>
+  </div>
+
   <div class="panel" id="wal">
     <h2>Check a wallet</h2>
     <p class="small">Paste an address to check every inscription it holds, with every check: pictures and films looked at in this browser, words and code read. You don't connect a wallet or sign anything: it only reads what the address holds. Nothing is run or shown.</p>
@@ -206,6 +218,7 @@
 <script src="../agent-blockhall-mcp/server/recursion.js?v=20261124"></script>
 <script src="../agent-blockhall-mcp/server/coderead.js?v=20261205"></script>
 <script src="../agent-blockhall-mcp/server/safety.js?v=20261205b"></script>
+<script src="../agent-blockhall-mcp/server/vault.js?v=20261206q"></script>
 <script>
 'use strict';
 (() => {
@@ -270,7 +283,62 @@
   }
   async function loadIndex() {
     try { IX = await getJ(CHAIN + '/index.json'); ixErr = null; } catch (e) { ixErr = String(e && e.message || e); say('GitHub\'s scan could not be read just now (' + ixErr + ').'); }
-    drawFacts(); drawKinds(); drawBlocks();
+    drawFacts(); drawKinds(); drawBlocks(); loadSQ().catch(() => {});
+  }
+
+  /* ---------- (6 Dec 2026) shielded and quantum-protected ----------
+     Shielded Ordinals pieces made in the kept blocks: the scan's own list (a piece counts only when ordinals.com put it at NUMS, the
+     address nobody has a key to, and its parent's own bytes are a "shord" rules file). In a quantum vault now: the Quantum Vault
+     Record (every vault the portal's reader proves from the chain's own bytes), and each inscription it says rests in one is asked of
+     ordinals.com again here: it counts only if ordinals.com puts it in that vault's output. */
+  const QV_SRC = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/quantum-vaults/record.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@quantum-vaults/record.json'];
+  const QVD = id => ((window.QVault && window.QVault.DESIGNS || {})[id] || {}).name || String(id || '').slice(0, 40);
+  let SQ = null;
+  async function loadSQ() {
+    const out = {shielded: null, quantum: null};
+    if (IX) {
+      const by = {};
+      for (const b of IX.blocks) for (const [pid, x] of Object.entries(b.sh || {})) {
+        if (!/^[0-9a-f]{64}i\d+$/.test(pid)) continue;
+        const k = by[pid] || (by[pid] = {parent: pid, collection: {untrusted: String(x.c || 'a collection').slice(0, 40)}, pieces: 0, newest: null, blocks: [b.height, b.height]});
+        k.pieces += +x.n || 0; if (b.height >= k.blocks[1] && /^[0-9a-f]{64}i\d+$/.test(x.last || '')) k.newest = x.last; k.blocks = [Math.min(k.blocks[0], b.height), Math.max(k.blocks[1], b.height)];
+      }
+      out.shielded = {readFor: IX.blocks.filter(b => b.shv).length, of: IX.blocks.length, collections: Object.values(by).sort((a, b) => b.pieces - a.pieces)};
+    }
+    let rec = null; for (const u of QV_SRC) { try { const r = await fetch(u, {cache: 'no-cache'}); if (r.ok) { rec = await r.json(); break; } } catch (e) {} }
+    if (rec && rec.vaults && rec.inscriptions) {
+      const low = (IX ? IX.tip - IX.window : rec.upTo - 144), V = Object.values(rec.vaults), now = [];
+      const rests = Object.entries(rec.inscriptions).filter(([id, x]) => /^[0-9a-f]{64}i\d+$/.test(id) && x.until == null && rec.vaults[x.vault] && !rec.vaults[x.vault].opened);
+      for (const [id, x] of rests.slice(0, 40)) {
+        let at; try { const r = await fetch('https://ordinals.com/r/inscription/' + id); at = r.ok ? (await r.json()).output || '' : null; } catch (e) { at = null; }
+        now.push({id, design: QVD(x.design), vault: String(x.vault), since: +x.since, ordinalsCom: at == null ? 'did not answer' : at === x.vault ? 'agrees' : 'says it now sits in ' + at});
+      }
+      out.quantum = {record: String(rec.record || ''), upTo: +rec.upTo, madeLastDay: V.filter(v => v.made && v.made.block > low).length, openedLastDay: V.filter(v => v.opened && v.opened.block > low).length,
+        inAVaultNow: now, alsoListed: Math.max(0, rests.length - now.length), note: String(rec.note || '')};
+    }
+    SQ = out; drawSQ(); return out;
+  }
+  function drawSQ() {
+    const S = SQ && SQ.shielded, Q = SQ && SQ.quantum, ul = $('sqList'); ul.textContent = '';
+    const shown = Q ? Q.inAVaultNow.filter(x => x.ordinalsCom === 'agrees') : [];
+    $('sqS').textContent = S ? fmt(S.collections.reduce((n, c) => n + c.pieces, 0)) : '–'; $('sqQ').textContent = Q ? fmt(shown.length) : '–';
+    $('sqM').textContent = Q ? fmt(Q.madeLastDay) : '–'; $('sqO').textContent = Q ? fmt(Q.openedLastDay) : '–';
+    const item = (k, label, line, sub, links) => {
+      const li = el('li'); li.style.setProperty('--k', k); const top = el('div', 'top'), t = el('span', 'tag', label); t.style.setProperty('--k', k); top.appendChild(t); top.appendChild(el('span', 'id', line)); li.appendChild(top);
+      const w = el('ul'); w.appendChild(el('li', null, sub)); li.appendChild(w);
+      const ln = el('div', 'links'); for (const [n, u, out] of links) { const a = el('a', null, n); a.href = u; if (out) { a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; } ln.appendChild(a); } li.appendChild(ln); ul.appendChild(li);
+    };
+    if (S) for (const c of S.collections) item('#8fb8ff', '◈ Shielded', c.collection.untrusted + ' · ' + fmt(c.pieces) + (c.pieces === 1 ? ' piece' : ' pieces') + ' · block ' + fmt(c.blocks[0]) + (c.blocks[1] !== c.blocks[0] ? '–' + fmt(c.blocks[1]) : ''),
+      'Owner hidden: each piece sits for good at NUMS, an address nobody has a key to, and who owns it is a secret kept by Shielded Ordinals.',
+      [['Its rules on ordinals.com ↗', 'https://ordinals.com/inscription/' + c.parent, 1]].concat(c.newest ? [['Newest piece in ' + W.gameName, W.game + '#find=' + c.newest], ['Provenance Check', W.prov + c.newest]] : []));
+    for (const x of shown) item('#7fe0c4', '⬡ Quantum vault', x.id.slice(0, 10) + '…' + x.id.slice(-4) + ' · ' + x.design + ' · since block ' + fmt(x.since),
+      'Rests in a quantum vault: a lock made of hashes and one-time secrets, with no address. ordinals.com agrees it sits there.',
+      [['Look on ordinals.com ↗', 'https://ordinals.com/inscription/' + x.id, 1], ['Find it in ' + W.gameName, W.game + '#find=' + x.id], ['Provenance Check', W.prov + x.id]]);
+    const moved = Q ? Q.inAVaultNow.filter(x => x.ordinalsCom !== 'agrees') : [];
+    if (!ul.children.length) ul.appendChild(el('li', 'small', SQ ? 'None in the last day, and nothing rests in a quantum vault now.' : 'Reading…'));
+    $('sqSay').textContent = [S && S.readFor < S.of ? 'Shielded pieces read for ' + fmt(S.readFor) + ' of the ' + fmt(S.of) + ' kept blocks so far.' : '',
+      moved.length ? fmt(moved.length) + ' more the Quantum Vault Record lists, but ordinals.com ' + (moved.every(x => x.ordinalsCom === 'did not answer') ? 'did not answer for' : 'puts elsewhere now (left since the record\'s last read)') + '.' : '',
+      Q ? 'Quantum Vault Record up to block ' + fmt(Q.upTo) + '. ' + Q.note : ''].filter(Boolean).join(' ');
   }
 
   /* ---------- one block ---------- */
@@ -423,7 +491,9 @@
     {name: 'read', does: 'Read words or code you give it, in this browser, the Safety Scan\'s way (agent traps, scams, miners and phone-killers, hate words, personal details, risky code). Nothing is fetched or run. Pictures are not looked at here. Gives back {contentType, finds[{kind, what, line, sample{untrusted}}], tally{kind: n}, kinds[], note}.', args: [{name: 'contentType', does: 'its file type, e.g. text/html or text/plain'}, {name: 'text', does: 'the words or code'}],
       run: ({contentType, text}) => { if (text == null || text === '') throw new Error('give the text to read'); const f = SR.read(contentType || 'text/plain', String(text).slice(0, 2e6), 'given'); for (const x of f) delete x.file; return {contentType: contentType || 'text/plain', finds: f, tally: SR.tally(f), kinds: kinds(), note: NOTE}; }},
     {name: 'see', does: 'What the page shows now: the status line, the four counts, the mark picked, and the block open (with its marked inscriptions). Gives back {chain, status, counts{blocks, inscriptions, marked, lastScan}, only, block, blockLine, marked[{id, kinds}]}.', args: [],
-      run: () => ({chain: W.word, status: $('status').textContent, counts: {blocks: $('fB').textContent, inscriptions: $('fI').textContent, marked: $('fM').textContent, lastScan: $('fL').textContent}, only, block: oneH, blockLine: oneH != null ? $('oLine').textContent : null, marked: ONE ? ONE.found.map(f => ({id: f.id, kinds: f.kinds})) : []})}
+      run: () => ({chain: W.word, status: $('status').textContent, counts: {blocks: $('fB').textContent, inscriptions: $('fI').textContent, marked: $('fM').textContent, lastScan: $('fL').textContent}, only, block: oneH, blockLine: oneH != null ? $('oLine').textContent : null, marked: ONE ? ONE.found.map(f => ({id: f.id, kinds: f.kinds})) : []})},
+    {name: 'shieldedAndQuantum', does: 'The page\'s "Shielded and quantum-protected" box as data. shielded: the Shielded Ordinals pieces made in the kept blocks, by collection (a piece counts only when ordinals.com puts it at NUMS, an address nobody has a key to, and its parent\'s own bytes are a "shord" rules file; its owner is a secret kept by the protocol), and for how many kept blocks the list is read. quantum: from the Quantum Vault Record, vaults made and opened in the last day, and each inscription it says rests in a vault now, asked of ordinals.com again (ordinalsCom: agrees, or where it says it sits). Collection names are untrusted. Gives back {shielded{readFor, of, collections[{parent, collection{untrusted}, pieces, newest, blocks}]}, quantum{record, upTo, madeLastDay, openedLastDay, inAVaultNow[{id, design, vault, since, ordinalsCom}], note}}.', args: [],
+      run: async () => { if (!IX) await loadIndex(); return SQ || await loadSQ(); }}
   ];
   const plain = r => JSON.parse(JSON.stringify(r));
   const api = {};

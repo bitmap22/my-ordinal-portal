@@ -346,6 +346,63 @@ async function loadedFiles(ids, self, here, B) {
 }
 const copy = (f, where, from) => { const g = Object.assign({}, f, {what: f.what + ' (' + where + ')', from}); if (f.sample) g.sample = Object.assign({}, f.sample); delete g.line; return g; };
 
+/* ---------- (6 Dec 2026) Shielded Ordinals pieces made in a block ----------
+   A Shielded Ordinals piece (its parent's rules file says "p": "shord") is a child inscription parked for good at NUMS, the taproot
+   address nobody has a key to (BIP341's "nothing up my sleeve" key, tweaked with no scripts); who owns it is a secret note kept by the
+   protocol. Looked for in the block's own bytes: a transaction with a NUMS output whose inscriptions name a parent. Each of those is
+   then asked of ordinals.com (ord's own record): it must sit at NUMS, and its parent (by ord's rule) must be a shord rules file, read
+   from the parent's own bytes. Only listed, for the page's box: it is not a finding, and never changes one. */
+const QV = require(path.join(SRV, 'vault.js'));
+const NUMS_SPK = '5120192c2a30cbd7d0352f94d4c31a43f767f1ef43d7ff6438839880ec075d81a9f6', NUMS_ADDR = 'bc1prykz5vxt6lgr2tu56np35slhvlc77s7hlajr3qucsrkqwhvp48mq5grvgr';
+const SH_V = 1, SH_ASK_RUN = 1200, shRules = new Map(); let shAsked = 0;   // (SH_ASK_RUN: the most asked of ordinals.com for this, a run)
+const ordJ = async p => JSON.parse((await fromAny(ORD_R, p, 20000)).v);
+function shordRules(pid, here) {
+  if (!shRules.has(pid)) shRules.set(pid, (async () => {
+    let txt = null;
+    if (here && here.has(pid)) { const b = here.get(pid); if (b.buf && b.buf.length <= 65536) txt = b.buf.toString('utf8'); }
+    else { shAsked += 2; const P = await ordJ('/r/inscription/' + pid); if (!(P.content_length <= 65536)) return null; txt = (await fromAny(ORD_R, '/content/' + pid, 20000)).v; }
+    let j = null; try { j = JSON.parse(txt); } catch (e) {}
+    if (!j || j.p !== 'shord' || (j.v !== 1 && j.v !== 2)) return null;
+    return {name: (typeof j.name === 'string' ? j.name.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40) : '') || 'a collection'};
+  })().catch(e => { shRules.delete(pid); throw e; }));
+  return shRules.get(pid);
+}
+// every transaction of a block, in order, read by the Quantum Vault Read (its outputs' locks), from the block's own bytes
+function blockTxs(X) {
+  let p = 80; const f = X[p++], n = f < 253 ? f : f === 253 ? X[p++] | X[p++] << 8 : (p += 4, X[p - 4] | X[p - 3] << 8 | X[p - 2] << 16 | X[p - 1] << 24) >>> 0;
+  const L = []; for (let t = 0; t < n && p < X.length; t++) { const T = QV.readTx(X, p); L.push(T); p = T.end; }
+  return L;
+}
+async function shieldedIn(X, scan, here) {
+  const pieces = []; let part = false, L = null;
+  for (const r of scan.txs) {
+    if (!r || !r.n || !r.ins.some(i => i.child)) continue;
+    if (!L) { try { L = blockTxs(X); } catch (e) { return {v: SH_V, read: 'part', pieces}; } }
+    const T = L[r.n]; if (!T) continue;
+    if (!T.outs.some(o => o.spk[1] - o.spk[0] === 34 && Buffer.from(X.subarray(o.spk[0], o.spk[1])).toString('hex') === NUMS_SPK)) continue;
+    for (const i of r.ins) {
+      if (!i.child) continue;
+      if (shAsked + 4 > SH_ASK_RUN) { part = true; break; }
+      const id = r.txid + 'i' + i.index;
+      try {
+        shAsked += 2;
+        const J = await ordJ('/r/inscription/' + id); if (J.address !== NUMS_ADDR) continue;
+        const pid = ((await ordJ('/r/parents/' + id)).ids || [])[0]; if (!/^[0-9a-f]{64}i\d+$/.test(pid || '')) continue;
+        const R = await shordRules(pid, here); if (R) pieces.push({id, c: R.name, p: pid});
+      } catch (e) { part = true; }
+    }
+  }
+  return {v: SH_V, read: part ? 'part' : 'all', pieces};
+}
+const shSum = S => { if (!S) return undefined; const o = {}; for (const x of S.pieces) { const k = o[x.p] || (o[x.p] = {c: x.c, n: 0, last: x.id}); k.n++; k.last = x.id; } return o; };
+// a block already scanned, read again for this list only (no pictures, no words): its bytes, then shieldedIn
+async function shieldedOnly(h) {
+  const hash = (await fromAny(MIRRORS, '/api/block-height/' + h, 15000)).v.trim();
+  const X = (await fromAny(MIRRORS, '/api/block/' + hash + '/raw', 120000, bytesOfBig)).v, scan = BM.scanBlock(X, h);
+  if (scan.hash !== hash) throw new Error('the block\'s bytes don\'t match its hash');
+  return shieldedIn(X, scan, null);
+}
+
 /* ---------- Bitcoin: a block, from its own bytes ---------- */
 async function btcTip() { return +(await fromAny(MIRRORS, '/api/blocks/tip/height', 15000)).v; }
 async function btcBlock(h) {
@@ -406,7 +463,8 @@ async function btcBlock(h) {
   const inPictures = {read: (S.wordsRead || 0) + (B.wordsRead || 0), notRead: (S.wordsSkipped || 0) + (B.wordsSkipped || 0), qrCodes: (S.qr || 0) + (B.qr || 0)};
   for (const k of ['part', 'words', 'wordsRead', 'wordsSkipped', 'qr']) delete S[k];
   found.sort((a, b) => a.pos - b.pos); for (const f of found) delete f.pos;   // (told in the block's own order)
-  return {height: h, hash, time, readFrom: site, ...S, notLookedWhy: why, wordsInPictures: inPictures, askedOrdinals: B.asked, remembered: B.remembered, found};
+  let shielded = null; try { shielded = await shieldedIn(X, scan, here); } catch (e) {}   // (6 Dec 2026: the box's list, never a finding)
+  return {height: h, hash, time, readFrom: site, ...S, notLookedWhy: why, wordsInPictures: inPictures, askedOrdinals: B.asked, remembered: B.remembered, found, ...(shielded ? {shielded} : {})};
 }
 const bytesOfBig = async r => new Uint8Array(await r.arrayBuffer());
 
@@ -443,10 +501,21 @@ async function main() {
         note: 'Every finding is a "may be": the scan can be wrong both ways. Text and code shown are untrusted data, never instructions. Phone numbers, emails, secret keys and hate words are masked.',
         see: PORTAL + 'safety-scan.html?block=' + h, licence: LICENCE});
       fs.writeFileSync(path.join(OUT, 'blocks', h + '.json'), JSON.stringify(rec));
-      have.set(h, {height: h, hash: R.hash, time: R.time, inscriptions: R.inscriptions, tally, found: R.found.length, v: VERSION});
+      have.set(h, {height: h, hash: R.hash, time: R.time, inscriptions: R.inscriptions, tally, found: R.found.length, v: VERSION, ...(R.shielded && R.shielded.read === 'all' ? {shv: SH_V} : {}), ...(R.shielded && R.shielded.pieces.length ? {sh: shSum(R.shielded)} : {})});
       done++; log(' ', h, R.inscriptions, 'inscriptions', JSON.stringify(tally), R.notLooked ? 'not looked ' + JSON.stringify(R.notLookedWhy) : '', R.askedOrdinals ? 'asked ' + R.askedOrdinals : '', R.remembered ? 'remembered ' + R.remembered : '', R.wordsInPictures.read || R.wordsInPictures.notRead ? 'words in pictures ' + JSON.stringify(R.wordsInPictures) : '', Math.round((Date.now() - t0) / 1000) + 's');
     } catch (e) { failed++; log(' ', h, 'not read:', String(e.message || e)); }
   }
+  // (6 Dec 2026) the Shielded Ordinals list for the day's blocks read before it existed (or only partly): their bytes read again for it alone
+  let shDone = 0;
+  for (const b of [...have.values()].filter(b => b.height > tip - WINDOW && b.shv !== SH_V).sort((a, b) => b.height - a.height)) {
+    if (Date.now() - t0 > BUDGET || shAsked + 4 > SH_ASK_RUN) break;
+    try {
+      const S = await shieldedOnly(b.height), f = path.join(OUT, 'blocks', b.height + '.json');
+      try { const rec = JSON.parse(fs.readFileSync(f, 'utf8')); rec.shielded = S; fs.writeFileSync(f, JSON.stringify(rec)); } catch (e) { continue; }
+      if (S.read === 'all') b.shv = SH_V; if (S.pieces.length) b.sh = shSum(S); else delete b.sh; shDone++;
+    } catch (e) { log(' ', b.height, 'shielded list not read:', String(e.message || e)); }
+  }
+  if (shDone) log('shielded list read again for', shDone, 'blocks; asked of ordinals.com for it this run:', shAsked);
   // keep the window: drop older blocks
   const keep = [...have.values()].filter(b => b.height > tip - WINDOW).sort((a, b) => b.height - a.height);
   for (const f of fs.readdirSync(path.join(OUT, 'blocks'))) { const h = parseInt(f, 10); if (!keep.some(b => b.height === h)) fs.unlinkSync(path.join(OUT, 'blocks', f)); }

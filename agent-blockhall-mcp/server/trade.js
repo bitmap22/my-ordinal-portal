@@ -79,6 +79,11 @@
       return [seller ? reason('who holds it', 'unknown', 'No address can show who owns it: ' + why + '. Whether ' + String(seller).trim() + ' owns it can only be shown through Shielded Ordinals itself.', {shielded: I.shielded, seller: String(seller).trim()})
         : reason('who holds it', 'info', 'Owner hidden: ' + why + '.', {shielded: I.shielded})];
     }
+    if (I.quantumVault && !I.holder) {   // (6 Dec 2026) it rests in a quantum vault: a lock with no address (provenance.js, vaultOf)
+      const V = I.quantumVault, why = 'it rests in a quantum vault (' + V.name + '), a lock made of hashes and one-time secrets with no address, proven ' + V.proven + '. That says which design the lock has, not that it is safe: these designs are new research nobody outside has checked';
+      return [seller ? reason('who holds it', 'unknown', 'No address holds it: ' + why + '. Whether ' + String(seller).trim() + ' can open the vault can\u2019t be shown from the chain.', {quantumVault: V, seller: String(seller).trim()})
+        : reason('who holds it', 'info', 'Held in a quantum vault: ' + why + '.', {quantumVault: V})];
+    }
     if (!seller) return I.holder ? [reason('who holds it', 'info', 'Held now by ' + I.holder + (held && held.agrees ? ' (proven: the output it sits in is unspent, at that address).' : '.'), {holder: I.holder})] : [];
     const s = String(seller).trim();
     if (!I.holder) return [reason('who holds it', 'unknown', 'Who holds it now could not be read, so it could not be checked against the address given, ' + s + '.')];
@@ -186,7 +191,7 @@
         ran.collection ? {secondOpinion: PORTAL + 'second-opinion.html?claim=' + encodeURIComponent(id + ' is a child of ' + (claimed || (I.parents || [])[0]))} : {},
         ran.code ? {codeRead: PORTAL + 'code-read.html?id=' + id, recursionMap: PORTAL + 'recursion-map.html?id=' + id} : {});
     return {check: 'Agent Blockhall Authenticity Check ' + VERSION, at, chain, verdict: J.verdict, words: J.words, meaning: MEANING,
-      inscription: {id, number: I.number, block: I.block, type: type || null, bytes: I.bytes, holder: I.holder || null, shielded: I.shielded || undefined, parents: I.parents || [], fingerprint: I.fingerprint ? I.fingerprint.sha256 : null},
+      inscription: {id, number: I.number, block: I.block, type: type || null, bytes: I.bytes, holder: I.holder || null, shielded: I.shielded || undefined, quantumVault: I.quantumVault || undefined, parents: I.parents || [], fingerprint: I.fingerprint ? I.fingerprint.sha256 : null},
       claims: {seller, collection: claimed}, reasons, ran, links, sources: P.sources || null};
   }
 
