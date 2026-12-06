@@ -3384,9 +3384,27 @@ function mdlShows(t) { const how = mdlPlays(t); if (!how) return null; return ho
 // its still picture is up while the pictures inside it are checked: then() is called when they are checked fine (one per place that waits: who)
 function mdlInWait(t, who, then) { if (!mdlPlays(t) || mdlInside(t) !== undefined) return; const first = !t.mdlInW; (t.mdlInW || (t.mdlInW = {}))[who] = then; if (first) t.mdlInP.then(v => { const W = t.mdlInW; t.mdlInW = null; if (v === 'ok') for (const k in W) W[k](); }); }
 // a block hall's 3D models, drawn one at a time once the block is read (the model's own bytes, from the block itself)
+// (6 Dec 2026, bitmap22, of block 978,965's 3D model, a blank box: "1. yes") a glTF file with no shape in it at all, only movements
+// (block 978,965's holds 14 idle moves for a Mixamo skeleton, and no body) or nothing: its box says what it is, in place of a blank
+// box: "3D ANIMATION · 14 MOVES", or "3D FILE · NO SHAPE". Read from the file's own description (only read: nothing of it runs).
+function mdlJson(u) {   // a glTF file's description (GLB or JSON), or null
+  try {
+    const dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    if (u.length >= 20 && dv.getUint32(0, true) === 0x46546c67 && dv.getUint32(16, true) === 0x4e4f534a) return JSON.parse(new TextDecoder().decode(u.subarray(20, 20 + dv.getUint32(12, true))));
+    if (/^(\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...u.subarray(0, 16)))) return JSON.parse(new TextDecoder().decode(u));
+  } catch (e) {}
+  return null;
+}
+function mdlNoShape(u, j = mdlJson(u)) {
+  try {
+    if (!j || !j.asset || (j.meshes || []).length) return null;
+    const n = (j.animations || []).length, vrm = (j.extensionsUsed || []).includes('VRMC_vrm_animation');
+    return n ? {k: 'anim', a: n + (n === 1 ? ' MOVE' : ' MOVES'), b: vrm ? 'VRM · no shape' : 'no shape'} : {k: 'noshape', a: 'NO SHAPE', b: ''};
+  } catch (e) { return null; }
+}
 async function mdlBlock(B) {
   const L = B.txs.filter(t => t.mdl && !t.art && !t.mdlTry); if (!L.length) return;
-  let n = 0; for (const t of L) { t.mdlTry = 1; const png = await mdlPng(t.mdl, 256); if (png) { t.art = {ct: 'image/png', bytes: png, mdl: true}; t._k = null; n++; } }
+  let n = 0; for (const t of L) { t.mdlTry = 1; const png = await mdlPng(t.mdl, 256); if (png) { t.art = {ct: 'image/png', bytes: png, mdl: true}; t._k = null; n++; } else if (!t.word) { const j = mdlJson(t.mdl), w = mdlNoShape(t.mdl, j); if (w) { t.word = w; t._k = null; n++; const e = (t.ins || []).find(x => MDL_RE.test(x.ct || '') && !x.del), id = e && t.id + 'i' + e.i; if (id && !MDLK.has(id)) MDLK.set(id, {empty: true, moves: w.k === 'anim' ? parseInt(w.a, 10) : 0, vrm: /VRM/.test(w.b), mix: mixOf(j)}); if (id) MVB.set(id, t.mdl); } } }   // (and its tablet says what it is at once, from the block's own copy: nothing downloaded)
   if (!n) return;
   if (cur === B) loadArt(B);
   if (room) { for (const R of room.rooms) if (R) R.nl = null; near.rk = ''; room.dirty = true; }
@@ -3500,7 +3518,7 @@ async function loadArt(B) {
 }
 // one word tile: what the inscription says, in the colour of its kind, drawn at the size it will be shown (big tiles get the
 // label, the word and the detail line; small ones just the word or logo, as big as it fits)
-const WSTYLE = {brc20: ['#0b2440', '#4aa8ff', 'BRC-20'], brc2: ['#0b2440', '#4aa8ff', 'BRC2.0'], tap: ['#05303a', '#36f1ff', 'TAP'], bitmap: ['#3a0a16', '#ff3b5c', 'BITMAP'], json: ['#1d1530', '#b08cff', ''], text: ['#f1e8d4', '#2a2118', ''],
+const WSTYLE = {anim: ['#06302a', '#80ffdb', '3D ANIMATION'], noshape: ['#06302a', '#80ffdb', '3D FILE'], brc20: ['#0b2440', '#4aa8ff', 'BRC-20'], brc2: ['#0b2440', '#4aa8ff', 'BRC2.0'], tap: ['#05303a', '#36f1ff', 'TAP'], bitmap: ['#3a0a16', '#ff3b5c', 'BITMAP'], json: ['#1d1530', '#b08cff', ''], text: ['#f1e8d4', '#2a2118', ''],
   nat: ['#2a2006', '#ffd23f', 'NAT'], b420: ['#2c0a2a', '#ff4ff0', 'BRC-420'], crc20: ['#0c2a0a', '#7cff6b', 'CRC-20'], rune2: ['#3a1d52', '#e0aaff', 'NEW RUNE'], rune3: ['#2b1046', '#b56bff', 'RUNE MINT'], rune4: ['#170828', '#8a4fd8', 'RUNE MOVE'], rune5: ['#1a1424', '#9b8bb4', 'RUNE MESSAGE'], rune6: ['#2a0a16', '#ff5a7a', 'BROKEN RUNES'], rune7: ['#2a1a06', '#ffd36b', 'RUNE GIFT'], alk: ['#2a1206', '#ff7a45', 'ALKANES'], cp: ['#120c22', '#b08cff', 'COUNTERPARTY'], src20: ['#062a26', '#2fe0c0', 'SRC-20'], s721: ['#24102a', '#ff8ad8', 'SRC-721'], s101: ['#0a1c2c', '#6fd0ff', 'SRC-101']};
 // ALKANES on a tile. Ten alkane tokens are named after real alkanes and carry the real formula as their symbol on the chain
 // (METHANE CH4 to OCTANE C8H18 are alkanes 2:16 to 2:23, then nonane C9H20 is 2:195 and DECANE C10H22 is 2:224). Each of those
@@ -4653,7 +4671,7 @@ function mdlKind(id) {
           let j = null; const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
           if (b.length >= 20 && dv.getUint32(0, true) === 0x46546c67 && dv.getUint32(16, true) === 0x4e4f534a) j = JSON.parse(new TextDecoder().decode(b.subarray(20, 20 + dv.getUint32(12, true))));
           else if (/^(\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...b.subarray(0, 16)))) j = JSON.parse(new TextDecoder().decode(b));
-          if (j && j.asset && !(j.meshes || []).length) K = {empty: true, moves: (j.animations || []).length, vrm: (j.extensionsUsed || []).includes('VRMC_vrm_animation')};
+          if (j && j.asset && !(j.meshes || []).length) { K = {empty: true, moves: (j.animations || []).length, vrm: (j.extensionsUsed || []).includes('VRMC_vrm_animation'), mix: mixOf(j)}; if (K.mix) MVB.set(id, b); }
         }
       }
     } catch (e) {}
@@ -4727,9 +4745,76 @@ function mdlVerdict(id, ct, bytes) {   // (bytes, 5 Dec 2026: its file, when it 
   p.then(v => { if (v === 'unchecked') setTimeout(() => { if (MDLV.get(id) === p) MDLV.delete(id); }, 30000); });
   return p;
 }
-const mdlEmptyWords = K => (K.moves ? (K.vrm ? 'movements for a 3D character (a VRM animation)' : 'movements for a 3D model (an animation)') : 'a 3D file') + ': it has no shape of its own to show';
+const mdlEmptyWords = K => (K.moves ? (K.mix && !K.vrm ? 'movements for a 3D character (' + K.moves + (K.moves === 1 ? ' move' : ' moves') + ' for a Mixamo skeleton)' : K.vrm ? 'movements for a 3D character (a VRM animation)' : 'movements for a 3D model (an animation)') : 'a 3D file') + ': it has no shape of its own to show';
 // A VRM move (a glTF file of movements for a person, with no body): played on one of Block Hall's people, on your tablet and
 // in VIEW BIG, read only when its parcel is picked up. MVC: inscription -> its clip's name (null when it cannot be played here).
+// (6 Dec 2026, bitmap22, of block 978,965's 3D file, 14 idle moves for a Mixamo skeleton with no body: "I want 2. also, but i want to
+// be clear that we are doing a reconstruction demo"; "what is shown from the blocks is important and we are working to help bring things
+// to life so people gain better understanding") A file of moves for the standard Mixamo skeleton (its bones named mixamorig…, as Mixamo
+// names them) and no body: its moves are put onto one of Block Hall's people, whose skeleton has the same parts, the way a VRM move is,
+// one move after another, each with its own name. It is always said to be a RECONSTRUCTION DEMO: the body is Block Hall's, not the
+// file's (the file has none). The file is only read, as numbers: nothing of it runs.
+const MIX_CORE = ['Hips', 'Spine', 'Head', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'];
+const mixName = s => { const m = /^mixamorig\d*[:_]?([A-Za-z0-9_]+)$/.exec(String(s || '')); return m ? m[1] : null; };
+function mixOf(j) { if (!j || !Array.isArray(j.nodes) || !(j.animations || []).length) return false; const S = new Set(j.nodes.map(n => mixName(n && n.name)).filter(Boolean)); return MIX_CORE.every(k => S.has(k)); }
+const MVB = new Map();   // (a moves-only file's own copy, read with its block or for its parcel's tablet: nothing is downloaded twice)
+// a GLB's description and its binary part as one plain run of bytes, its parts unpacked first when they were squeezed the meshopt way
+// (by the portal's own Meshopt Read): {j, bin}, or null when it cannot be read whole
+function glbPlain(b) {
+  try {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (!(b.length >= 20 && dv.getUint32(0, true) === 0x46546c67) || !glbOK(b)) return null;
+    let j = null, bin = null; for (let q = 12; q + 8 <= b.length;) { const L = dv.getUint32(q, true), T = dv.getUint32(q + 4, true), d = b.subarray(q + 8, q + 8 + L); if (T === 0x4e4f534a) j = JSON.parse(new TextDecoder().decode(d)); else if (T === 0x004e4942 && !bin) bin = d; q += 8 + L; }
+    if (!j || !bin) return null;
+    const V = j.bufferViews || []; if (!V.some(v => v && v.extensions && v.extensions.EXT_meshopt_compression)) return {j, bin};
+    if (!window.MeshoptRead) return null;
+    const parts = [], out = []; let all = 0, off = 0;
+    for (const v of V) {
+      const x = v && v.extensions && v.extensions.EXT_meshopt_compression; let d;
+      if (x) {
+        if ((x.buffer || 0) !== 0) return null; const o = x.byteOffset || 0, n = x.byteLength;
+        if (!Number.isSafeInteger(o) || !Number.isSafeInteger(n) || o < 0 || n < 0 || o + n > bin.length || MeshoptRead.layout(x.count, x.byteStride, x.mode, x.filter == null ? 'NONE' : x.filter)) return null;
+        all += x.count * x.byteStride; if (all > 64e6) return null;
+        d = MeshoptRead.unpack(x.count, x.byteStride, bin.subarray(o, o + n), x.mode, x.filter == null ? 'NONE' : x.filter);
+      } else {
+        if ((v.buffer || 0) !== 0) { parts.push(new Uint8Array(0)); out.push(Object.assign({}, v, {buffer: 0, byteOffset: off, byteLength: 0})); continue; }
+        const o = v.byteOffset || 0, n = v.byteLength; if (!Number.isSafeInteger(o) || !Number.isSafeInteger(n) || o < 0 || n < 0 || o + n > bin.length) return null; d = bin.subarray(o, o + n);
+      }
+      const pad = (4 - off % 4) % 4; if (pad) { parts.push(new Uint8Array(pad)); off += pad; }
+      out.push({buffer: 0, byteOffset: off, byteLength: d.length, byteStride: v.byteStride || (x && x.byteStride) || undefined}); parts.push(d); off += d.length;
+    }
+    const flat = new Uint8Array(off); let p = 0; for (const d of parts) { flat.set(d, p); p += d.length; }
+    return {j: Object.assign({}, j, {bufferViews: out}), bin: flat};
+  } catch (e) { return null; }
+}
+// the moves of a Mixamo file, each made a clip for Block Hall's people: [{name, title}] (title: the move's own name in the file)
+const MXC = new Map();
+function mixClips(id) {
+  if (MXC.has(id)) return MXC.get(id);
+  const p = (async () => {
+    ppStart(); for (let i = 0; i < 300 && PP.st === 1; i++) await new Promise(r => setTimeout(r, 100)); if (PP.st !== 2) return null;
+    const b = MVB.get(id) || await galGet('/content/' + id, 'bytes'); if (!b || b.length > 1500000) return null;
+    const G = glbPlain(b); if (!G || !mixOf(G.j)) return null;
+    const VM = BCH.vrmMap(), INV = {}; for (const [vn, pn] of Object.entries(VM)) INV[pn] = vn;
+    const HB = {}; (G.j.nodes || []).forEach((n, i) => { const pn = mixName(n && n.name), vn = pn && INV[pn]; if (vn && HB[vn] == null) HB[vn] = {node: i}; });
+    const out = [], A = G.j.animations || [], clean = v => { v = String(v || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40); return window.FamilyWords ? FamilyWords.clean(v) : v; };
+    for (let ai = 0; ai < Math.min(24, A.length); ai++) {
+      const j2 = Object.assign({}, G.j, {animations: [A[ai]], extensions: Object.assign({}, G.j.extensions, {VRMC_vrm_animation: {humanoid: {humanBones: HB}}})});
+      const r = BCH.vrma(j2, G.bin, 'ins:' + id + '#' + ai); if (r && r.parts >= 8) out.push({name: r.name, title: clean(A[ai].name) || 'move ' + (ai + 1)});
+    }
+    return out.length ? out : null;
+  })().catch(() => null);
+  MXC.set(id, p); return p;
+}
+// the moves a moves-only file gives Block Hall's people: a VRM move (one) or a Mixamo file's (one after another): [{name, title}], or null
+async function mvClips(id) {
+  const K = await mdlKind(id); if (!K || !K.empty || !K.moves) return null;
+  if (K.vrm) { const c = await mvClip(id); return c ? [{name: c, title: ''}] : null; }
+  return K.mix ? mixClips(id) : null;
+}
+// the RECONSTRUCTION DEMO badge (on the picture) and the line under it that names the move
+(() => { const s = document.createElement('style'); s.textContent = '.rdemo{position:absolute;left:10px;top:10px;z-index:3;padding:4px 9px;border:2px solid #80ffdb;border-radius:6px;background:rgba(5,22,19,.86);color:#80ffdb;font:800 11px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;pointer-events:none;white-space:nowrap}.rdemo-n{position:absolute;left:0;right:0;bottom:10px;z-index:3;text-align:center;color:#e8fff8;font:700 12px/1.3 ui-monospace,Menlo,Consolas,monospace;text-shadow:0 1px 3px #000,0 0 8px #000;pointer-events:none;padding:0 8px}'; document.head.append(s); })();
+const rdemoEl = () => { const b = document.createElement('div'); b.className = 'rdemo'; b.textContent = 'RECONSTRUCTION DEMO'; return b; };
 const MVC = new Map();
 function mvClip(id) {
   if (MVC.has(id)) return MVC.get(id);
@@ -4777,13 +4862,23 @@ function mvFrame(H, clip, t, yaw, cv) {
   x.putImageData(im, 0, 0);
 }
 // play it into a canvas for as long as the canvas is shown (25 pictures a second); o.yaw turns them (VIEW BIG: drag)
+// (6 Dec 2026: a Mixamo file's moves one after another, each for about 4 seconds (whole times over), each named through o.info(title, i, n))
 function mvPlay(cv, id, o) {
   o.yaw = o.yaw == null ? .35 : o.yaw;
   (async () => {
-    const clip = await mvClip(id), H = clip && await mvPerson();
-    if (!clip || !H) { if (cv.isConnected && o.fail) o.fail(); return; }
-    let last = 0; const t0 = performance.now();
-    const step = now => { if (!cv.isConnected) return; if (now - last >= 40 && !(o.hidden && o.hidden())) { last = now; try { mvFrame(H, clip, (now - t0) / 1000, o.yaw, cv); o.drawn = true; if (o.ready) { o.ready(); o.ready = null; } } catch (e) { if (o.fail) o.fail(); return; } } requestAnimationFrame(step); };
+    const L = await mvClips(id), H = L && await mvPerson();
+    if (!L || !H) { if (cv.isConnected && o.fail) o.fail(); return; }
+    const span = c => { const d = (BCH.clip(c.name) || {}).dur || 4; return d * Math.max(1, Math.ceil(4 / d)); };
+    let last = 0, i = 0, t0 = performance.now(), told = -1;
+    const step = now => {
+      if (!cv.isConnected) return;
+      if (now - last >= 40 && !(o.hidden && o.hidden())) {
+        last = now; let t = (now - t0) / 1000; if (L.length > 1 && t >= span(L[i])) { i = (i + 1) % L.length; t0 = now; t = 0; }
+        if (told !== i) { told = i; o.move = {title: L[i].title, i, n: L.length}; if (o.info) o.info(L[i].title, i, L.length); }
+        try { mvFrame(H, L[i].name, t, o.yaw, cv); o.drawn = true; if (o.ready) { o.ready(); o.ready = null; } } catch (e) { if (o.fail) o.fail(); return; }
+      }
+      requestAnimationFrame(step);
+    };
     requestAnimationFrame(step);
   })();
 }
@@ -4811,9 +4906,13 @@ function mdlPv(t, ids, k, base) {
   const K = mdlKindOf(ids[k]), again = () => { if (sel === t && (t._pi || 0) % ids.length === k) preview(t); };
   if (K === undefined) { $cp.style.display = 'block'; $cp.innerHTML = '<div class="pv0">reading its 3D model\u2026</div>'; $cp.append(pvRow(ids, k, t)); mdlKind(ids[k]).then(again); return; }
   const words = () => { $cp.style.display = 'block'; $cp.innerHTML = ''; const d = document.createElement('div'); d.className = 'pvm'; d.innerHTML = '<b>' + (K.moves ? 'A 3D ANIMATION' : 'NO SHAPE') + '</b>'; d.append(mdlEmptyWords(K)); $cp.append(d, pvRow(ids, k, t)); };
-  if (K.empty && K.vrm && K.moves && PP.st !== -1 && typeof DecompressionStream === 'function') {   // (a VRM move: one of Block Hall's people does it)
+  if (K.empty && K.moves && (K.vrm || K.mix) && PP.st !== -1 && typeof DecompressionStream === 'function') {   // (a VRM move: one of Block Hall's people does it. 6 Dec 2026: a Mixamo file's moves too, as a RECONSTRUCTION DEMO)
     $cp.style.display = 'block'; $cp.innerHTML = ''; const d = document.createElement('div'); d.className = 'pvm pvf'; const cv = document.createElement('canvas'); sharpCv(cv, 300, 340); d.append(cv);
     const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'a VRM move (movements only): played here on one of Block Hall\u2019s people';
+    if (!K.vrm) {   // (a Mixamo file: said bluntly, on the picture and under it, that the body is ours)
+      d.style.position = 'relative'; d.append(rdemoEl()); const mv = document.createElement('div'); mv.className = 'rdemo-n'; d.append(mv); n.textContent = 'Our model, doing this file\u2019s moves. The file has no body.';
+      $cp.append(d, n, pvRow(ids, k, t)); mvPlay(cv, ids[k], {hidden: () => !!vw, info: (title, i, N) => { mv.textContent = 'move ' + (i + 1) + ' of ' + N + (title ? ': ' + title : ''); }, fail: () => { if (sel === t && (t._pi || 0) % ids.length === k) words(); }}); return;
+    }
     if (crew.on) { const b = document.createElement('button'); b.textContent = 'TRY THIS MOVE'; b.title = 'do it yourself: your crew sees it (move to stop)'; b.onclick = e => { e.stopPropagation(); mvTry(ids[k]); }; n.append(b); }
     $cp.append(d, n, pvRow(ids, k, t)); mvPlay(cv, ids[k], {hidden: () => !!vw, fail: () => { if (sel === t && (t._pi || 0) % ids.length === k) words(); }}); return;
   }
@@ -10538,9 +10637,10 @@ function vwRender() {
     const url = 'https://ordinals.com/content/' + it.id, ty = it.type || '';
     what = 'inscription ' + (it.num != null ? '#' + fmt(it.num) : srShort ? srShort(it.id) : it.id.slice(0, 10)) + (ty ? ' · ' + ty.split(';')[0] : '') + (it.del ? ' · shows a delegate' : '');
     if (it.ptrFrom) what += ' \u00b7 the parcel\u2019s file only points to this one';
-    if (it.empty && it.empty.vrm && it.empty.moves && PP.st !== -1 && typeof DecompressionStream === 'function') {   // (a VRM move, played on a person: drag to turn them)
-      what += ' \u00b7 a VRM move, played on one of Block Hall\u2019s people \u00b7 drag to turn them';
+    if (it.empty && it.empty.moves && (it.empty.vrm || it.empty.mix) && PP.st !== -1 && typeof DecompressionStream === 'function') {   // (a VRM move, played on a person: drag to turn them. 6 Dec 2026: a Mixamo file's moves too, as a RECONSTRUCTION DEMO)
+      what += it.empty.vrm ? ' \u00b7 a VRM move, played on one of Block Hall\u2019s people \u00b7 drag to turn them' : ' \u00b7 RECONSTRUCTION DEMO \u00b7 our model, doing this file\u2019s moves: the file has no body \u00b7 drag to turn it';
       const cv = document.createElement('canvas'); cv.className = 'mvb'; sharpCv(cv, 560, 640, true); $vwc.append(cv); const o = it.mv = it.mv || {}; o.cv = cv;
+      if (!it.empty.vrm) { $vwc.append(rdemoEl()); const mv = document.createElement('div'); mv.className = 'rdemo-n'; $vwc.append(mv); o.info = (title, i, N) => { mv.textContent = 'move ' + (i + 1) + ' of ' + N + (title ? ': ' + title : ''); }; if (o.move) o.info(o.move.title, o.move.i, o.move.n); }
       o.fail = () => { if (vw && vw.items[vw.i] === it) { $vwc.innerHTML = '<div class="inf"><h3>A 3D ANIMATION</h3><div><span>it holds</span><b>' + vwEsc(mdlEmptyWords(it.empty)) + '</b></div></div>'; } };
       let d = null; cv.onpointerdown = e => { d = e.clientX; try { cv.setPointerCapture(e.pointerId); } catch (er) {} }; cv.onpointermove = e => { if (d == null) return; o.yaw = (o.yaw || 0) + (e.clientX - d) * .012; d = e.clientX; }; cv.onpointerup = cv.onpointercancel = () => { d = null; };
       mvPlay(cv, it.id, o);
@@ -13108,7 +13208,7 @@ const FEED = (() => {
   const GAP = 16, INS_SHELF = new Set(SECT.concat([ETCHP])), bases = () => insBases('https://ordinals.com'), calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches, dpr = () => devicePixelRatio || 1;
   const rgb = h => { h = String(h || '').trim(); let m = /^#([0-9a-f]{3})$/i.exec(h); if (m) h = '#' + m[1].replace(/./g, '$&$&'); m = /^#([0-9a-f]{6})$/i.exec(h); const n = m ? parseInt(m[1], 16) : 0xf7931a; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const rgba = (h, a) => 'rgba(' + rgb(h).join(',') + ',' + a + ')';
-  const OWN_TEXT = new Set(['brc20', 'brc2', 'tap', 'bitmap', 'nat', 'b420', 'json', 'text', 'html', 'file']), isPic = a => !!a && /^image\//.test(a.ct || '') && !a.mdl;
+  const OWN_TEXT = new Set(['brc20', 'brc2', 'tap', 'bitmap', 'nat', 'b420', 'json', 'text', 'html', 'file', 'anim', 'noshape']), isPic = a => !!a && /^image\//.test(a.ct || '') && !a.mdl;   // (6 Dec 2026: 'anim', 'noshape': a 3D file with no shape's tile says what its own file is: its card alone, as before it had a tile)
   // the shelves of a block, in the hall's order; an inscription shelf has a card for each inscription, the others one for each transaction
   function shelves(B) {
     const by = new Map();
@@ -13341,13 +13441,13 @@ const FEED = (() => {
   const OWN3D = /^model\/(stl|obj)\b/;
   const note3 = (head, words, id) => { const d = document.createElement('div'), b = document.createElement('b'), w = document.createElement('span'), a = document.createElement('a'); d.className = 'pvm pvx'; b.textContent = head; w.textContent = words; a.textContent = 'ITS PAGE ON ORDINALS.COM \u2197'; a.href = 'https://ordinals.com/inscription/' + id; a.target = '_blank'; a.rel = 'noopener noreferrer'; d.append(b, w, a); return d; };
   const noShape3 = (M, id) => { const w = mdlEmptyWords(M); return note3(M.moves ? 'A 3D ANIMATION' : 'NO SHAPE', w.charAt(0).toUpperCase() + w.slice(1) + '.', id); };
-  const vrm3 = M => !!(M.vrm && M.moves && PP.st !== -1 && typeof DecompressionStream === 'function');   // (a VRM move, and this browser can play it)
+  const vrm3 = M => !!((M.vrm || M.mix) && M.moves && PP.st !== -1 && typeof DecompressionStream === 'function');   // (a VRM move, and this browser can play it. 6 Dec 2026: or a Mixamo file's moves, as a RECONSTRUCTION DEMO)
   function gone3(K, node) { if (K.m) K.m.remove(); K.m = null; K.d3 = K.mvp = K.t3 = null; K.says = ''; panel(K, node); }   // (it could not be shown after all: a note in its place)
   function model3(K, Kd) {
     const id = K.it.id;
     mdlKind(id).then(M => {
       if (K.dead) return; M = M || {};
-      if (M.empty) return vrm3(M) ? mover3(K, id) : panel(K, noShape3(M, id));
+      if (M.empty) return vrm3(M) ? mover3(K, id, M) : panel(K, noShape3(M, id));
       if (!M.ptr) return OWN3D.test(Kd.ct || '') ? drawn3(K, id) : turn3(K, id, Kd.ct || '', Kd.base);
       const to = M.ptr.id; K.ptr = to;
       insKind(to, bases()).then(P => {
@@ -13420,15 +13520,16 @@ const FEED = (() => {
   // shape says so, and anything else stays "not opened here", as before.
   function typeless3(K, Kd) {
     const id = K.it.id, shut = () => { if (!K.dead && !K.m) panel(K, insClosedEl(Kd, id)); };
-    const show = M => { if (K.dead || K.m) return; if (!(M && M.empty)) return shut(); if (vrm3(M)) { mover3(K, id); K.says += ' (its file gives no type of its own: it was read to see what it is)'; } else panel(K, noShape3(M, id)); };
+    const show = M => { if (K.dead || K.m) return; if (!(M && M.empty)) return shut(); if (vrm3(M)) { mover3(K, id, M); K.says += ' (its file gives no type of its own: it was read to see what it is)'; } else panel(K, noShape3(M, id)); };
     const M = mdlKindOf(id); if (M !== undefined) return show(M);
     K.oct = () => { K.oct = null; mdlKind(id).then(show, shut); };
     if (K.live) K.oct();
   }
-  function mover3(K, id) {   // a VRM move (movements only): one of Block Hall's people does it, once its card is on screen
+  function mover3(K, id, M) {   // a VRM move (movements only): one of Block Hall's people does it, once its card is on screen (6 Dec 2026: a Mixamo file's moves too, as a RECONSTRUCTION DEMO)
     const m = mount(K, 'square', 'md'), cv = document.createElement('canvas'); fit(K);
     const side = parseFloat(m.style.width) || 320; cv.width = cv.height = Math.max(256, Math.min(F.W < 720 ? 640 : 768, Math.round(side * dpr() / 64) * 64)); m.appendChild(cv);   // (each picture of them is drawn off screen and copied over, as on the hall's tablet: big enough to look clean across a phone's whole width, and no bigger)
-    K.mvp = {id, cv, on: false, drawn: false}; K.says = 'a VRM move (movements for a person, with no body of its own), done here by one of Block Hall’s people';
+    K.mvp = {id, cv, on: false, drawn: false, M: M || {moves: 1, vrm: true}}; K.says = 'a VRM move (movements for a person, with no body of its own), done here by one of Block Hall’s people';
+    if (M && !M.vrm) { if (getComputedStyle(m).position === 'static') m.style.position = 'relative'; m.append(rdemoEl()); const mv = document.createElement('div'); mv.className = 'rdemo-n'; m.append(mv); K.mvp.info = (title, i, N) => { mv.textContent = 'move ' + (i + 1) + ' of ' + N + (title ? ': ' + title : ''); K.mvp.now = mv.textContent; }; K.says = 'a RECONSTRUCTION DEMO: our model, doing the moves in its file (' + M.moves + (M.moves === 1 ? ' move' : ' moves') + ' for a Mixamo skeleton); the file has no body'; }
     if (K.live) play(K);
   }
   function kind(K, Kd, at) {   // (at: another inscription's file shown on this card, when this one's file only points to it)
@@ -13481,7 +13582,7 @@ const FEED = (() => {
     if (K.d3) spin3(K);
     if (K.t3 && !(K.hold && K.hold())) K.t3.go();
     if (K.oct) K.oct();
-    if (K.mvp && !K.mvp.on) { const P = K.mvp; P.on = true; mvPlay(P.cv, P.id, {hidden: () => !K.live || !F.on, ready: () => { P.drawn = true; if (!K.dead && K.mvp === P) ready(K); }, fail: () => { if (!K.dead && K.mvp === P) gone3(K, noShape3({moves: 1, vrm: true}, P.id)); }}); }
+    if (K.mvp && !K.mvp.on) { const P = K.mvp; P.on = true; mvPlay(P.cv, P.id, {hidden: () => !K.live || !F.on, info: P.info, ready: () => { P.drawn = true; if (!K.dead && K.mvp === P) ready(K); }, fail: () => { if (!K.dead && K.mvp === P) gone3(K, noShape3(P.M, P.id)); }}); }
     if (K.pay === 1) setTimeout(() => { if (F.cur === K && !K.dead) payLoad(K); }, 260);
   }
   function stop(K) {
@@ -17240,7 +17341,7 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, was1); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, was0);
   }
 
-  return {init, make, drop, loaded, model, pose, draw, boneAt, bodyAt, gripAt, held, aimCan, dress, wardOk, wardHex, PALETTE, WPATS, get wardrobe() { return WARD; }, faces: FACES, dbg: DBG, ways: WAYS, viewer, boneNames: () => BASE.bones.map(b => b.name), vrma, clips: () => ANIM ? Object.keys(ANIM.clips) : [], clip: n => ANIM && ANIM.clips[n] ? {dur: ANIM.clips[n].dur, loop: !!ANIM.clips[n].loop} : null, get base() { return BASE; }};
+  return {init, make, drop, loaded, model, pose, draw, boneAt, bodyAt, gripAt, held, aimCan, dress, wardOk, wardHex, PALETTE, WPATS, get wardrobe() { return WARD; }, faces: FACES, dbg: DBG, ways: WAYS, viewer, boneNames: () => BASE.bones.map(b => b.name), vrma, vrmMap: () => VRM_MAP, clips: () => ANIM ? Object.keys(ANIM.clips) : [], clip: n => ANIM && ANIM.clips[n] ? {dur: ANIM.clips[n].dur, loop: !!ANIM.clips[n].loop} : null, get base() { return BASE; }};
 })();
 
 /* ---------- The crew as real people (bc-human.js, above): who they are, what they wear, drawing them in the rooms ---------- */
@@ -21558,7 +21659,8 @@ window.AgentKit = window.AgentKit || (() => {
     if (t.art && t.art.mdl && !t.cat21 && !t.labitbu) o.shows = mdlShows(t) ? 'its 3D model' + (shapeOf(t) ? ' (' + shapeOf(t) + ')' : '') + ', as a picture on its box drawn here from the model (hold it: the model itself is shown on the tablet from its file, ' + (mdlShows(t) === 'move' ? 'playing its own moves' + (mdlInside(t) === 'ok' ? ' and turning slowly' : '') : 'turning slowly') + '; then viewBig() shows it large, look({picture: true}) gives you a picture of it and turnBig() turns it)' : stlOf(t) ? 'its 3D model (' + shapeOf(t) + '), as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; turnBig() turns it)' : 'its 3D model, as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; VIEW BIG turns it in ordinals.com\'s own viewer, for the person at your screen: the kit cannot see inside that)';
     else if (stlOf(t)) o.shows = 'its 3D model (' + shapeOf(t) + '): hold it and the model itself is shown on your tablet from its file, turning slowly; viewBig() and look({picture: true}) show it large, and turnBig() turns it';
     if ((t.cat21 || t.labitbu) && t.art) o.shows = (t.cat21 ? 'its CAT-21 cat' : 'its Labitbu') + ', a picture on its box: hold it, then viewBig() and look({picture: true}) to see it';
-    { const K = (t.ordIds || []).map(mdlKindOf).find(x => x && (x.ptr || x.empty)); if (K) o.shows = K.empty ? 'its 3D file: ' + mdlEmptyWords(K) : 'its 3D model file only points to inscription ' + K.ptr.id + ': that model is shown on your tablet and in viewBig()'; }
+    if (t.word && (t.word.k === 'anim' || t.word.k === 'noshape')) o.shows = 'its 3D file, which has no shape of its own to show: ' + (t.word.k === 'anim' ? 'movements only (' + t.word.a.toLowerCase() + (/VRM/.test(t.word.b) ? ', a VRM animation' : '') + ')' : 'nothing in it to draw') + ', so its box says so in words (3D ' + (t.word.k === 'anim' ? 'ANIMATION' : 'FILE') + ')';   // (6 Dec 2026)
+    { const K = (t.ordIds || []).map(mdlKindOf).find(x => x && (x.ptr || x.empty)); if (K) o.shows = K.empty ? 'its 3D file: ' + mdlEmptyWords(K) + (K.mix && !K.vrm && K.moves ? '; held, in VIEW BIG and in the block feed its moves are shown as a RECONSTRUCTION DEMO: our model, doing them (the file has no body)' : '') : 'its 3D model file only points to inscription ' + K.ptr.id + ': that model is shown on your tablet and in viewBig()'; }
     if (t.ins && t.ins.length) o.inscriptions = t.ins.map(x => x.ct);
     o.kindsReadFrom = typeof t.op === 'bigint' ? 'ordpool.space' : t.sc != null ? (t.live ? 'the transaction itself' : 'the block itself') : 'mempool.space tags';   // (where its kinds were read, as its card says)
     if (t.rnUnsure && ((t.sc >> TF.etch) & 1)) o.etching = 'an attempt: whether it made its rune is not known right now (ordinals.com, which confirms etchings, did not answer: health() says more)';
@@ -21815,7 +21917,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (!it) return o;
     if (it.k === 'info') { o.words = text($('vwc')).slice(0, 1500); return o; }
     if (it.k === 'ins' && it.empty) { o.why = mdlEmptyWords(it.empty);
-      if (it.mv && it.mv.drawn && it.mv.cv && it.mv.cv.isConnected) { const cv = it.mv.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; o.why += ' (played here on one of Block Hall\u2019s people: look({picture: true}) again shows another moment of it; tryMove() does it yourself, in a crew)'; }
+      if (it.mv && it.mv.drawn && it.mv.cv && it.mv.cv.isConnected) { const cv = it.mv.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; o.why += (it.empty.vrm ? '' : ' (a RECONSTRUCTION DEMO: our model, doing this file\u2019s moves; the file has no body' + (it.mv.move ? '; now move ' + (it.mv.move.i + 1) + ' of ' + it.mv.move.n + (it.mv.move.title ? ': ' + it.mv.move.title : '') : '') + ')') + ' (played here on one of Block Hall\u2019s people: look({picture: true}) again shows another moment of it; tryMove() does it yourself, in a crew)'; }
       return o; }
     if (it.mm && it.mm.cv && it.mm.cv.isConnected) { o.why = it.mm.how === 'move' ? 'a 3D model that moves by itself, played here from its file and turning slowly (nothing of it runs): turnBig({right, up}) turns it, as a player drags it; look({picture: true}) again shows another moment of its moves' : 'a 3D model, shown here from its file and turning slowly by itself (nothing of it runs' + (it.lite ? '; ' + it.lite : '') + '): turnBig({right, up}) turns it, as a player drags it; look({picture: true}) again shows it from further round';
       if (it.mm.drawn) { const cv = it.mm.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; }
