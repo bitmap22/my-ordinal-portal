@@ -215,6 +215,9 @@
         const A = k === 'ins.holder' ? c.value : c.subject;
         const sameA = v => v === A || (/^bc1/i.test(String(v)) && String(v).toLowerCase() === String(A).toLowerCase());   // (bc1 addresses: case doesn't matter)
         two('address', j => j.address, 'the address holding it, as this ord site has it', sameA);
+        // (6 Dec 2026) a Shielded Ordinals piece sits for good at NUMS, an address nobody has a key to: no address holds it (provenance.js, shielded)
+        if (J && PV && PV.shielded && J.address === PV.NUMS_ADDR) await tryIt(async () => { const SH = await PV.shielded(J, ((await io.ordJson('/r/parents/' + id)).j || {}).ids || [], io);
+          if (SH) note.push('a Shielded Ordinals piece (' + SH.collection.untrusted + '): it sits for good at NUMS, an address nobody has a key to, and who owns it is a secret note kept by the protocol, so no address can be shown to hold it'); }, 'its collection\'s rules');
         if (J && J.satpoint) await tryIt(async () => { const [t, o] = J.satpoint.split(':'); const x = await io.mpJson('/api/tx/' + t); const out1 = x.j.vout[+o]; const sp = (await io.mpJson('/api/tx/' + t + '/outspend/' + o)).j;
           const v = sp.spent ? 'moved since (the output it sat in is spent)' : out1.scriptpubkey_address; out.push(S(x.site, v, !sp.spent && sameA(v), 'the output it sits in (' + t.slice(0, 10) + '…:' + o + ') and its address, as this mempool site has it', 'mempool')); }, 'mempool.space');
       }

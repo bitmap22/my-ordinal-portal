@@ -74,6 +74,11 @@
   }
   function fromSeller(P, seller) {
     const I = P && P.inscription || {}, held = P && P.checked && P.checked.heldNow;
+    if (I.shielded) {   // (6 Dec 2026) a Shielded Ordinals piece: no address holds it, its owner is a secret (provenance.js, shielded)
+      const why = 'it is a Shielded Ordinals piece (' + (I.shielded.collection && I.shielded.collection.untrusted || 'a collection') + '), parked for good at NUMS, an address nobody has a key to, and who owns it is a secret note kept by the protocol';
+      return [seller ? reason('who holds it', 'unknown', 'No address can show who owns it: ' + why + '. Whether ' + String(seller).trim() + ' owns it can only be shown through Shielded Ordinals itself.', {shielded: I.shielded, seller: String(seller).trim()})
+        : reason('who holds it', 'info', 'Owner hidden: ' + why + '.', {shielded: I.shielded})];
+    }
     if (!seller) return I.holder ? [reason('who holds it', 'info', 'Held now by ' + I.holder + (held && held.agrees ? ' (proven: the output it sits in is unspent, at that address).' : '.'), {holder: I.holder})] : [];
     const s = String(seller).trim();
     if (!I.holder) return [reason('who holds it', 'unknown', 'Who holds it now could not be read, so it could not be checked against the address given, ' + s + '.')];
@@ -181,7 +186,7 @@
         ran.collection ? {secondOpinion: PORTAL + 'second-opinion.html?claim=' + encodeURIComponent(id + ' is a child of ' + (claimed || (I.parents || [])[0]))} : {},
         ran.code ? {codeRead: PORTAL + 'code-read.html?id=' + id, recursionMap: PORTAL + 'recursion-map.html?id=' + id} : {});
     return {check: 'Agent Blockhall Authenticity Check ' + VERSION, at, chain, verdict: J.verdict, words: J.words, meaning: MEANING,
-      inscription: {id, number: I.number, block: I.block, type: type || null, bytes: I.bytes, holder: I.holder || null, parents: I.parents || [], fingerprint: I.fingerprint ? I.fingerprint.sha256 : null},
+      inscription: {id, number: I.number, block: I.block, type: type || null, bytes: I.bytes, holder: I.holder || null, shielded: I.shielded || undefined, parents: I.parents || [], fingerprint: I.fingerprint ? I.fingerprint.sha256 : null},
       claims: {seller, collection: claimed}, reasons, ran, links, sources: P.sources || null};
   }
 

@@ -152,6 +152,29 @@
     return null;
   }
 
+  /* ---------- (6 Dec 2026) Shielded Ordinals: a piece whose owner is hidden ----------
+     A Shielded Ordinals piece (its collection's rules file says "p": "shord") is a real child inscription, but its sat is parked
+     for good at NUMS: the taproot address made from BIP341's "nothing up my sleeve" key (H = 50929b74…803ac0, tweaked with no
+     scripts), which nobody has a key to. Who owns the piece is a secret note kept by the protocol, not shown on Bitcoin, so that
+     address is no one's and is never to be shown as its owner. A piece counts as shielded only when both hold: ord says it sits at
+     NUMS, and its parent's own bytes are a shord rules file ({"p": "shord", "v": 1 or 2}). Anything else is left as it is.
+     shielded(J (ord's /r/inscription record), parents (ids), io) -> {protocol, collection{untrusted}, parent, owner, sitsAt} or null */
+  const NUMS_ADDR = 'bc1prykz5vxt6lgr2tu56np35slhvlc77s7hlajr3qucsrkqwhvp48mq5grvgr';
+  async function shielded(J, parents, io) {
+    if (!J || J.address !== NUMS_ADDR) return null;
+    const pid = (parents || [])[0]; if (!/^[0-9a-f]{64}i\d+$/.test(pid || '')) return null;
+    try {
+      const P = (await io.ordJson('/r/inscription/' + pid)).j; if (!(P && P.content_length <= 65536)) return null;
+      const x = await io.ordText('/content/' + pid), s = typeof x === 'string' ? x : x && x.t;
+      let r = null; try { r = JSON.parse(s); } catch (e) {}
+      if (!r || r.p !== 'shord' || (r.v !== 1 && r.v !== 2)) return null;
+      const name = (typeof r.name === 'string' ? r.name.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40) : '') || 'a collection';
+      return {protocol: 'Shielded Ordinals', collection: {untrusted: name}, parent: pid, owner: 'hidden: a secret note kept by the protocol, not on Bitcoin',
+        sitsAt: NUMS_ADDR + ' (NUMS: a taproot address nobody has a key to, for good)'};
+    } catch (e) { return null; }
+  }
+  const shieldedWords = S => 'hidden · Shielded Ordinals · ' + (S && S.collection && S.collection.untrusted || 'a collection');
+
   /* ---------- putting the proof together ----------
      o: {id, info (ordinals.com's /r/inscription), infoSite, parents (ordinals.com's list), second (a second ord site's /r/inscription), secondSite,
          revealStatus ({confirmed, block_height, block_time} from mempool.space), statusSite, revealHex, hexSite,
@@ -229,7 +252,7 @@
       verdict: nNo ? nNo + ' of ' + vals.length + ' checks differ: ' + diffs.join(', ') : nOk + ' of ' + vals.length + ' checks agree' + (nNone - nNotAsked ? ', ' + (nNone - nNotAsked) + ' could not be made' : '') + (nNotAsked ? ', ' + nNotAsked + ' not asked (no second ord site whose terms allow it)' : ''),
       inscription: {id, number: J.number, block: J.height, time: J.timestamp ? new Date(J.timestamp * 1000).toISOString().replace('.000', '') : null,
         contentType: okType(ctype) ? ctype : ctype ? 'not a standard type' : null, bytes: J.content_length != null ? J.content_length : null, fingerprint: fp ? {sha256: fp, of: 'the content as stored in its transaction'} : null,
-        sat: J.sat != null ? J.sat : null, satpoint: J.satpoint || null, holder: J.address || null, parents: o.parents || [], delegate: J.delegate || null,
+        sat: J.sat != null ? J.sat : null, satpoint: J.satpoint || null, holder: J.address || null, shielded: o.shielded || null, parents: o.parents || [], delegate: J.delegate || null,
         packed: env && env.encoding ? env.encoding : null, metaprotocol: env && env.metaprotocol ? {untrusted: env.metaprotocol.slice(0, 80)} : null,
         inscriptionInItsTransaction: env ? {index: idx, input: env.input, of: envelopes(tx).length} : null},
       checked: C,
@@ -269,6 +292,7 @@
       io.mpText('/api/tx/' + gen + '/hex').then(x => (say('bytes', true), x)),
       J.content_length != null && J.content_length <= FILE_MAX && !(J.delegate && !J.content_length) ? io.ordBytes('/content/' + id).then(x => (say('file', true), x)) : Promise.reject(new Error('skip'))]);
     for (const [k, r] of [['parents', par], ['second', second], ['status', status], ['bytes', raw]]) if (r.status !== 'fulfilled') say(k, false);
+    const SH = await shielded(J, par.status === 'fulfilled' ? par.value.j.ids || [] : null, io);   // (a Shielded Ordinals piece: its owner is hidden)
     // the trail, from where it sits now back to where it was made
     const T = {steps: [], reached: false}; let nowTx = null, outspend = null;
     let [txid, vout, off] = String(J.satpoint || '').split(':'); vout = +vout; off = +off;
@@ -299,7 +323,7 @@
       revealHex: raw.status === 'fulfilled' ? raw.value.t : null, hexSite: raw.status === 'fulfilled' ? raw.value.site : null,
       content: file.status === 'fulfilled' ? file.value.bytes : null, contentSite: file.status === 'fulfilled' ? file.value.site : null,
       contentNote: J.content_length > FILE_MAX ? 'the file is over 2 MB, so it was not fetched to compare' : null,
-      decompress: io.decompress || null, trail: T, trailSite: T.site || null, outspend, nowTx};
+      decompress: io.decompress || null, trail: T, trailSite: T.site || null, outspend, nowTx, shielded: SH};
     let R = buildProvenance(B);
     // (15 Nov 2026) stored packed (ord allows Brotli): a browser page gets its unpacker ready only now that it is needed
     // (io.prepareUnpack(encoding) -> true once io.decompress can unpack it), then the same bytes are read again
@@ -344,5 +368,5 @@
     return {ord, block};
   }
 
-  return {VERSION, sha256, hex, fromHex, parseTx, envelopes, idFromField, stepBack, buildProvenance, resolve, gather, moreSources};
+  return {VERSION, sha256, hex, fromHex, parseTx, envelopes, idFromField, stepBack, buildProvenance, resolve, gather, moreSources, NUMS_ADDR, shielded, shieldedWords};
 });
