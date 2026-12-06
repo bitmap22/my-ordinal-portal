@@ -8262,7 +8262,9 @@ function hxRayOf(fr, src, o, yOff) {
   return {e: [o.x + ax, m[13] + yOff + (room.p.y || 0), o.z + az], d: nrm([dx, -m[9], dz])};
 }
 // a panel turns to face you, standing upright; it hangs where it was put
-function hxFace(pn, head) { const dx = head[0] - pn.A[0], dz = head[2] - pn.A[2], d = Math.hypot(dx, dz) || 1; pn.N = [dx / d, 0, dz / d]; pn.X = [pn.N[2], 0, -pn.N[0]]; pn.Y = [0, 1, 0]; pn.P = pn.A; }
+function hxFace(pn, head) {
+  if (pn.tilt) { const N = nrm(sub(head, pn.A)), X = nrm(crs([0, 1, 0], N)); pn.N = N; pn.X = X; pn.Y = crs(N, X); pn.P = pn.A; return; }   // (square on to your eyes)
+  const dx = head[0] - pn.A[0], dz = head[2] - pn.A[2], d = Math.hypot(dx, dz) || 1; pn.N = [dx / d, 0, dz / d]; pn.X = [pn.N[2], 0, -pn.N[0]]; pn.Y = [0, 1, 0]; pn.P = pn.A; }
 function hxTex(cv) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -8274,7 +8276,7 @@ function hxDrop(kind) { HX.panels = HX.panels.filter(pn => { if (kind && pn.kind
 function hxPanelHit(pn, R) {
   if (pn.noHit || !pn.N) return null; const N = pn.N, dn = R.d[0] * N[0] + R.d[1] * N[1] + R.d[2] * N[2]; if (dn > -1e-4) return null;
   const t = ((pn.P[0] - R.e[0]) * N[0] + (pn.P[1] - R.e[1]) * N[1] + (pn.P[2] - R.e[2]) * N[2]) / dn; if (t < 0 || t > 8) return null;
-  const at = [0, 1, 2].map(a => R.e[a] + R.d[a] * t), q = [0, 1, 2].map(a => at[a] - pn.P[a]), u = (q[0] * pn.X[0] + q[2] * pn.X[2]) / pn.w + .5, v = .5 - q[1] / pn.h;
+  const at = [0, 1, 2].map(a => R.e[a] + R.d[a] * t), q = [0, 1, 2].map(a => at[a] - pn.P[a]), u = (q[0] * pn.X[0] + q[1] * pn.X[1] + q[2] * pn.X[2]) / pn.w + .5, v = .5 - (q[0] * pn.Y[0] + q[1] * pn.Y[1] + q[2] * pn.Y[2]) / pn.h;
   return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? {t, u, v, at} : null;
 }
 const hxPanelAt = R => { let b = null; for (const pn of HX.panels) { const u = hxPanelHit(pn, R); if (u && (!b || u.t < b.t)) b = Object.assign({pn}, u); } return b; };
@@ -8551,7 +8553,7 @@ function hxShowHeld(E, S, tn) {
 // each eye: the ray from your hand, the ring round what it meets, a dot where it meets a panel
 function hxShowPoint(E) {
   const R = HX.ray; if (!R) return; const L = []; let len = 2.5, col = [1, .8, .55, .5];
-  if (HX.hovPn) { len = HX.hovPn.t; col = [1, .85, .6, .85]; const n = HX.hovPn.pn.N, a = HX.hovPn.at; L.push({P: [a[0] + n[0] * .004, a[1], a[2] + n[2] * .004], X: HX.hovPn.pn.X, Y: [0, 1, 0], w: .02, h: .02, k: 5, col: [1, .82, .55, .95], r: .01}); }
+  if (HX.hovPn) { len = HX.hovPn.t; col = [1, .85, .6, .85]; const n = HX.hovPn.pn.N, a = HX.hovPn.at; L.push({P: [a[0] + n[0] * .004, a[1] + n[1] * .004, a[2] + n[2] * .004], X: HX.hovPn.pn.X, Y: HX.hovPn.pn.Y, w: .02, h: .02, k: 5, col: [1, .82, .55, .95], r: .01}); }
   else if (HX.hov) { const c = hxHovC(HX.hov); if (c) { len = Math.max(.05, Math.hypot(c.c[0] - R.e[0], c.c[1] - R.e[1], c.c[2] - R.e[2]) - Math.min(c.w, c.h) * .3); col = [1, .8, .55, .8];
     const n = nrm(sub(E.eye, c.c)), X = nrm(crs([0, 1, 0], n)), Y = crs(n, X); L.push({P: c.c, X, Y, w: c.w, h: c.h, k: 2, col: [1, .72, .32, .95], r: Math.min(c.w, c.h) * .12}); } }
   const end = [0, 1, 2].map(a => R.e[a] + R.d[a] * len), mid = [0, 1, 2].map(a => (R.e[a] + end[a]) / 2);
@@ -8584,7 +8586,7 @@ function hxHmShow(A) {
   L.push({id: 'set', words: 'SETTINGS'}, {id: 'ci', words: 'THE i LIST'}, {id: 'cube', words: 'BACK TO THE CUBE'});
   const old = HX.panels.find(q => q.kind === 'hm'), at = A || (old && old.A);
   hxButtonsPanel(L, [0, 0, 0], HM_W, 'hm', hxHmDo);
-  const pn = HX.panels.find(q => q.kind === 'hm'); if (pn && at) { pn.A = at; hxFace(pn, room.view.eye); }
+  const pn = HX.panels.find(q => q.kind === 'hm'); if (pn) pn.tilt = true; if (pn && at) { pn.A = at; hxFace(pn, room.view.eye); }
 }
 function hxHmDo(b, e) {
   if (b.id === 'snd') { $tu.click(); return hxHmShow(); }
@@ -8729,7 +8731,7 @@ async function hxFind() {
 // here; pull the trigger on it to pick a block, step and zoom, then WALK IN
 function hxPgMap() {
   const G = HX.pg, M = HALLMAP; if (!G.mp) { const here = room.at && !room.at.gal ? (room.at.common ? tipH : room.at.h) : -1; G.mp = {x: 0, y: 0, s: 1, here, sel: here}; }
-  const V = G.mp, mk = M.marks.find(([h]) => h === V.sel), I = [{t: 'title', text: 'THE MAP'}, {t: 'map', size: 640}];
+  const V = G.mp, mk = M.marks.find(([h]) => h === V.sel), I = [{t: 'title', text: 'THE MAP'}, {t: 'map', size: 560}];
   I.push({t: 'h', text: V.sel >= 0 ? 'BLOCK ' + fmt(V.sel) + (mk ? ' · ' + mk[1] : V.sel === V.here ? ' · you are here' : '') : ''});
   const go = d => () => { V.sel = Math.max(0, Math.min(tipH, V.sel + d)); hxMapFollow(V); hxPgDraw(); }, zm = f => () => { V.s = Math.max(1, Math.min(4000, V.s * f)); if (V.s === 1) V.x = V.y = 0; else hxMapFollow(V, true); hxPgDraw(); };
   I.push({t: 'chips', fill: true, items: [{text: '−2016', act: go(-2016)}, {text: '−1', act: go(-1)}, {text: '+1', act: go(1)}, {text: '+2016', act: go(2016)}, {text: 'ZOOM −', act: zm(1 / 4), dis: V.s <= 1}, {text: 'ZOOM +', act: zm(4), dis: V.s >= 4000}]});
