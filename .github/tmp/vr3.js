@@ -39,6 +39,10 @@ const BTN = (i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn)
     pg.on('pageerror', e => errs.push(name + ': ' + String(e).slice(0, 200)));
     const shot = async n => { try { await pg.evaluate(() => { for (const id of ['top', 'tools', 'tm', 'ti', 'tsr', 'feed', 'card']) { const e = document.getElementById(id); if (e) e.style.visibility = 'hidden'; } }); const r = await cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: 72}); console.log('SHOT ' + n + ' ' + r.data); } catch (e) {} };
     const trig = async () => { await pg.evaluate(() => window.__xr.controllers.right.updateButtonValue('trigger', 1)); await pg.waitForTimeout(1500); await pg.evaluate(() => window.__xr.controllers.right.updateButtonValue('trigger', 0)); await pg.waitForTimeout(2500); };
+    const where = () => pg.evaluate(() => { const e = room.view.eye, R = room.rooms[1], H = HX.hold, o = CUBEVR.outInfo ? CUBEVR.outInfo() : null, big = HX.panels.find(p => p.kind === 'big'), M = HX.mv;
+      const far = a => +Math.hypot(a[0] - e[0], a[2] - e[2]).toFixed(2), fromShelf = a => +(RW / 2 - DEEP - Math.abs(a[0])).toFixed(2);
+      return {held: H && {away: far(H.P), fromShelf: fromShelf(H.P)}, out: o && o.kind === 'model' ? {size: o.size, away: far(o.at), fromShelf: fromShelf(o.at), clear: hxRoomFor(R, o.at[0], o.at[2], o.size / 2)} : null,
+        big: big && {away: far(big.P), w: +big.w.toFixed(2), fromShelf: fromShelf(big.P)}, figure: M && {k: M.k, away: far(M.at), fromShelf: fromShelf(M.at), clear: hxRoomFor(R, M.at[0], M.at[2], .55)}, you: {fromShelf: fromShelf(e)}}; });
     const vr = () => pg.evaluate(() => ({held: room.held ? (room.held.it.t.id || '').slice(0, 12) : null, hold: !!HX.hold, big: HX.big, line: HX.mdlSt && HX.mdlSt.line, panels: HX.panels.map(p => p.kind), out: CUBEVR.outInfo ? CUBEVR.outInfo() : null, err: window.__bcFrameErr || null}));
     const press = async (re, what) => {
       const bt = await pg.evaluate(() => hxButtons(HX.hold || {t: {}}).map(b => b.words)), i = bt.findIndex(w => re.test(w));
@@ -49,7 +53,7 @@ const BTN = (i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn)
       await trig(); return true;
     };
     // stand 1.6 m from a parcel, facing it, the right hand a little ahead of you
-    const standBy = it => pg.evaluate(w => { const s = Math.sign(w[0]) || 1; HX.o.yaw += -s * Math.PI / 2 - room.p.yaw; HX.o.x += w[0] - s * 1.6 - room.p.x; HX.o.z += w[2] - room.p.z; window.__xr.controllers.right.position.set(.18, 1.25, -.2); return true; }, it);
+    const standBy = (it, dist = 1.6) => pg.evaluate(([w, D]) => { const s = Math.sign(w[0]) || 1; HX.o.yaw += -s * Math.PI / 2 - room.p.yaw; HX.o.x += w[0] - s * D - room.p.x; HX.o.z += w[2] - room.p.z; window.__xr.controllers.right.position.set(.18, 1.25, -.2); return true; }, [it, dist]);
     await pg.goto('https://ordportal.com/test/block-cube.html?v=' + Date.now(), {waitUntil: 'domcontentloaded', timeout: 120000});
     for (let i = 0; i < 90; i++) { await pg.waitForTimeout(1000); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
     await limit(pg.evaluate(async h => { try { await window.agent.block({height: h}); } catch (e) {} }, H), 60000);
@@ -58,30 +62,42 @@ const BTN = (i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn)
     for (let i = 0; i < 120; i++) { await pg.waitForTimeout(2000); if (await pg.evaluate(h => { try { return room.rooms.every(R => R && R.ready) && room.rooms[1].h === h; } catch (e) { return false; } }, H)) break; }
     await pg.click('#tvr');
     for (let i = 0; i < 40; i++) { await pg.waitForTimeout(500); if (await pg.evaluate(() => !!HX.s && HX.o && HX.o.x != null)) break; }
-    try { await fn({pg, shot, trig, vr, press, standBy}); } catch (e) { say(name + ': stopped', String(e).slice(0, 300)); }
+    try { await fn({pg, shot, trig, vr, press, standBy, where}); } catch (e) { say(name + ': stopped', String(e).slice(0, 300)); }
     await pg.evaluate(async () => { try { await HX.s.end(); } catch (e) {} }); await pg.waitForTimeout(2000);
     say(name + ': out of VR', await pg.evaluate(() => ({on: !!HX.s, paused, held: !!room.held})));
     await pg.close();
   };
-  await hall(978965, 'a picture', async ({pg, shot, trig, vr, press, standBy}) => {
+  await hall(978965, 'block 978,965', async ({pg, shot, trig, vr, press, standBy, where}) => {
+    const TX = '7f09cc53395450a2a110393a656c4e4919c58c87748ce82805d28fdb75b61974';
+    const mv = await pg.evaluate(tx => { const it = room.rooms[1].plan.items.find(x => x.t.id === tx); return it ? it.w : null; }, TX);
+    if (mv) {
+      const b64 = await pg.evaluate(tx => { const u = cur.txs.find(x => x.id === tx).mdl; let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); }, TX);
+      MODELS.set(TX + 'i0', Object.assign(Buffer.from(b64, 'base64'), {h: 978965}));
+      await standBy(mv, 1.6); await pg.waitForTimeout(3000);
+      await pg.evaluate(AIM, mv); await pg.waitForTimeout(1500); await trig();
+      for (let i = 0; i < 20; i++) { await pg.waitForTimeout(2000); if (await pg.evaluate(() => !!HX.mv)) break; }
+      say('the moves file, held', await where());
+      if (await press(/^VIEW BIG/, 'VIEW BIG (the moves)')) { await pg.waitForTimeout(3000); say('our model, life size', await where()); }
+      await press(/^PUT IT BACK/, 'PUT IT BACK'); say('put back', await vr());
+    }
     const pic = await pg.evaluate(() => { const C = room.rooms[1], p = room.p, L = C.plan.items.filter(x => !x.gone && artPic(x.t) && x.t.artR && x.w[1] > 1 && x.w[1] < 2.4).sort((a, b) => Math.hypot(a.w[0] - p.x, a.w[2] - p.z) - Math.hypot(b.w[0] - p.x, b.w[2] - p.z)); return L[0] ? {w: L[0].w, id: L[0].t.id.slice(0, 12)} : null; });
     say('a picture parcel', pic); if (!pic) return;
-    await standBy(pic.w); await pg.waitForTimeout(3000);
+    await standBy(pic.w, .9); await pg.waitForTimeout(3000);   // (close to the shelf)
     await pg.evaluate(AIM, pic.w); await pg.waitForTimeout(1500); await trig(); await pg.waitForTimeout(3000);
-    say('held: a picture', await vr());
-    await shot('1-a-picture-held');
-    if (await press(/^VIEW BIG/, 'VIEW BIG (the picture)')) { await pg.waitForTimeout(6000); say('after VIEW BIG', await vr()); await shot('2-the-picture-big'); }
+    say('held: a picture, from close by', [await vr(), await where()]);
+    await shot('1-a-picture-held-close-to-the-shelf');
+    if (await press(/^VIEW BIG/, 'VIEW BIG (the picture)')) { await pg.waitForTimeout(6000); say('after VIEW BIG', [await vr(), await where()]); await shot('2-the-picture-big-close-to-the-shelf'); }
     await pg.evaluate(() => window.__xr.controllers.right.quaternion.set(0.38, 0, 0, 0.92)); await pg.waitForTimeout(1500); await trig();   // (the trigger at the ceiling: the big picture goes)
     say('after a pull at nothing', await vr());
     await trig(); say('after another (it goes back)', await vr());
   });
-  await hall(978903, 'a 3D model', async ({pg, shot, trig, vr, press, standBy}) => {
+  await hall(978903, 'a 3D model', async ({pg, shot, trig, vr, press, standBy, where}) => {
     const L = await pg.evaluate(() => room.rooms[1].plan.items.filter(x => !x.gone && x.t.mdl && x.w[1] > .8 && x.w[1] < 2.4).map(x => ({id: x.t.id, w: x.w, n: x.t.mdl.length})));
     say('3D model parcels with their file read from the chain', L.length); if (!L.length) return;
     const it = L.sort((a, b) => a.n - b.n)[0], b64 = await pg.evaluate(tx => { const u = cur.txs.find(x => x.id === tx).mdl; let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); }, it.id);
     const bytes = Buffer.from(b64, 'base64'); bytes.h = 978903; MODELS.set(it.id + 'i0', Object.assign(bytes, {h: 978903}));
     say('the model', {id: it.id.slice(0, 12), bytes: bytes.length, glb: bytes.slice(0, 4).toString()});
-    await standBy(it.w); await pg.waitForTimeout(3000);
+    await standBy(it.w, .9); await pg.waitForTimeout(3000);   // (close to the shelf)
     await pg.evaluate(AIM, it.w); await pg.waitForTimeout(1500); await trig();
     let s = null; for (let i = 0; i < 25; i++) { await pg.waitForTimeout(2000); s = await vr(); if ((s.out && s.out.kind === 'model') || (s.line && /hidden|could not|no shape|not a 3D/.test(s.line))) break; }
     say('held: the model', s);
@@ -90,8 +106,9 @@ const BTN = (i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn)
       for (let i = 0; i < 15; i++) { await pg.waitForTimeout(2000); s = await vr(); if (s.out && s.out.kind === 'model') break; }
       say('after SHOW IT', s);
     }
-    await shot('3-a-model-held');
-    if (await press(/^VIEW BIG/, 'VIEW BIG (the model)')) { await pg.waitForTimeout(4000); say('after VIEW BIG', await vr()); await shot('4-the-model-big'); }
+    await pg.waitForTimeout(2000); say('the model, held', await where());
+    await shot('3-a-model-held-close-to-the-shelf');
+    if (await press(/^VIEW BIG/, 'VIEW BIG (the model)')) { await pg.waitForTimeout(4000); say('after VIEW BIG', [await vr(), await where()]); await shot('4-the-model-big-close-to-the-shelf'); }
     if (await press(/^VIEW SMALL/, 'VIEW SMALL (the model)')) { await pg.waitForTimeout(3000); say('after VIEW SMALL', await vr()); }
     if (await press(/^PUT IT BACK/, 'PUT IT BACK')) say('after PUT IT BACK', await vr());
   });
