@@ -4884,8 +4884,38 @@ function mvFrame(H, clip, t, yaw, cv, cam) {
   const ht = (H.meta && H.meta.heightM) || 1.75, D = cam ? cam.D : 2.05 * ht, ty = cam ? cam.ty : .5 * ht, eye = [-D * Math.sin(yaw), ty + .08 * ht, D * Math.cos(yaw)], VP = mul(persp(.62, W / Hh, .1, 30), look(eye, [0, ty, 0]));   // (turned: the camera goes round them; turning the person would make them step round, as people turning on the spot do)
   BCH.pose(H, 1 / 25, {at: [0, 0, 0], yaw: 0, vel: [0, 0], still: true, emote: clip, emoteN: 1, emoteT: t});
   BCH.draw([H], VP, eye, {port: true, fog: 0});
+  // (6 Dec 2026) read back without waiting: the picture is copied into a buffer on the graphics card, with a fence that says when
+  // the copy is done, and shown a picture or two later (about 40 ms), once it is. Read straight back, it made the whole page wait
+  // for the graphics card on every picture while a model moved (measured on GitHub's software drawing: the page's own work per
+  // picture went from about 2 ms to about 2,500 ms). Where the browser has no fences, it is read straight back as before
+  if (mvAsync()) {
+    const Q = MV.q || (MV.q = []), F = MV.free || (MV.free = []);
+    if (Q.length < 3) {   // (the card already has three to finish: this picture is skipped, the last one stays up)
+      const n = W * Hh * 4; let k = F.findIndex(z => z.n === n), b = k >= 0 ? F.splice(k, 1)[0] : null;
+      if (!b) { b = {buf: gl.createBuffer(), n}; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, n, gl.STREAM_READ); }
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b.buf); gl.readPixels(0, 0, W, Hh, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      Q.push({b, s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), cv, W, Hh}); gl.flush();
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    let ready = null;   // (the newest picture the card has finished; any older finished one is passed over)
+    while (Q.length && gl.getSyncParameter(Q[0].s, gl.SYNC_STATUS) === gl.SIGNALED) { const e = Q.shift(); gl.deleteSync(e.s); if (ready) F.push(ready.b); ready = e; }
+    if (ready) {
+      if (!MV.px || MV.px.length !== ready.b.n) MV.px = new Uint8Array(ready.b.n);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, ready.b.buf); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, MV.px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      F.push(ready.b); mvShow(ready.cv, ready.W, ready.Hh);
+    }
+    while (F.length > 4) gl.deleteBuffer(F.shift().buf);
+    return;
+  }
   gl.readPixels(0, 0, W, Hh, gl.RGBA, gl.UNSIGNED_BYTE, MV.px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  mvShow(cv, W, Hh);
+}
+const mvAsync = () => typeof gl.fenceSync === 'function' && typeof gl.getBufferSubData === 'function' && typeof gl.getSyncParameter === 'function';
+// a picture read back from the card (MV.px) into its canvas
+function mvShow(cv, W, Hh) {
+  if (!cv.isConnected && !cv.width) return;
+  if (cv.width !== W || cv.height !== Hh) return;   // (the canvas changed size since: the next picture fits it)
   const x = cv.getContext('2d'), im = MV.im && MV.im.width === W && MV.im.height === Hh ? MV.im : (MV.im = x.createImageData(W, Hh)), px = MV.px, o8 = im.data;
   for (let y = 0; y < Hh; y++) {   // (upside down, and the soft edges' colour comes out already multiplied by how see-through they are)
     const s = (Hh - 1 - y) * W * 4, o = y * W * 4;
