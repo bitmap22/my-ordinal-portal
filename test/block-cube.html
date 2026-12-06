@@ -8175,20 +8175,20 @@ function hxDraw(t, fr) {
   if (Math.abs(rx) > .65 && Math.abs(rx) > Math.abs(ry)) { if (!HX.turn) { HX.turn = 1; o.yaw -= Math.sign(rx) * HX_TURN; hxBuzz(rsrc); } } else if (Math.abs(rx) < .35) HX.turn = 0;
   p.yaw = yawL + o.yaw;   // (walking goes where you look)
   if (mv !== 'walk' && rsrc && o.x != null && ry < -.6 && Math.abs(ry) >= Math.abs(rx)) HX.tp = hxAim(fr, rsrc, o, yOff);
-  else if (HX.tp && Math.abs(ry) < .3) { const T = HX.tp; HX.tp = null; if (T.ok) { p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; if (T.cross) rmCross(T.cross); hxBuzz(rsrc); } }
+  else if (HX.tp && Math.abs(ry) < .3) { const T = HX.tp; HX.tp = null; if (T.ok) { p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; p.sit = false; if (T.cross) rmCross(T.cross); hxBuzz(rsrc); } }
   rmStep(dt);
   { const [ax, az] = hxRot(o.yaw, hx, hz); o.x = p.x - ax; o.z = p.z - az; } HX.lp = {x: p.x, z: p.z, at: room.at};   // the hall follows: your head is where the hall says you are
   // each eye: its view of the hall (the headset's own, turned and moved to where you are in the hall), and which way its sky looks
-  const c = Math.cos(o.yaw), sn = Math.sin(o.yaw), Wi = [c, 0, sn, 0, 0, 1, 0, 0, -sn, 0, c, 0, -c * o.x + sn * o.z, -yOff, -sn * o.x - c * o.z, 1], eyes = [];
+  const c = Math.cos(o.yaw), sn = Math.sin(o.yaw), Wi = [c, 0, sn, 0, 0, 1, 0, 0, -sn, 0, c, 0, -c * o.x + sn * o.z, -yOff - hxLift(), -sn * o.x - c * o.z, 1], eyes = [];
   for (const v of pose.views) {
     const vp = L.getViewport(v); if (!vp) continue;
     const V = mul(v.transform.inverse.matrix, Wi), P = v.projectionMatrix, e = v.transform.position, [ex, ez] = hxRot(o.yaw, e.x, e.z);
     const R = [0, 1, 2].map(a => [V[a * 4], V[a * 4 + 1], V[a * 4 + 2]]), tr = q => [0, 1, 2].map(a => R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]);
-    eyes.push({vp, P, VP: mul(P, V), eye: [o.x + ex, e.y + yOff + (p.y || 0), o.z + ez], sky: {F: tr([P[8] / P[0], P[9] / P[5], -1]), X: tr([1 / P[0], 0, 0]), Y: tr([0, 1 / P[5], 0])}});
+    eyes.push({vp, P, VP: mul(P, V), eye: [o.x + ex, e.y + yOff + hxLift(), o.z + ez], sky: {F: tr([P[8] / P[0], P[9] / P[5], -1]), X: tr([1 / P[0], 0, 0]), Y: tr([0, 1 / P[5], 0])}});
   }
   if (!eyes.length) return;
   const E0 = eyes[0], [fx, fz] = hxRot(o.yaw, -m[8], -m[10]), w = E0.vp.width, h = E0.vp.height;
-  room.view = {eye: [o.x + hxRot(o.yaw, hx, hz)[0], m[13] + yOff + (p.y || 0), o.z + hxRot(o.yaw, hx, hz)[1]], dir: [fx, -m[9], fz], fov: 2 * Math.atan(1 / E0.P[5]), asp: w / h, h};
+  room.view = {eye: [o.x + hxRot(o.yaw, hx, hz)[0], m[13] + yOff + hxLift(), o.z + hxRot(o.yaw, hx, hz)[1]], dir: [fx, -m[9], fz], fov: 2 * Math.atan(1 / E0.P[5]), asp: w / h, h};
   const S = roomTick(tn, dt, E0.VP, w, h);
   hxHand(fr, o, yOff); hxPoint(fr, o, yOff, tn); hxTick(tn);
   gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST);
@@ -8256,10 +8256,11 @@ function hxPerf(t) {
    The bitmap garden and the club are their own worlds, not in a headset yet: going into one takes the headset off. ---- */
 const HX_MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace', HX_BTN = ['cvw', 'cgal', 'cbg', 'ccl', 'ctck', 'cshw', 'cfol', 'cunt'];
 HX.panels = [];
+const hxLift = () => (room.p.y || 0) - (room.p.sit ? room.p.seatR || 0 : 0);
 function hxRayOf(fr, src, o, yOff) {
   const P = fr.getPose(src.targetRaySpace, HX.ref); if (!P) return null;
   const m = P.transform.matrix, [ax, az] = hxRot(o.yaw, m[12], m[14]), [dx, dz] = hxRot(o.yaw, -m[8], -m[10]);
-  return {e: [o.x + ax, m[13] + yOff + (room.p.y || 0), o.z + az], d: nrm([dx, -m[9], dz])};
+  return {e: [o.x + ax, m[13] + yOff + hxLift(), o.z + az], d: nrm([dx, -m[9], dz])};
 }
 // a panel turns to face you, standing upright; it hangs where it was put
 function hxFace(pn, head) {
@@ -8303,7 +8304,10 @@ function hxPoint(fr, o, yOff, tn) {
   const b = HX.ray && hxPanelAt(HX.ray); HX.hovPn = b;
   for (const pn of HX.panels) if (pn.hover) pn.hover(b && b.pn === pn ? b.u : -1, b && b.pn === pn ? b.v : -1);
   let h = HX.hov;
-  if (!HX.ray || b || room.held || HX.kp) h = null; else if (tn - (HX.hovAt || 0) >= .09) { HX.hovAt = tn; h = rmPickRay(HX.ray); }
+  if (!HX.ray || b || room.held || HX.kp) h = null; else if (tn - (HX.hovAt || 0) >= .09) { HX.hovAt = tn; h = rmPickRay(HX.ray); HX.use = h || HX.pg ? null : hxUseAt(HX.ray); }
+  { const U = !h && HX.ray && !b && !room.held && !HX.kp && !HX.pg ? HX.use : null, uw = U ? U.words + ' · pull the trigger' : '';
+    if (uw !== HX.useW) { HX.useW = uw; hxDrop('use'); if (uw) hxLabel('use', [uw], [0, 0, 0], Math.min(.7, .16 + uw.length * .009)); }
+    if (uw) { const pn = HX.panels.find(q => q.kind === 'use'), R = HX.ray; if (pn) { pn.A = [R.e[0] + R.d[0] * .9, R.e[1] + R.d[1] * .9 + .07, R.e[2] + R.d[2] * .9]; hxFace(pn, room.view.eye); } } }
   const key = h ? (h.it ? h.it : h.sign ? 's' + h.sign : 'b' + h.bm) : null;
   if (key !== HX.hovKey) { HX.hovKey = key; hxDrop('hov'); const c = h && hxHovC(h), words = h && rmHovWords(h, 'pull the trigger');
     if (c && words) { const v = room.view, n = nrm(sub(v.eye, c.c)); hxLabel('hov', [words], [c.c[0] + n[0] * .08, c.c[1] + c.h / 2 + .09, c.c[2] + n[2] * .08], Math.min(.7, .16 + words.length * .009)); } }
@@ -8323,6 +8327,7 @@ function hxSel(e) {
   hxDrop('bm');
   const h = rmPickRay(R);
   if (h && h.it) hxHold(h.it); else if (h && h.sign) hxKpOpen(h.sign); else if (h && h.bm) hxBmOpen();
+  else { const U = hxUseAt(R); if (U) U.go(); }   // (what the screen's E would use: a seat, the tap, the jukebox, the lectern...)
 }
 // a parcel comes to you: drawn on its own, turning slowly, a little below your eyes; the tablet beside it, on your right
 function hxHold(it) {
@@ -8337,7 +8342,7 @@ function hxHold(it) {
 function hxPutBack() { hxLetGo(); rmPut(); }
 // what was out in the headset, put away (the parcel itself is put back, or stays held on the screen, by whoever called)
 function hxLetGo(all) {
-  HX.mdlAsk = (HX.mdlAsk || 0) + 1; HX.hold = null; HX.mdlSt = null; HX.mv = null; HX.big = false; HX.kp = null; HX.hovKey = undefined;
+  HX.mdlAsk = (HX.mdlAsk || 0) + 1; HX.hold = null; HX.mdlSt = null; HX.mv = null; HX.big = false; HX.kp = null; HX.hovKey = undefined; HX.useW = '';
   try { CUBEVR.out(null); CUBEVR.scale(1); CUBEVR.top(false); } catch (e) {}
   if (all) { HX.hm = false; HX.pg = null; hxDrop(); } else HX.panels = HX.panels.filter(pn => { if (pn.kind === 'hm' || pn.kind === 'pg' || pn.kind === 'mpl' || pn.kind.startsWith('nm:')) return true; if (pn.tex) gl.deleteTexture(pn.tex); return false; });
 }
@@ -8350,6 +8355,11 @@ function hxTick(tn) {
   CUBEVR.frameOut(v.eye);
   if (HX.hold && tn - (HX.cardAt || 0) > .35) { HX.cardAt = tn; hxCard(); }   // (the card fills in as it is read: drawn again when it changes)
   if (crew.on) hxTags();
+  { const dOn = $cmd.classList.contains('on'), wOn = $clw.classList.contains('on'), G = HX.pg;
+    if (dOn && !(G && G.id === 'cmd')) hxPgOpen('cmd'); else if (wOn && !dOn && !(G && G.id === 'clw')) hxPgOpen('clw');
+    else if (G && ((G.id === 'cmd' && !dOn) || (G.id === 'clw' && !wOn))) { HX.pg = null; hxDrop('pg'); }
+    else if (G && (G.id === 'cmd' || G.id === 'clw') && tn - (G.domAt || 0) > .4) { G.domAt = tn; const el = G.id === 'cmd' ? $cmd : $clw; if (hxDomSig(el) !== G.dsig) hxPgDraw(); }
+    else if (G && G.id === 'wp' && G.wpKey !== hxWpKey()) hxPgDraw(); }
   { const G = HX.pg; if (G && ((G.id === 'ch' && G.cn !== (crew.logN || 0)) || (G.id === 'em' && G.ec !== em.cur) || (G.id === 'pp' && tn - (G.pkAt || 0) > 1 && (G.pkAt = tn) && G.pk !== hxPeopleKey()))) hxPgDraw(); }
   if (HX.mv) hxMovesTick();
 }
@@ -8572,11 +8582,13 @@ const HM_W = .34, PG_W = .8, PG_MAXH = 1200;
 function hxReal(e) { try { Reflect.apply(Object.getOwnPropertyDescriptor(Event.prototype, 'type').get, e, []); } catch (er) { return false; } return e.isTrusted === true; }
 // each picture: is the left hand's palm turned to you? (the back of a left hand is its grip's -X: its palm, +X) The menu is over it
 function hxHand(fr, o, yOff) {
+  { let Rt = null; for (const x of HX.s.inputSources) if (x.handedness === 'right' && x.gripSpace) Rt = x; const RP = Rt && fr.getPose(Rt.gripSpace, HX.ref);
+    if (RP && o.x != null) { const m = RP.transform.matrix, [ax, az] = hxRot(o.yaw, m[12], m[14]); HX.rh = {p: [o.x + ax, m[13] + yOff + hxLift(), o.z + az]}; } else HX.rh = null; }
   let L = null; for (const x of HX.s.inputSources) if (x.handedness === 'left' && x.gripSpace) L = x;
   const P = L && fr.getPose(L.gripSpace, HX.ref), V = fr.getViewerPose(HX.ref); let A = null;
   if (P && V && o.x != null) {
     const m = P.transform.matrix, h = V.transform.position, d = nrm([h.x - m[12], h.y - m[13], h.z - m[14]]), k = m[0] * d[0] + m[1] * d[1] + m[2] * d[2];
-    if (k > (HX.hm ? .25 : .55)) { const [ax, az] = hxRot(o.yaw, m[12] + d[0] * .03, m[14] + d[2] * .03); A = [o.x + ax, m[13] + .15 + yOff + (room.p.y || 0), o.z + az]; }
+    if (k > (HX.hm ? .25 : .55)) { const [ax, az] = hxRot(o.yaw, m[12] + d[0] * .03, m[14] + d[2] * .03); A = [o.x + ax, m[13] + .15 + yOff + hxLift(), o.z + az]; }
   }
   if (A && !HX.hm) { HX.hm = true; hxHmShow(A); }
   else if (!A && HX.hm) { HX.hm = false; hxDrop('hm'); }
@@ -8608,15 +8620,16 @@ function hxCube() {
 // a page from the hand menu, in front of you; one at a time
 function hxPgOpen(id) {
   const v = room.view, f = nrm([v.dir[0], 0, v.dir[2]]), e = v.eye, was = HX.pg;
-  HX.pg = {id, A: was ? was.A : [e[0] + f[0] * .85, e[1] - .06, e[2] + f[2] * .85], n: 0, q: '', up: false, tab: 'keys', res: null, busy: false, mp: null, hv: -1};
+  const dd = id === 'wp' ? 1.1 : .85; HX.pg = {id, A: was && (id === 'wp') === (was.id === 'wp') ? was.A : [e[0] + f[0] * dd, e[1] - .06, e[2] + f[2] * dd], n: 0, q: '', up: false, tab: 'keys', res: null, busy: false, mp: null, hv: -1};
   hxDrop('mpl'); hxPgDraw();
 }
-function hxPgClose() { HX.pg = null; hxDrop('pg'); hxDrop('mpl'); }
+function hxPgClose() { const G = HX.pg; HX.pg = null; hxDrop('pg'); hxDrop('mpl'); if (G && G.id === 'cmd') $cmd.classList.remove('on'); if (G && G.id === 'clw') clWinClose(); }
 function hxPgDraw() {
   const G = HX.pg; if (!G || !room || !room.view) return;
-  const I = G.id === 'sr' ? hxPgSearch() : G.id === 'map' ? hxPgMap() : G.id === 'set' ? hxPgSet() : G.id === 'pp' ? hxPgPeople() : G.id === 'ch' ? hxPgChat() : G.id === 'em' ? hxPgEmotes() : hxPgInfo();
+  const I = G.id === 'sr' ? hxPgSearch() : G.id === 'map' ? hxPgMap() : G.id === 'set' ? hxPgSet() : G.id === 'pp' ? hxPgPeople() : G.id === 'ch' ? hxPgChat() : G.id === 'em' ? hxPgEmotes()
+    : G.id === 'cmd' ? hxPgDom($cmd) : G.id === 'clw' ? hxPgDom($clw) : G.id === 'wp' ? hxPgWp() : G.id === 'gf' ? hxPgGifts() : hxPgInfo();
   const L = hxLay(I, G), W = 1024, cv = hxPaint(W, L.Hc, x => { G.hits = L.paint(x, -1); });
-  const pn = hxPanel('pg', {Hc: L.Hc, cv}, G.A, PG_W, (u, v, e) => { const H = hxHitAt(G.hits, u * W, v * L.Hc); if (H && H.act && !H.dis) H.act(e, u * W, v * L.Hc); });
+  const pn = hxPanel('pg', {Hc: L.Hc, cv}, G.A, G.id === 'wp' ? 1.0 : PG_W, (u, v, e) => { const H = hxHitAt(G.hits, u * W, v * L.Hc); if (H && H.act && !H.dis) H.act(e, u * W, v * L.Hc); });
   G.hv = -1;
   pn.hover = (u, v) => {
     const X = u * W, Y = v * L.Hc, H = u < 0 ? null : hxHitAt(G.hits, X, Y), i = H ? G.hits.indexOf(H) : -1;
@@ -8690,13 +8703,18 @@ function hxBox(it, M, W) {
       x.font = HXF(500, 21); x.fillStyle = 'rgba(243,234,216,.75)'; S.forEach((l, i) => x.fillText(l, X0 + 14, y + 14 + T.length * 31 + i * 28));
       bs.forEach((b, j) => { const x1 = X1 - 10 - (bs.length - 1 - j) * 182; hxChip(x, hits, hv, Object.assign({}, b, {x0: x1 - 160, y0: y + h / 2 - 32, x1, y1: y + h / 2 + 32})); }); }};
   }
+  if (it.t === 'cv') { const c = it.cv, k = Math.min(TW / c.width, (it.maxH || 1260) / c.height), w = c.width * k, h = c.height * k; return {h: h + 16, draw: (x, y) => { x.drawImage(c, X0 + (TW - w) / 2, y + 6, w, h); x.lineWidth = 2; x.strokeStyle = 'rgba(247,147,26,.4)'; x.strokeRect(X0 + (TW - w) / 2 - 1, y + 5, w + 2, h + 2); }}; }
+  if (it.t === 'img') { const im = it.el, ok = im && im.complete && im.naturalWidth > 0 && /^(blob:|data:)/.test(im.src) && !im.closest('.fg-wait,.fg-hold'); if (!ok) return {h: 0, draw: () => {}};
+    const k = Math.min(TW / im.naturalWidth, 420 / im.naturalHeight, 4), w = im.naturalWidth * k, h = im.naturalHeight * k;
+    return {h: h + 18, draw: (x, y) => { try { x.imageSmoothingEnabled = k < 2.5; x.drawImage(im, X0 + (TW - w) / 2, y + 8, w, h); } catch (e) {} }}; }
   if (it.t === 'map') return {h: it.size + 10, draw: (x, y, hv, hits) => { const x0 = X0 + (TW - it.size) / 2; x.drawImage(hxMapImg(it.size), x0, y + 4); hits.push({x0, y0: y + 4, x1: x0 + it.size, y1: y + 4 + it.size, map: {x0, y0: y + 4, S: it.size}, act: (e, X, Y) => hxMapTap(X, Y, {x0, y0: y + 4, S: it.size})}); }};
   return {h: 0, draw: () => {}};
 }
 function hxLay(I, G) {
   const M = hxMX(), W = 1024, B = I.map(it => hxBox(it, M, W)); let k = 1; while (k < I.length && I[k].stick) k++;
   const top = B.slice(0, k), th = top.reduce((a, b) => a + b.h, 0), pages = []; let cur = [], hh = th;   // (the title, and rows that stay on every page)
-  for (const b of B.slice(k)) { if (cur.length && hh + b.h > PG_MAXH - 110) { pages.push(cur); cur = []; hh = th; } cur.push(b); hh += b.h; }
+  const MX = G.id === 'wp' ? 1760 : PG_MAXH;
+  for (const b of B.slice(k)) { if (cur.length && hh + b.h > MX - 110) { pages.push(cur); cur = []; hh = th; } cur.push(b); hh += b.h; }
   pages.push(cur); G.np = pages.length; G.n = Math.max(0, Math.min(G.n, pages.length - 1));
   const mine = top.concat(pages[G.n]);
   if (pages.length > 1) mine.push(hxBox({t: 'chips', center: true, items: [{text: '◀', f: 30, act: () => { G.n--; hxPgDraw(); }, dis: G.n === 0}, {text: (G.n + 1) + ' / ' + pages.length},
@@ -8799,6 +8817,125 @@ function hxPgSet() {
     else if (el.classList.contains('cpts')) I.push({t: 'chips', h: 50, items: [...el.children].map(s => { const i = s.querySelector('i'); return {text: s.textContent.trim(), f: 19, col: i ? i.style.background || i.style.backgroundColor : null}; })});
   }
   return I;
+}
+// (6 Dec 2026, VR step 5) a box the screen opened (the big screen's, the jukebox's, a display floor base's; the reading window): its
+// title, words, facts, pictures and buttons, as it shows them; its buttons are the very same (CLOSE: the page's ✕)
+const hxDomSig = el => el.innerText.length + ':' + el.innerHTML.length;
+function hxPgDom(root) {
+  const G = HX.pg, I = [], chips = []; let title = ''; G.dsig = hxDomSig(root);
+  const flush = () => { if (chips.length) I.push({t: 'chips', items: chips.splice(0)}); };
+  const txt = e => String(e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim();
+  const walk = n => {
+    for (const e of n.children) {
+      if (e.hidden || /^(IFRAME|INPUT|SCRIPT|STYLE|SVG|CANVAS)$/i.test(e.tagName) || getComputedStyle(e).display === 'none') continue;
+      const tg = e.tagName, c = e.classList;
+      if (tg === 'BUTTON' || (tg === 'A' && e.getAttribute('href'))) { const w = txt(e); if (w && !/^CLOSE\b/i.test(w)) chips.push({text: w, on: c.contains('on') || c.contains('go'), dis: !!e.disabled, act: () => { e.click(); setTimeout(() => { if (HX.pg === G) hxPgDraw(); }, 80); }}); continue; }
+      if (c.contains('fg-note')) { flush(); const w = [...e.childNodes].filter(q => q.tagName !== 'BUTTON').map(q => String(q.textContent || '').trim()).filter(Boolean).join(' · '); if (w) I.push({t: 'p', dim: true, text: w}); continue; }
+      if (tg === 'IMG') { flush(); I.push({t: 'img', el: e}); continue; }
+      if (!title && (c.contains('t') || c.contains('tt') || tg === 'H2')) { flush(); title = txt(e); continue; }
+      if (/^H[1-4]$/.test(tg) || c.contains('th') || c.contains('k') || tg === 'SUMMARY') { flush(); const w = txt(e); if (w) I.push({t: 'h', text: w.toUpperCase()}); continue; }
+      if (c.contains('tk')) { flush(); const k = [...e.children]; for (let i = 0; i + 1 < k.length; i += 2) I.push({t: 'kv', k: txt(k[i]), v: txt(k[i + 1])}); continue; }
+      if (/^(P|PRE|LI)$/.test(tg) || c.contains('by') || c.contains('n') || c.contains('wait') || c.contains('fine')) { flush(); const w = txt(e); if (w) I.push({t: 'p', dim: c.contains('fine') || c.contains('by') || c.contains('n'), text: (tg === 'LI' ? ([...e.parentNode.children].indexOf(e) + 1) + '. ' : '') + w}); continue; }
+      walk(e);
+    }
+    flush();
+  };
+  walk(root);
+  return [{t: 'title', text: title || ''}].concat(I);
+}
+// THE WHITEPAPER in a headset: the very copy the lectern shows on the screen (rebuilt from the chain, block 230,009, its checksum checked),
+// its pages drawn by pdf.js (vendor/pdfjs: the browser's own PDF viewer can't be shown in a headset), loaded only now; its scripts off
+const WPV = {lib: null, doc: null, n: 0, busy: false, err: '', cv: new Map(), job: new Set()};
+const hxWpKey = () => [!!wp.pdf, wp.err, !!WPV.doc, WPV.err, WPV.cv.size].join('|');
+async function hxWpDoc() {
+  if (WPV.doc || WPV.busy || !wp.pdf) return; WPV.busy = true; WPV.err = '';
+  try {
+    const onSite = /(^|\.)github\.io$|(^|\.)ordportal\.com$/.test(location.hostname), base = new URL((onSite ? (/\/test\//.test(location.pathname) ? '../' : '/') : 'https://ordportal.com/') + 'vendor/pdfjs/', location.href).href;   // (as the Family Guard finds its files)
+    if (!WPV.lib) { WPV.lib = await import(base + 'pdf.min.mjs'); WPV.lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs'; }
+    WPV.doc = await WPV.lib.getDocument({data: wp.pdf.slice(), isEvalSupported: false, enableXfa: false}).promise; WPV.n = WPV.doc.numPages;
+  } catch (e) { WPV.err = 'its pages could not be drawn just now'; }
+  finally { WPV.busy = false; }
+}
+async function hxWpPage(i) {   // page i, drawn 940 points across (kept once drawn)
+  if (WPV.cv.has(i) || WPV.job.has(i) || !WPV.doc) return; WPV.job.add(i);
+  try { const pg = await WPV.doc.getPage(i), v0 = pg.getViewport({scale: 1}), v = pg.getViewport({scale: 940 / v0.width}), c = document.createElement('canvas'); c.width = Math.ceil(v.width); c.height = Math.ceil(v.height);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await pg.render({canvasContext: x, viewport: v}).promise; WPV.cv.set(i, c); }
+  catch (e) {} finally { WPV.job.delete(i); }
+}
+function hxPgWp() {
+  const G = HX.pg, I = [{t: 'title', text: 'BITCOIN: A PEER-TO-PEER ELECTRONIC CASH SYSTEM'}]; G.wpKey = hxWpKey(); if (!G.wn) G.wn = 1;
+  if (!wp.pdf) { I.push({t: 'p', text: wp.err || 'Reading it from the Bitcoin blockchain\u2026'}); return I; }
+  if (!WPV.doc) { hxWpDoc(); I.push({t: 'p', text: WPV.err || 'Opening its pages\u2026'}); return I; }
+  I.push({t: 'chips', fill: true, stick: true, items: [{text: '◀', f: 30, dis: G.wn <= 1, act: () => { G.wn--; hxPgDraw(); }}, {text: 'PAGE ' + G.wn + ' / ' + WPV.n}, {text: '▶', f: 30, dis: G.wn >= WPV.n, act: () => { G.wn++; hxPgDraw(); }}]});
+  I.push({t: 'p', dim: true, text: 'by Satoshi Nakamoto · 2008 · rebuilt just now from Bitcoin itself: a transaction in block ' + fmt(WP_BLOCK) + ' (April 2013) stores the PDF in its outputs. ' + (wp.crc ? 'Its length and CRC-32 checksum, stored with it, match.' : 'Its CRC-32 checksum did not match: this copy may be damaged.') + ' Shared under the MIT licence of the original Bitcoin release.'});
+  const c = WPV.cv.get(G.wn); if (c) I.push({t: 'cv', cv: c, maxH: 1300}); else { hxWpPage(G.wn); I.push({t: 'p', text: 'Drawing page ' + G.wn + '\u2026'}); }
+  if (c && G.wn < WPV.n) hxWpPage(G.wn + 1);   // (the next one, ready)
+  return I;
+}
+// THE GIFTS TO SATOSHI in a headset (the gifts board: the block feed's list can't be shown in one): one gift at a time, newest first,
+// read a page at a time as the feed reads them; each gift's facts, then what it holds: an inscription's picture or words (Family mode as
+// on the screen: hidden until checked, 18+ kept behind a warning, Family mode on: until you choose, by your own press), its runes, the
+// words written into it. A file that could run code is never opened here: ordinals.com shows it
+const HXG = new Map(); HX.gShown = new Set();
+async function hxGiftMore(go) {
+  const g = HX.pg && HX.pg.g; if (!g || g.busy || !g.st.more) return; g.busy = true; g.err = '';
+  let L = null; try { L = await FEED.giftVR(g.st); } catch (e) {}
+  g.busy = false; if (!L) g.err = 'The gifts could not be read just now: mempool.space and blockstream.info did not answer. Try again in a moment.'; else { g.list.push(...L.filter(x => x && x.length)); if (go && g.i < g.list.length - 1) g.i++; }
+  if (HX.pg && HX.pg.g === g) hxPgDraw();
+}
+function hxGiftArt(id) {
+  let A = HXG.get(id); if (A) return A; A = {st: 'reading'}; HXG.set(id, A);
+  (async () => {
+    try {
+      const j = await (await ordFetch('/r/inscription/' + id, 12000)).json(), ct = String(j.content_type || '').split(';')[0].trim().toLowerCase(); A.ct = ct; A.n = j.number;
+      if (/^image\/(?!svg)/.test(ct) && (j.content_length || 0) <= 4e6) {
+        const b = await (await ordFetch('/content/' + id, 20000)).blob(), u = URL.createObjectURL(b), im = new Image(); im.src = u; await im.decode(); A.im = im;
+        A.v = window.FamilyGuard ? await FamilyGuard.check(u, id, {label: 'a gift to Satoshi'}) : 'ok'; A.st = 'pic';
+      } else if (/^text\/plain/.test(ct) && (j.content_length || 0) <= 2e5) {
+        const t = await (await ordFetch('/content/' + id, 20000)).text(); A.text = t.slice(0, 1200);
+        A.v = window.FamilyGuard ? await FamilyGuard.checkWords(t.slice(0, 200000), id, {label: 'a text inscription'}) : 'ok'; A.st = 'text';
+      } else A.st = 'other';
+    } catch (e) { A.st = 'err'; }
+    if (HX.pg && HX.pg.id === 'gf') hxPgDraw();
+  })();
+  return A;
+}
+function hxPgGifts() {
+  const G = HX.pg; if (!G.g) { G.g = {st: {last: '', n: 0, more: true, seen: new Set()}, list: [], i: 0, busy: false, err: ''}; hxGiftMore(); }
+  const g = G.g, I = [{t: 'title', text: 'THE GIFTS TO SATOSHI · NEWEST FIRST'}], tidy = w => window.FamilyGuard && FamilyGuard.tidy ? FamilyGuard.tidy(w) : String(w || '');
+  if (!g.list.length) { I.push({t: 'p', text: g.err || 'Reading the gifts to Satoshi\u2026'}); return I; }
+  const gi = g.list[Math.min(g.i, g.list.length - 1)];
+  I.push({t: 'chips', fill: true, stick: true, items: [{text: '◀ NEWER', dis: g.i === 0, act: () => { g.i--; hxPgDraw(); }}, {text: 'GIFT ' + fmt(g.i + 1) + ' OF ' + fmt(g.list.length) + (g.st.more ? '+' : '')},
+    {text: g.busy ? 'READING\u2026' : 'OLDER ▶', dis: g.busy || (g.i >= g.list.length - 1 && !g.st.more), act: () => { if (g.i < g.list.length - 1) { g.i++; hxPgDraw(); } else hxGiftMore(true); }}]});
+  if (g.err) I.push({t: 'p', dim: true, text: g.err});
+  for (const r of gi[0].rows) if (r[0] !== 'number' && r[0] !== 'made in block') I.push({t: 'kv', k: r[0], v: r[1]});
+  for (const c of gi) {
+    if (c.id) {
+      const A = hxGiftArt(c.id), show = A.v === 'ok' && !(window.FamilyGuard && FamilyGuard.strict()) || HX.gShown.has(c.id);
+      I.push({t: 'h', text: 'INSCRIPTION' + (A.n != null ? ' #' + fmt(A.n) : '') + (A.ct ? ' · ' + A.ct : '')});
+      if (A.st === 'reading') I.push({t: 'p', dim: true, text: 'reading it\u2026'});
+      else if (A.st === 'err') I.push({t: 'p', dim: true, text: 'it could not be read just now'});
+      else if (A.st === 'other') I.push({t: 'p', dim: true, text: 'A web page, or a file that could run code: never opened here. ordinals.com shows it.'});
+      else if (show) I.push(A.st === 'pic' ? {t: 'img', el: A.im} : {t: 'p', text: A.text});
+      else I.push({t: 'p', dim: true, text: A.v === 'adult' ? '18+ · Hidden: this may be adult content. Anyone can inscribe anything.' : A.v === 'unchecked' ? 'Not checked: it could not be checked just now, so it is hidden.' : window.FamilyGuard && FamilyGuard.strict() && A.v === 'ok' ? 'Family mode: pictures and words from inscriptions stay hidden until you choose.' : 'Checking it first\u2026'},
+        {t: 'chips', items: A.v ? [{text: 'SHOW IT', act: e => { if (hxReal(e)) { HX.gShown.add(c.id); hxPgDraw(); } }}] : []});   // (as the screen's SHOW IT: a person's own press only)
+      I.push({t: 'chips', items: [{text: 'OPEN ON ORDINALS.COM ↗', act: () => { try { window.open('https://ordinals.com/inscription/' + c.id, '_blank', 'noopener'); } catch (e) {} }}]});
+    } else if (c.word && c.word.k === 'rune') I.push({t: 'h', text: 'RUNES'}, {t: 'p', text: tidy(c.word.a) + (c.word.b ? ' · ' + tidy(c.word.b) : '')});
+    else if (c.word && c.word.k === 'msg') I.push({t: 'h', text: 'WORDS WRITTEN INTO IT'}, {t: 'p', text: tidy(c.word.m || c.word.a)});
+  }
+  return I;
+}
+// what pulling the trigger would use, with the ray R: the screen's own choice for E, or a click (its words, and doing it)
+function hxUseAt(R) {
+  const C = room && room.at; if (!C || !C.ready || !R) return null;
+  HX.useRay = R;
+  try {
+    if (cmOn(C)) { if (cm.playing || $cmd.classList.contains('on')) return null; const A = cmAct(0, 0); return A ? {words: A.label, go: () => cmDo(A)} : null; }
+    if (wpAim(0, 0) >= 0) return {words: 'read the Bitcoin whitepaper', go: () => { wpLoad(); hxPgOpen('wp'); }};
+    if (otAim(0, 0) >= 0) return {words: 'read Casey Rodarmor\u2019s Ordinal Theory', go: () => otOpen()};
+    if (giftAim(0, 0) >= 0) return {words: 'the gifts to Satoshi, one by one', go: () => hxPgOpen('gf')};
+  } catch (e) {} finally { HX.useRay = null; }
+  return null;
 }
 // a keyboard to point at: digits, letters (⇧ for capitals), and the page's own last row
 function hxKeyRows(G, last) {
@@ -10672,10 +10809,10 @@ function cmDo(A) {
   if (!A || !room) return;
   const p = room.p;
   if (A.a === 'stand') { if (cm.pint) { cmSip(); return; } p.sit = false; return; }
-  if (A.a === 'sit') { p.sit = true; p.vx = p.vz = 0; const H = cmHere(); if (H) { const a = Math.atan2(-H.x, -(H.d - CM.PD)); p.yaw = -a + cmYaw(H.C); } return; }   // (sitting down you face the middle of the Forum)
+  if (A.a === 'sit') { p.sit = true; p.seatR = 0; p.vx = p.vz = 0; const H = cmHere(); if (H) { const a = Math.atan2(-H.x, -(H.d - CM.PD)); p.yaw = -a + cmYaw(H.C); } return; }   // (sitting down you face the middle of the Forum)
   if (A.a === 'seat') {   // on a sofa, a stool, a bench, in a booth: you sit facing the way it faces
     const H = cmHere(); if (!H) return; const s = A.s, [wx, wz] = cmW(H.C, s[0], s[1]), f = H.C.door === 'back' ? [s[3], -s[4]] : [-s[3], s[4]];
-    p.x = wx; p.z = H.C.z0 + wz; p.y = s[2] + s[5]; p.lv = s[2] > 5 ? 1 : 0; p.sit = true; p.vx = p.vz = 0; p.yaw = Math.atan2(-f[0], -f[1]); p.pitch = Math.min(p.pitch, .1);
+    p.x = wx; p.z = H.C.z0 + wz; p.y = s[2] + s[5]; p.seatR = s[5] || 0; p.lv = s[2] > 5 ? 1 : 0; p.sit = true; p.vx = p.vz = 0; p.yaw = Math.atan2(-f[0], -f[1]); p.pitch = Math.min(p.pitch, .1);
     p.seatOut = s.length > 6 ? [s[6], s[7]] : [s[0] + s[3] * .8, s[1] + s[4] * .8]; return;
   }
   if (A.a === 'sip') { cmSip(); return; }
@@ -10713,7 +10850,8 @@ function cmPints(R, B, G, S, tn) {
     const v = room.view, e = v.eye, f = v.dir, yaw = room.p.yaw, rt = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]];
     const st = cm.pint.sipT ? (performance.now() - cm.pint.sipT) / 950 : 1, k = st < 1 ? Math.sin(Math.PI * Math.min(1, st)) : 0, bob = Math.sin((room.p.ph || 0) * 2) * .01;
     const tH = Math.tan(v.fov / 2) * v.asp, a = v.asp < .7 ? [.66 * tH * .14, -.32 + bob, .66] : [Math.min(.2, .46 * tH * .64), -.25 + bob, .46], b = [.02, -.1, .24], m = a.map((q, i) => q + (b[i] - q) * k);
-    add(e[0] + rt[0] * m[0] + up[0] * m[1] + f[0] * m[2], e[1] + rt[1] * m[0] + up[1] * m[1] + f[1] * m[2] - .1, e[2] + rt[2] * m[0] + up[2] * m[1] + f[2] * m[2], yaw, cm.pint.fill, .15 + 1.15 * k);
+    if (HX.s && HX.rh) { const hd = HX.rh.p, mo = [e[0] + f[0] * .1, e[1] - .12, e[2] + f[2] * .1], q = [0, 1, 2].map(i => hd[i] + (mo[i] - hd[i]) * k); add(q[0], q[1] - .08, q[2], yaw, cm.pint.fill, .15 + 1.15 * k); }   // (6 Dec 2026: in a headset, in your right hand)
+    else add(e[0] + rt[0] * m[0] + up[0] * m[1] + f[0] * m[2], e[1] + rt[1] * m[0] + up[1] * m[1] + f[1] * m[2] - .1, e[2] + rt[2] * m[0] + up[2] * m[1] + f[2] * m[2], yaw, cm.pint.fill, .15 + 1.15 * k);
   }
   for (const M of crew.mates.values()) if (M.shown && M.R.pintAt) { const v = [M.R.pintAt[0], M.R.pintAt[1] - (M.R.pintS ? 0 : .02), M.R.pintAt[2], M.R.pintYaw || 0, M.R.pintS || 1, 0, M.s && M.s.pf >= 0 ? Math.max(.02, M.s.pf) : .7, M.R.pintTilt || 0, 1, 1, 1]; B.push(v); G.push(v.slice()); }   // (as full as theirs is, tipped as their hand tips it)
   for (const e of cm.empties) G.push([e[0], e[1], e[2], e[3], 1, 0, 0, 0, 1, 1, 1]);
@@ -10922,6 +11060,7 @@ const CM_PICDATA = {art: 'data:image/webp;base64,UklGRm6+AQBXRUJQVlA4IGK+AQAQbQa
 
 /* looking and picking: a ray from the eye (through the crosshair, or where you tapped) */
 function rmRay(sx, sy) {
+  if (HX.useRay) return HX.useRay;   // (6 Dec 2026: in a headset, the hand's ray: what the screen's E or a click would use, there)
   const v = room.view; if (!v) return null;
   const f = v.dir, r = nrm(crs(f, [0, 1, 0])), u = crs(r, f), th = Math.tan(v.fov / 2);
   const x = sx == null ? 0 : (2 * sx / innerWidth - 1) * th * v.asp, y = sy == null ? 0 : (1 - 2 * sy / innerHeight) * th;
@@ -14835,6 +14974,16 @@ const FEED = (() => {
     return [['gift', 'number ' + fmt(g.n) + (N != null ? ' of ' + fmt(N) : '') + ', newest first'], ['to', 'Satoshi’s first address, block 0’s'], ['sent', g.time ? whenUTC(g.time) : 'on its way: not in a block yet'], ['bitcoin', btc(g.sats)]]
       .concat(t.h >= 0 ? [['in block', fmt(t.h)]] : [], g.unread ? [['inside', 'what it holds could not be checked just now']] : [], it.n != null ? [['number', '#' + fmt(it.n)]] : [], it.ih >= 0 ? [['made in block', fmt(it.ih)]] : []);
   }
+  // (6 Dec 2026) the halls' headset reads the gifts too: the same pages of them (newest first), the same cards; st: how far it got
+  async function giftVR(st) {
+    let L = null; try { L = await (await mpFetch('/api/address/' + GEN_ADDR + '/txs' + (st.last ? '/chain/' + st.last : ''), null, 20000)).json(); } catch (e) {}
+    if (!Array.isArray(L)) return null;
+    const fresh = L.filter(x => x && x.txid && Array.isArray(x.vout) && !st.seen.has(x.txid)), chain = L.filter(x => x && x.status && x.status.confirmed);
+    fresh.forEach(x => st.seen.add(x.txid)); if (chain.length) st.last = chain[chain.length - 1].txid; else st.more = false;
+    const base = st.n, out = new Array(fresh.length); st.n += fresh.length; let next = 0;
+    const lane = async () => { while (next < fresh.length) { const k = next++; let items = []; try { items = await giftItems(fresh[k], base + k + 1); } catch (e) {} out[k] = items.map(it => ({rows: giftRows(it), id: it.id || null, word: it.t.word || null})); } };
+    await Promise.all([lane(), lane(), lane()]); return out;
+  }
   async function giftItems(tx, n) {   // one gift's cards: each inscription it holds, then its runes' tile; else the words written into it, as a block's messages; else its coins in and out
     const outs = tx.vout.map((o, i) => [o, i]).filter(([o]) => o.scriptpubkey_address === GEN_ADDR), conf = !!(tx.status && tx.status.confirmed);
     const sats = outs.reduce((a, [o]) => a + o.value, 0), vsize = (tx.weight || 0) / 4;
@@ -15094,7 +15243,7 @@ const FEED = (() => {
       links: S.links.map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))}, Object.keys(U).length ? {untrusted: U} : {});
   }
   const rest = on => { const K = F.cur; if (!K || K.dead) return; if (on) { if (K.live) { K.live = false; stop(K); } } else if (!K.live) { K.live = true; play(K); } };   // (30 Nov 2026: under the art view)
-  return {open, close, on: () => F.on, load, restock, rest, step: d => step(d), shelf: d => shelf(d), jump, to, favourites, favSet, built, gifts, facts, closeFacts, factsOn, gallery, ungallery,
+  return {open, close, on: () => F.on, load, restock, rest, step: d => step(d), shelf: d => shelf(d), jump, to, favourites, favSet, built, gifts, giftVR, facts, closeFacts, factsOn, gallery, ungallery,
     state: () => { const C = F.cats[F.c], it = C && C.items[F.i], K = F.cur, s = F.on ? $s.getBoundingClientRect() : null, P = K ? [...K.el.querySelectorAll('.fdm.in')].map(e => e.getBoundingClientRect()).filter(r => r.width > 0) : [], m = K && K.m && K.m.classList.contains('in') && P.length ? {left: Math.min(...P.map(r => r.left)), top: Math.min(...P.map(r => r.top)), width: Math.max(...P.map(r => r.right)) - Math.min(...P.map(r => r.left)), height: Math.max(...P.map(r => r.bottom)) - Math.min(...P.map(r => r.top))} : null;
       return {open: F.on, block: F.h, favourites: {saved: favs().length, max: FAV_MAX, savedByAgents: favs().filter(e => e.a).length, agentMax: FAV_AGENT, showing: !!(F.gal && F.gal.fav)}, builtOn: F.gal && F.gal.built != null ? F.gal.built + '.bitmap' : undefined, bitmap: bmSays(), gifts: F.gal && F.gal.gift ? {address: GEN_ADDR, read: F.gal.n, cards: F.cats[0] ? F.cats[0].items.length : 0, more: !!F.gal.more, total: giftsTotal()} : undefined, gallery: F.gal && !F.gal.fav && !F.gal.gift && F.gal.built == null ? {parent: F.gal.pid, read: F.cats[0] ? F.cats[0].items.length : 0, more: !!F.gal.more} : null, shelves: F.cats.map(c => ({name: c.name, count: c.items.length})), shelf: C ? C.name : null, at: C ? F.i + 1 : 0, of: C ? C.items.length : 0,
         card: it ? cardOf(C, it, K) : null, factsOpen: F.on && factsOn(),
@@ -21630,7 +21779,8 @@ function ciData(tab) {
         ['point (either hand) and pull the trigger', 'on a parcel: hold it, its tablet floating beside it (its buttons: point and pull); at nothing: put it back'],
         ['the trigger on a door\'s number', 'a number pad: send that door to another block'], ['the trigger on the bitmap sign', 'what is built on it'],
         ['turn your left wrist up (its palm to you)', 'the menu over your hand (point at it with your right hand): search and fast travel, the map, sound, Family mode, settings, this list, back to the cube'],
-        ['the menu, playing together: PEOPLE · CHAT · EMOTES', 'your crew (mute them, or go to them), the chat (read it; say something on its keys), and the emotes']]});
+        ['the menu, playing together: PEOPLE · CHAT · EMOTES', 'your crew (mute them, or go to them), the chat (read it; say something on its keys), and the emotes'],
+        ['point at a thing and pull the trigger', 'use it, as [E] does: a seat or the steps (move to stand up), the tap and your pint (in your right hand), the big screen, the jukebox, a display floor base; in block 0\'s hall the whitepaper, the Ordinal Theory stand and the gifts to Satoshi']]});
       if (w !== 'garden' && w !== 'club') S.push({t: 'holding a parcel (its card shows which work)', rows: [['[V]', 'view it big'], ['[G]', 'open its collection\'s gallery'],
         ['[B]', 'enter the bitmap garden (your own bitmap)'], ['[K]', 'enter the members\' club (your own piece of a collection)'], ['[C]', 'put it on your display stand'],
         ['[F]', 'follow it back through the blocks'], ['[U]', 'untether']]});
@@ -23358,7 +23508,7 @@ window.AgentKit = window.AgentKit || (() => {
         return {ok: true, answered: yes ? 'yes' : 'no', to: {untrusted: A ? A.name : ''}, then: yes && A ? 'goTo({place: "' + gdAskGo()[A.g] + '"}) to play ' + gdAskG()[A.g] : 'nothing more'}; }},
     /* ---- the club's and the how-to's tools (from cl_kit.txt) ---- */
     {name: 'vr', ro: true, does: 'The halls in a headset: whether this device can walk them in VR, whether a person is in a headset now, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there, whether it is VIEW BIG, what is floating in front of them, whether the menu over their left hand is up and which of its pages is open (search and fast travel, the map, settings, the i list; playing together: people, the chat, the emotes). A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, on, moving, holding, big, menu, page, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"on":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"big":{"type":"boolean"},"menu":{"type":"boolean"},"page":{},"showing":{"type":"array"}}},
-      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, big: !!(HX.s && HX.hold && HX.big), menu: !!(HX.s && HX.hm), page: HX.s && HX.pg ? ({sr: 'search and fast travel', map: 'the map', set: 'settings', ci: 'the i list', pp: 'people', ch: 'the chat', em: 'the emotes'})[HX.pg.id] : null, showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big', hm: 'the menu over the left hand', pg: 'a page from that menu'})[p.kind] || p.kind) : []})},
+      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, big: !!(HX.s && HX.hold && HX.big), menu: !!(HX.s && HX.hm), page: HX.s && HX.pg ? ({sr: 'search and fast travel', map: 'the map', set: 'settings', ci: 'the i list', pp: 'people', ch: 'the chat', em: 'the emotes', cmd: 'a box the screen opened (the big screen, the jukebox, a display floor base)', clw: 'a reading window', wp: 'the Bitcoin whitepaper', gf: 'the gifts to Satoshi'})[HX.pg.id] : null, showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big', hm: 'the menu over the left hand', pg: 'a page from that menu'})[p.kind] || p.kind) : []})},
     {name: 'controls', ro: true, does: 'The list a person sees behind the i button (top left, on a computer): the buttons and keys for where you are now, and how to: staying safe, who is who (people, AI agents, NPCs), muting, the wallet (read only), getting into the bitmap garden and the clubs, the display floor (for show only: nothing is bought, sold, traded or priced here), and the block halls. You play with these kit tools, not keys. Gives back {ok, where, page, sections[{title, rows[…]}], forAgents, credits, followOnX} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"page":{},"sections":{"type":"array","items":{"type":"object","properties":{"title":{},"rows":{"type":"array"}}}},"forAgents":{},"credits":{},"followOnX":{},"error":{"type":"string"}}}, args: [{name: 'page', does: '"keys" (the default) or "how to"'}],
       run: ({page}) => { const D = ciData(/how/i.test(String(page || '')) ? 'how' : 'keys'); return {ok: true, where: D.where, page: /how/i.test(String(page || '')) ? 'how to' : 'buttons and keys', sections: D.sections.map(s => Object.assign({title: s.t}, s.rows ? {rows: s.rows.map(([k, d]) => ({what: k.replace(/\[([^\]]+)\]/g, '$1'), does: d.replace(/\[([^\]]+)\]/g, '$1')}))} : {}, s.p ? {text: s.p.map(t => t.replace(/\[([^\]]+)\]/g, '$1'))} : {}, s.warn ? {warning: s.warn} : {})), forAgents: 'you act with the kit tools (look, goTo, use, ...), not keys or the mouse', credits: CI_BLOG, followOnX: CI_X}; }},
     {name: 'bitmapData', ro: true, untrusted: true, does: 'In the bitmap garden: The Bitmap Gazette (the newspaper on the bench by the case), as data. Your bitmap (its inscription, when it was claimed, its sat and how rare, whether the chain says it is in your wallet, whether it is being sent right now), its block (when it was mined and by which pool, its transactions: each one a parcel of the bitmap, its size, fees, middle fee and floor, what the miner got) and the bitmaps here. Read fresh from the chain (again after two minutes); what cannot be read right now is left out. Gives back {ok, yourBitmap, itsBlock, bitmapsHere, paper} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"yourBitmap":{},"itsBlock":{},"bitmapsHere":{},"paper":{},"error":{"type":"string"}}}, args: [{name: 'refresh', type: 'boolean', does: 'true to read the chain again now'}],
