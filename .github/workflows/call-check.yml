@@ -1,0 +1,72 @@
+# Call Check: once a day, try every kind of call the portal's tools make to other sites (one site at a time, gently), and keep a
+# month of ✓ and ✗ on the call-check branch (remade each time, so it holds only the newest copy). Only this job makes these calls:
+# the Source Health page, its agent commands and the Agent Blockhall MCP tool only read what it saved. Free: GitHub runs it.
+# It only writes to the call-check branch. To run it by hand: Actions > Call Check > Run workflow.
+# © 2026 bitmap22. All rights reserved.
+name: Call Check
+
+on:
+  schedule:
+    # GitHub starts this repo's timed jobs late, sometimes by hours (see source-health.yml). So it is asked five times a day, and
+    # the first step skips the check if today's (UTC) is already saved: it still checks once a day. The keeper (keeper.yml) also
+    # starts it from 05:00 UTC when today's isn't saved.
+    - cron: '43 5,9,13,17,21 * * *'
+  workflow_dispatch:
+    inputs:
+      ifDue:
+        description: 'yes: only check if today''s (UTC) check is not saved yet (the keeper uses this). Leave empty to always check.'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: call-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Is today's check saved already?
+        id: due
+        env:
+          IF_DUE: ${{ github.event.inputs.ifDue }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/${GITHUB_REPOSITORY}/commits/call-check" --jq .commit.committer.date 2>/dev/null || true)
+          if { [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$IF_DUE" = "yes" ]; } && [ -n "$last" ] && [ "$(date -u -d "$last" +%F)" = "$(date -u +%F)" ]; then
+            echo "go=false" >> "$GITHUB_OUTPUT"; echo "Today's check was saved at $(date -u -d "$last" +%H:%M) UTC: not due yet."
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.due.outputs.go == 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.due.outputs.go == 'true'
+        with:
+          node-version: 22
+      - name: The month's record
+        if: steps.due.outputs.go == 'true'
+        run: |
+          mkdir -p calls
+          # (as Source Health does) if the branch is there but can't be read, stop: saving now would start the record again and wipe it
+          if git fetch -q --depth 1 origin call-check; then git show FETCH_HEAD:month.json > calls/month.json || { echo "Couldn't read the month's record, so nothing is saved this time (saving now would start the record again and lose it). The keeper tries again later today."; exit 1; }
+          else h=$(git ls-remote --heads origin call-check) || { echo "Couldn't read the month's record, so nothing is saved this time. The keeper tries again later today."; exit 1; }; [ -z "$h" ] || { echo "Couldn't read the month's record, so nothing is saved this time. The keeper tries again later today."; exit 1; }; fi
+      - name: Try every call
+        if: steps.due.outputs.go == 'true'
+        run: node .github/call-check/check.js calls
+      - name: Save it
+        if: steps.due.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp .github/call-check/README.md calls/README.md
+          cd calls
+          git init -q -b call-check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Call Check: $(date -u +%FT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" call-check
