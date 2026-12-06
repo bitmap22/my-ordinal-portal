@@ -7026,7 +7026,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   // once a frame: where it is, how far it has come out, its turning, its moves, and the studio's lights from where you stand
   function mFrame(head) {
     const m = st.m; if (!m) return; const t = performance.now(), dt = Math.min(.1, (t - m.last) / 1000), still = calm(); m.last = t;
-    const u = still ? 1 : Math.min(1, (t - m.born) / 650), g = still ? 1 : Math.max(.02, pop(u)); m.k = (m.kind === 'parcel' ? .4 / m.big : .38 / m.R) * g;
+    const u = still ? 1 : Math.min(1, (t - m.born) / 650), g = still ? 1 : Math.max(.02, pop(u)); m.k = (m.kind === 'parcel' ? .4 / m.big : .38 / m.R) * g * (st.bigK || 1);
     const e = ease(u); m.at = [0, 1, 2].map(a => m.from[a] + (m.P[a] - m.from[a]) * e);
     if (!m.held && !still) m.spin += dt * .35;
     if (m.kind === 'parcel' && t - m.refill > 1000) { m.refill = t; oneFill(m.t); }   // (its picture's place in the cube's sheet can move as pictures come)
@@ -7107,10 +7107,15 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   function quads(PV, list) {
     if (!list || !list.length) return; const q = quadInit(); gl.useProgram(q.p.p); gl.bindVertexArray(q.vao); gl.uniformMatrix4fv(q.p.u.VP, false, PV);
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(false);
-    for (const o of list) { gl.uniform3fv(q.p.u.P, o.P); gl.uniform3fv(q.p.u.X, o.X.map(e => e * o.w)); gl.uniform3fv(q.p.u.Y, o.Y.map(e => e * o.h)); gl.uniform1i(q.p.u.K, o.k); gl.uniform4fv(q.p.u.C, o.col); gl.uniform2f(q.p.u.S, o.w, o.h); gl.uniform1f(q.p.u.Rr, o.r || 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    gl.activeTexture(gl.TEXTURE0); gl.uniform1i(q.p.u.T, 0);
+    for (const o of list) { gl.uniform3fv(q.p.u.P, o.P); gl.uniform3fv(q.p.u.X, o.X.map(e => e * o.w)); gl.uniform3fv(q.p.u.Y, o.Y.map(e => e * o.h)); gl.uniform1i(q.p.u.K, o.k); gl.uniform4fv(q.p.u.C, o.col); gl.uniform2f(q.p.u.S, o.w, o.h); gl.uniform1f(q.p.u.Rr, o.r || 0); if (o.tex) gl.bindTexture(gl.TEXTURE_2D, o.tex); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
-  return {layer, place, draw, pickRoom, end, quads, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
+  // (6 Dec 2026, VR step 2) what came out, in the halls' own headset picture: moved on a step once a picture, drawn for each eye;
+  // its size (1: as in the cube's room), and where it stands
+  const frameOut = head => { if (st.m) try { mFrame(head); } catch (e) { mFree(); } }, drawOut = (PV, eye, tn) => { if (st.m) try { const m = st.m, sh = m.shOk; if (st.top) { gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); m.shOk = false; } mDraw(PV, eye, tn, false); m.shOk = sh; } catch (e) { mFree(); } };   // (top: over all that is drawn before it, its shadow left out)
+  const moveTo = P => { const m = st.m; if (!m || !P) return; m.from = m.at.slice(); m.P = P.slice(); m.born = performance.now(); };
+  return {layer, place, draw, pickRoom, end, quads, frameOut, drawOut, moveTo, scale: v => { st.bigK = v > 0 ? v : 1; }, top: v => { st.top = !!v; }, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
     facing: C => Math.atan2(st.T[0] - C[0], -(st.T[2] - C[2])),   // (which way the cube stands from you)
     mkLayer, lower, fbScale, phone: PHONE,
     baseEl: C => Math.atan2(st.T[1] - C[1], Math.max(.3, Math.hypot(st.T[0] - C[0], st.T[2] - C[2]) - S / 2 * st.sc)),   // (how far down you look to see the foot of the cube's near side)
@@ -8128,12 +8133,14 @@ async function hxStart() {
   try { s.updateRenderState({baseLayer: HX.layer, depthNear: .05, depthFar: 400}); } catch (e) { s.updateRenderState({baseLayer: HX.layer}); }
   rmLetGo(); room.p.vx = room.p.vz = 0;
   s.addEventListener('end', () => hxEnd(s));
+  s.addEventListener('selectstart', e => { HX.pt = e.inputSource; }); s.addEventListener('select', e => { try { hxSel(e); } catch (er) { frameErr(er); } });
   s.requestAnimationFrame(hxFrame);
 }
 document.getElementById('tvr').onclick = () => hxStart();
 function hxEnd(s) {
   if (HX.s !== s) return;
   HX.s = null; HX.ref = null; HX.layer = null; HX.tp = null; rmPad.x = rmPad.y = 0; if (room) room.p.vx = room.p.vz = 0;
+  hxLetGo(true);   // (what you held stays held on the screen, its card there as always; what was out in the headset is put away)
   try { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.SCISSOR_TEST); } catch (e) {}
   if (paused && !document.hidden) { paused = false; lastFT = 0; requestAnimationFrame(frame); }   // (the screen's own pictures again, from where you stand and look)
 }
@@ -8179,22 +8186,26 @@ function hxDraw(t, fr) {
   const E0 = eyes[0], [fx, fz] = hxRot(o.yaw, -m[8], -m[10]), w = E0.vp.width, h = E0.vp.height;
   room.view = {eye: [o.x + hxRot(o.yaw, hx, hz)[0], m[13] + yOff, o.z + hxRot(o.yaw, hx, hz)[1]], dir: [fx, -m[9], fz], fov: 2 * Math.atan(1 / E0.P[5]), asp: w / h, h};
   const S = roomTick(tn, dt, E0.VP, w, h);
+  hxPoint(fr, o, yOff, tn); hxTick(tn);
   gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST);
   eyes.forEach((E, i) => {
     const v = E.vp; gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.viewport(v.x, v.y, v.width, v.height); gl.scissor(v.x, v.y, v.width, v.height);
     roomDraw(S, E.VP, E.eye, E.sky, v.width, v.height, tn, 1, i === 0);
-    if (HX.tp) hxShowAim(E, HX.tp);
+    hxShowHeld(E, S, tn);
+    if (HX.tp) hxShowAim(E, HX.tp); else hxShowPoint(E);
   });
   gl.disable(gl.SCISSOR_TEST);
 }
 // can you stand here, on this hall's floor? (as walking there would let you: the shelves, the rows of a collection, the common room's
 // own floor and things)
-function hxSpot(R, x, z) {
+function hxSpot(R, x, z) { return hxFree(R, x, z, .3); }
+// (and m metres clear of them: a thing that comes out to you, or our model doing moves, never stands in a shelf or a wall)
+function hxFree(R, x, z, m) {
   if (!R || !R.ready || R.z0 == null || !R.L || R.gd || R.cl) return false;
-  if (cmOn(R)) { const [lx, ld] = cmL(R, x, z); return cmIn(CM_WALK, lx, ld) && !CM_BLOCK.some(b => lx > b[0] - .3 && lx < b[1] + .3 && ld > b[2] - .3 && ld < b[3] + .3); }
-  if (R.gal) { const H = R.L / 2, m = DEEP + .3; if (Math.abs(x) > H - m || z > R.z0 - m || z < R.z0 - R.L + m) return false;
-    return !(R.lay && R.lay.rows || []).some(r => x > r.x - GAL.ROWD / 2 - .3 && x < r.x + GAL.ROWD / 2 + .3 && z < R.z0 + r.za + .3 && z > R.z0 + r.zb - .3); }
-  return Math.abs(x) <= RW / 2 - DEEP - .3 && z <= R.z0 - .3 && z >= R.z0 - R.L + .3;
+  if (cmOn(R)) { const [lx, ld] = cmL(R, x, z); return cmIn(CM_WALK, lx, ld) && !CM_BLOCK.some(b => lx > b[0] - m && lx < b[1] + m && ld > b[2] - m && ld < b[3] + m); }
+  if (R.gal) { const H = R.L / 2, g = DEEP + m; if (Math.abs(x) > H - g || z > R.z0 - g || z < R.z0 - R.L + g) return false;
+    return !(R.lay && R.lay.rows || []).some(r => x > r.x - GAL.ROWD / 2 - m && x < r.x + GAL.ROWD / 2 + m && z < R.z0 + r.za + m && z > R.z0 + r.zb - m); }
+  return Math.abs(x) <= RW / 2 - DEEP - m && z <= R.z0 - m && z >= R.z0 - R.L + m;
 }
 // where the right hand points on the floor (up to 12 m away), and whether you can go there: in this hall, or in the hall through a
 // doorway the way there passes through
@@ -8228,6 +8239,318 @@ function hxPerf(t) {
   if (t - P.t0 < 10000 || loading) P.skip = true; else if (P.last) { P.n++; if (t - P.last > iv * 1.5) P.late++; } P.last = t;
   if (t - P.w0 < 3000) return; const slow = !P.skip && P.n >= 3 && (P.late / P.n > .25 || P.n < (t - P.w0) / iv * .5); P.n = P.late = 0; P.w0 = t; P.skip = false; P.bad = slow ? (P.bad || 0) + 1 : 0;
   if (P.bad >= 2 && (P.bad = 0, CUBEVR.lower(s, false))) { HX.layer = CUBEVR.mkLayer(s, false); try { s.updateRenderState({baseLayer: HX.layer}); } catch (e) {} }
+}
+/* ---- (6 Dec 2026, bitmap22: "a whole lot of functionality ... look at everything we can do in the halls so we get a good vr version";
+   VR step 2) IN A HEADSET, WHAT YOU POINT AT. A ray from the hand you last pulled the trigger with (the right to start); what it meets is
+   ringed, and its words float over it, as the screen says them. Pull the trigger:
+   - on a parcel: it comes to you (its picture on it, turning slowly; a 3D model comes to life in its place, read and checked as the
+     cube's headset view does; a file of moves alone is played by our model, standing in front of you), and the tablet floats beside
+     it: the card the screen shows, and the same buttons the screen's card shows now (view it big, its gallery, the bitmap garden, the
+     club, check it's real, your display stand, follow it back, untether), and PUT IT BACK. Pull the trigger at nothing: it goes back.
+   - on the number over a door: a number pad, to send that door to another block (as the screen's box does).
+   - on the bitmap sign: what is built on that block's bitmap, as a card (the screen opens it as its own feed).
+   The bitmap garden and the club are their own worlds, not in a headset yet: going into one takes the headset off. ---- */
+const HX_MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace', HX_BTN = ['cvw', 'cgal', 'cbg', 'ccl', 'ctck', 'cshw', 'cfol', 'cunt'];
+HX.panels = [];
+function hxRayOf(fr, src, o, yOff) {
+  const P = fr.getPose(src.targetRaySpace, HX.ref); if (!P) return null;
+  const m = P.transform.matrix, [ax, az] = hxRot(o.yaw, m[12], m[14]), [dx, dz] = hxRot(o.yaw, -m[8], -m[10]);
+  return {e: [o.x + ax, m[13] + yOff, o.z + az], d: nrm([dx, -m[9], dz])};
+}
+// a panel turns to face you, standing upright; it hangs where it was put
+function hxFace(pn, head) { const dx = head[0] - pn.A[0], dz = head[2] - pn.A[2], d = Math.hypot(dx, dz) || 1; pn.N = [dx / d, 0, dz / d]; pn.X = [pn.N[2], 0, -pn.N[0]]; pn.Y = [0, 1, 0]; pn.P = pn.A; }
+function hxTex(cv) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+const hxPaint = (W, Hc, draw) => ART.vr.canvasPanel(W, Hc, draw, true).cv;   // (the art view's own panel look: dark glass, an orange frame)
+function hxPanel(kind, C, A, w, tap) { hxDrop(kind); const pn = {kind, A, w, h: w * C.Hc / 1024, tex: C.tex || hxTex(C.cv), tap}; HX.panels.push(pn); if (room && room.view) hxFace(pn, room.view.eye); return pn; }
+function hxDrop(kind) { HX.panels = HX.panels.filter(pn => { if (kind && pn.kind !== kind) return true; if (pn.tex) gl.deleteTexture(pn.tex); return false; }); }
+function hxPanelHit(pn, R) {
+  if (pn.noHit || !pn.N) return null; const N = pn.N, dn = R.d[0] * N[0] + R.d[1] * N[1] + R.d[2] * N[2]; if (dn > -1e-4) return null;
+  const t = ((pn.P[0] - R.e[0]) * N[0] + (pn.P[1] - R.e[1]) * N[1] + (pn.P[2] - R.e[2]) * N[2]) / dn; if (t < 0 || t > 8) return null;
+  const at = [0, 1, 2].map(a => R.e[a] + R.d[a] * t), q = [0, 1, 2].map(a => at[a] - pn.P[a]), u = (q[0] * pn.X[0] + q[2] * pn.X[2]) / pn.w + .5, v = .5 - q[1] / pn.h;
+  return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? {t, u, v, at} : null;
+}
+const hxPanelAt = R => { let b = null; for (const pn of HX.panels) { const u = hxPanelHit(pn, R); if (u && (!b || u.t < b.t)) b = Object.assign({pn}, u); } return b; };
+// the words over what you point at, floating just above it
+function hxLabel(kind, lines, A, w) {
+  const W = 1024, Hc = 40 + lines.length * 56;
+  const C = {Hc, cv: hxPaint(W, Hc, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; lines.forEach((l, i) => { const wt = i ? '600 ' : '800 '; let f = i ? 30 : 34; x.font = wt + f + 'px ' + HX_MONO; while (x.measureText(l).width > W - 60 && f > 16) x.font = wt + --f + 'px ' + HX_MONO; x.fillStyle = i ? '#f3ead8' : '#ffb04a'; x.fillText(l, W / 2, 48 + i * 56); }); })};
+  const pn = hxPanel(kind, C, A, w); pn.noHit = true; return pn;
+}
+// where what you point at is, and how big its ring is
+function hxHovC(h) {
+  const C = room.rooms[1]; if (!C) return null;
+  if (h.it) { const it = h.it, c = it.c || it.w, e = (it.show ? Math.max(it.e, .4) : it.e) * 1.22 + .05; return {c, w: e, h: e}; }
+  const z = (h.sign || h.bm) === 'back' ? C.z0 - .03 : C.z0 - C.L + .03;
+  if (h.sign) return {c: [0, DOORH + .42, z], w: 1.84, h: .6};
+  if (h.bm) return {c: [0, BMS_Y, z], w: 2.26, h: .54};
+  return null;
+}
+// each picture: the pointing hand's ray, and what it meets (a panel first; then, ten times a second, the hall)
+function hxPoint(fr, o, yOff, tn) {
+  const S = HX.s; let src = null; for (const x of S.inputSources) if (x === HX.pt) src = x;
+  if (!src) for (const x of S.inputSources) if (x.targetRayMode === 'tracked-pointer' && (!src || x.handedness === 'right')) src = x;
+  HX.ray = src && !HX.tp && o.x != null ? hxRayOf(fr, src, o, yOff) : null;
+  const b = HX.ray && hxPanelAt(HX.ray); HX.hovPn = b;
+  for (const pn of HX.panels) if (pn.hover) pn.hover(b && b.pn === pn ? b.u : -1, b && b.pn === pn ? b.v : -1);
+  let h = HX.hov;
+  if (!HX.ray || b || room.held || HX.kp) h = null; else if (tn - (HX.hovAt || 0) >= .09) { HX.hovAt = tn; h = rmPickRay(HX.ray); }
+  const key = h ? (h.it ? h.it : h.sign ? 's' + h.sign : 'b' + h.bm) : null;
+  if (key !== HX.hovKey) { HX.hovKey = key; hxDrop('hov'); const c = h && hxHovC(h), words = h && rmHovWords(h, 'pull the trigger');
+    if (c && words) { const v = room.view, n = nrm(sub(v.eye, c.c)); hxLabel('hov', [words], [c.c[0] + n[0] * .08, c.c[1] + c.h / 2 + .09, c.c[2] + n[2] * .08], Math.min(.7, .16 + words.length * .009)); } }
+  HX.hov = h;
+}
+// the trigger pulled
+function hxSel(e) {
+  if (!HX.s || !HX.o || HX.o.x == null || !room || HX.tp) return;
+  const R = hxRayOf(e.frame, e.inputSource, HX.o, HX.floor ? 0 : EYE); if (!R) return;
+  hxBuzz(e.inputSource);
+  const b = hxPanelAt(R); if (b) { if (b.pn.tap) b.pn.tap(b.u, b.v); return; }
+  if (HX.kp) { hxDrop('kp'); HX.kp = null; return; }   // (beside the pad: it goes)
+  if (HX.big) { hxBig(false); return; }
+  if (room.held) { hxPutBack(); return; }
+  hxDrop('bm');
+  const h = rmPickRay(R);
+  if (h && h.it) hxHold(h.it); else if (h && h.sign) hxKpOpen(h.sign); else if (h && h.bm) hxBmOpen();
+}
+// a parcel comes to you: drawn on its own, turning slowly, a little below your eyes; the tablet beside it, on your right
+function hxHold(it) {
+  rmHold(it); const H = room.held; if (!H || H.back) return;
+  const X = H.it, v = room.view, e = v.eye, a = hxAhead(e, nrm([v.dir[0], 0, v.dir[2]]), .24, .72, .42, [0, .35, -.35, .7, -.7]), f = a ? a.g : nrm([v.dir[0], 0, v.dir[2]]), d = a ? a.d : .42;
+  const P = [e[0] + f[0] * d, e[1] - .2, e[2] + f[2] * d];   // (into the open space in front of you: nearer, or a little to one side, by a shelf or a wall)
+  X.gone = true; room.dirty = true;   // (the hall's own copy stays away while it is out)
+  hxLetGo(); HX.hold = {it: X, t: X.t, P, f, r: [-f[2], 0, f[0]], sig: ''};
+  CUBEVR.scale(.62); CUBEVR.out(X.t, {P, from: X.w.slice()});
+  hxModel(X.t);
+}
+function hxPutBack() { hxLetGo(); rmPut(); }
+// what was out in the headset, put away (the parcel itself is put back, or stays held on the screen, by whoever called)
+function hxLetGo() {
+  HX.mdlAsk = (HX.mdlAsk || 0) + 1; HX.hold = null; HX.mdlSt = null; HX.mv = null; HX.big = false; HX.kp = null; HX.hovKey = undefined;
+  try { CUBEVR.out(null); CUBEVR.scale(1); CUBEVR.top(false); } catch (e) {}
+  hxDrop();
+}
+// each picture, before the eyes are drawn
+function hxTick(tn) {
+  const v = room.view; if (!v) return;
+  if (HX.rk !== room.at) { if (HX.rk !== undefined) hxLetGo(); HX.rk = room.at; }   // (another hall: what was out goes)
+  if (HX.hold && (!room.held || room.held.back || room.held.it !== HX.hold.it)) hxLetGo();
+  for (const pn of HX.panels) hxFace(pn, v.eye);
+  CUBEVR.frameOut(v.eye);
+  if (HX.hold && tn - (HX.cardAt || 0) > .35) { HX.cardAt = tn; hxCard(); }   // (the card fills in as it is read: drawn again when it changes)
+  if (HX.mv) hxMovesTick();
+}
+// the tablet: the card the screen shows now, then its buttons
+function hxButtons(H) {
+  const L = [];
+  for (const id of HX_BTN) {
+    const b = document.getElementById(id); if (!b || b.disabled || getComputedStyle(b).display === 'none') continue;
+    if (id === 'cvw' && !(HX.mv || artPic(H.t) || (CUBEVR.outInfo && (CUBEVR.outInfo() || {}).kind === 'model'))) continue;   // (big in a headset: a picture or a 3D model)
+    const words = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim(); if (words) L.push({id, words: id === 'cvw' && HX.big ? 'VIEW SMALL' : words});
+  }
+  L.push({id: 'put', words: 'PUT IT BACK'});
+  return L;
+}
+function hxCard() {
+  const H = HX.hold; if (!H) return; const cn = document.getElementById('cn'), cr = document.getElementById('cr'), F = [];
+  if (cr) for (const r of cr.children) { const q = [...r.children].map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean); if (q.length) F.push(q.length > 1 ? [q[0], q.slice(1).join(' ')] : ['', q[0]]); }
+  const S = HX.mdlSt; if (S && S.line) F.unshift(['3D model', S.line]);
+  const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', B = hxButtons(H), sig = T + '|' + JSON.stringify(F) + '|' + B.map(b => b.words).join();
+  if (sig === H.sig) return; H.sig = sig;
+  const C = ART.vr.factsCard(T || 'HOLDING', F.slice(0, 12), {hi: !!(S && S.line), btn: !!(S && S.btn), cvOnly: true}), w = .5, h = w * C.Hc / 1024; C.cv = C.tex.cv; C.tex = null;
+  const x = H.P[0] + H.r[0] * .46, z = H.P[2] + H.r[2] * .46, bt = H.P[1] + .02;   // (the buttons stay where they are: the card grows up from just above them as it fills in)
+  hxPanel('card', C, [x, bt + .025 + h / 2, z], w, (u, v) => { if (C.btn && S && S.id && u >= C.btn[0] && u <= C.btn[2] && v >= C.btn[1] && v <= C.btn[3]) { ART.vr.allow(S.id); hxModel(H.t, true); } });
+  hxButtonsPanel(B, [x, bt, z], w);
+}
+function hxButtonsPanel(B, top, w) {
+  const W = 1024, cols = 2, bw = (W - 88 - 20) / 2, bh = 78, gy = 16, Hc = 44 + Math.ceil(B.length / cols) * (bh + gy);
+  const box = i => [44 + (i % cols) * (bw + 20), 22 + Math.floor(i / cols) * (bh + gy)];
+  const paint = hov => hxTex(hxPaint(W, Hc, x => { x.textAlign = 'center'; x.textBaseline = 'middle';
+    B.forEach((b, i) => { const [bx, by] = box(i), on = i === hov;
+      x.fillStyle = on ? 'rgba(247,147,26,.34)' : b.id === 'put' ? 'rgba(247,147,26,.2)' : 'rgba(247,147,26,.1)'; x.fillRect(bx, by, bw, bh);
+      x.lineWidth = 3; x.strokeStyle = on ? '#ffb04a' : 'rgba(247,147,26,.5)'; x.strokeRect(bx + 1.5, by + 1.5, bw - 3, bh - 3);
+      let f = 25; x.font = '700 ' + f + 'px ' + HX_MONO; while (x.measureText(b.words).width > bw - 26 && f > 14) x.font = '700 ' + --f + 'px ' + HX_MONO;
+      x.fillStyle = '#ffd29a'; x.fillText(b.words, bx + bw / 2, by + bh / 2 + 1); }); }));
+  const at = (u, v) => { const X = u * W, Y = v * Hc; for (let i = 0; i < B.length; i++) { const [bx, by] = box(i); if (X >= bx && X <= bx + bw && Y >= by && Y <= by + bh) return i; } return -1; };
+  const h = w * Hc / 1024, pn = hxPanel('btns', {Hc, tex: paint(-1)}, [top[0], top[1] - h / 2, top[2]], w, (u, v) => { const i = at(u, v); if (i >= 0) hxDo(B[i]); });
+  let hov = -1; pn.hover = (u, v) => { const i = u < 0 ? -1 : at(u, v); if (i === hov) return; hov = i; gl.deleteTexture(pn.tex); pn.tex = paint(i); };
+}
+// a tablet button: the same as the screen's card button does (a person's own press: the club and the display stand ask for one)
+function hxDo(b) {
+  if (b.id === 'put') return hxPutBack();
+  if (b.id === 'cvw') return hxBig(!HX.big);
+  if (b.id === 'ccl') return clGo(true);
+  if (b.id === 'cshw') return tradePut(true);
+  const el = document.getElementById(b.id); if (el) el.click();
+}
+// its 3D model, read and checked as the cube's headset view does (Family mode, 18+, a file that points to another), then out in its place
+async function hxModel(t, force) {
+  const my = HX.mdlAsk = (HX.mdlAsk || 0) + 1, live = () => !!HX.s && HX.mdlAsk === my && !!HX.hold && HX.hold.t === t, V = ART.vr;
+  const set = (line, btn, id) => { if (!live()) return; HX.mdlSt = line ? {line, btn: !!btn, id} : null; HX.hold.sig = ''; };
+  let M = null; try { M = await V.modelIn(t); } catch (e) {} if (!live() || !M) return;
+  let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…');
+  try {
+    const K = await mdlKind(id); if (!live()) return;
+    if (K && K.empty) return K.moves ? hxMoves(t, id, set, live) : set('a 3D file with no shape in it');
+    if (K && K.ptr) { id = K.ptr.id; ct = String(K.ptr.ct || '').split(';')[0].trim().toLowerCase(); bytes = null; if (!V.MODEL.test(ct)) return set('it points to a file that is not a 3D model'); }
+    if (!force) set('checking it first…');
+    const v = window.FamilyGuard ? await mdlVerdict(id, ct) : /^model\/(stl|obj)\b/.test(ct) ? 'ok' : 'unchecked'; if (!live()) return;
+    if (v === 'adult') return set('hidden: it may be adult (18+)');
+    if (!V.shown(id) && (v !== 'ok' || (window.FamilyGuard && FamilyGuard.strict()))) return set(v !== 'ok' ? 'hidden: it could not be checked' : 'hidden: Family mode is on', true, id);
+    set('reading it…');
+    const b = bytes || await galGet('/content/' + id, 'bytes'), u8 = b instanceof Uint8Array ? b : new Uint8Array(b); if (!live()) return;
+    const o = await V.modelFrom(u8);
+    if (!live()) { if (o && o.imgs) for (const im of o.imgs.values()) if (im && im.close) im.close(); return; }
+    if (!o) return set('its file could not be read');
+    CUBEVR.model(o); set(o.big ? 'it moves by itself, but is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles)' : '');
+  } catch (e) { set('its file could not be read just now'); }
+}
+// a file of moves alone: our model does them, a move about every 4 seconds (as the screen's demo): small, where you hold it (as in
+// the screen card's picture); VIEW BIG: life size, on the open floor in front of you
+async function hxMoves(t, id, set, live) {
+  set('reading its moves…');
+  let clips = null; try { clips = await mvClips(id); } catch (e) {} if (!live()) return;
+  if (!clips || !clips.length) return set('a file of moves our model could not play');
+  let H = null; try { H = await mvPerson(); } catch (e) {} if (!live() || !H) return;
+  CUBEVR.out(null);   // (the parcel steps aside: our model does its moves in its place)
+  const n = performance.now(); HX.mv = {H, clips, i: 0, t0: n, last: n, lbl: ''}; hxMvPlace();
+  set('our model, doing this file’s moves (the file has no body)');
+}
+// where our model does them: small, where the parcel was held; VIEW BIG: life size, on open floor ahead of you
+function hxMvPlace() {
+  const M = HX.mv, H = HX.hold; if (!M || !H) return;
+  if (HX.big) { const v = room.view; M.k = 1; M.at = hxMvSpot(v.eye, nrm([v.dir[0], 0, v.dir[2]])); }
+  else { M.k = .22; M.at = [H.P[0], H.P[1] - .2, H.P[2]]; }
+  M.lbl = '';   // (its words go up again, over where it is now)
+}
+// our model, life size: on open floor ahead of you, room round it for its arms; its feet
+function hxMvSpot(e, f) {
+  const R = room.rooms[1], a = hxAhead(e, f, .55, 2, 1.2, [0, .3, -.3, .6, -.6, .9, -.9, 1.2, -1.2, 1.57, -1.57]), up = cmOn(R) && room.p.lv;
+  if (!a) return [e[0] + f[0] * 1.6, room.p.y || 0, e[2] + f[2] * 1.6];
+  return [a.x, cmOn(R) ? (([lx, ld]) => cmH(lx, ld, up ? 1 : 0))(cmL(R, a.x, a.z)) : 0, a.z];
+}
+// the farthest place ahead of you (d1 down to d0 metres; straight ahead first, then turned a little by angs) with room for a ball of
+// radius r: clear of the hall's shelves and walls, a collection's rows, the things you walk round; the common room: its own floor.
+// side: and as far to its left and right as you see it (a 3D model's sides: what is behind its middle, you don't see)
+function hxAhead(e, f, r, d1, d0, angs, side = 0) {
+  const R = room.rooms[1]; if (!R) return null;
+  for (const da of angs) { const c = Math.cos(da), s = Math.sin(da), g = [f[0] * c - f[2] * s, 0, f[2] * c + f[0] * s], X = [-g[2], g[0]];
+    for (let d = d1; d >= d0 - 1e-6; d -= .05) { const x = e[0] + g[0] * d, z = e[2] + g[2] * d;
+      if (hxRoomFor(R, x, z, r) && (!side || [1, -1].every(q => hxRoomFor(R, x + X[0] * side * q, z + X[1] * side * q, .05)))) return {x, z, d, g}; } }
+  return null;
+}
+function hxRoomFor(R, x, z, r) {
+  if (cmOn(R)) { const up = !!room.p.lv, W = up ? CM_UP : CM_WALK, B = up ? CM_UPB : CM_BLOCK, q = Math.max(0, r - .3);
+    return [[0, 0], [q, 0], [-q, 0], [0, q], [0, -q]].every(([a, b]) => { const [lx, ld] = cmL(R, x + a, z + b); return cmIn(W, lx, ld) && !B.some(k => lx > k[0] - .3 && lx < k[1] + .3 && ld > k[2] - .3 && ld < k[3] + .3); }); }
+  return hxFree(R, x, z, r) && hxClear(R, x, z, r);
+}
+// (the things in a block hall you walk round, as walking does: its miniatures, the genesis hall's tribute and lectern, inscription 0's stand)
+function hxClear(R, x, z, m = 0) {
+  if (!R || cmOn(R) || R.gal) return true;
+  if (lifeWeights(heatS)[0] > .5) for (const [hz, hx0, r] of HALLX) for (const hx of [1, -1].map(k => k * (1.2 + (hx0 + 3.55) / 7.1 * .4))) { const zz = hz + Math.round((z - hz) / 32) * 32; if (Math.hypot(x - hx, z - zz) < r * .25 + m) return false; }
+  if (R.h === 0) { if (Math.hypot(x, z - (R.z0 - R.L / 2)) < (trib && trib.gifts && trib.gifts.length ? 1.18 : .48) + m) return false;
+    if (typeof wpBlock === 'function') for (const [a, b] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]]) { const [qx, qz] = wpBlock(R, x + a, z + b); if (Math.hypot(qx - x - a, qz - z - b) > 1e-3) return false; } }
+  return !(R.ins0 && Math.hypot(x, z - R.ins0.w[2]) < .55 + m);
+}
+function hxMovesTick() {
+  const M = HX.mv, n = performance.now(), d = c => (BCH.clip(c.name) || {}).dur || 4;
+  let el = (n - M.t0) / 1000; if (M.clips.length > 1 && el >= d(M.clips[M.i]) * Math.max(1, Math.ceil(4 / d(M.clips[M.i])))) { M.i = (M.i + 1) % M.clips.length; M.t0 = n; el = 0; }
+  const c = M.clips[M.i], e = room.view.eye;
+  BCH.pose(M.H, Math.min(.1, (n - M.last) / 1000), {at: M.at, yaw: Math.atan2(e[0] - M.at[0], e[2] - M.at[2]), vel: [0, 0], still: true, emote: c.name, emoteN: 1, emoteT: el % d(c)}); M.last = n;
+  const lbl = 'move ' + (M.i + 1) + ' of ' + M.clips.length + (c.title ? ': ' + c.title : '');
+  if (lbl !== M.lbl) { M.lbl = lbl; const ht = (M.H.meta && M.H.meta.heightM) || 1.75, k = M.k || 1; hxLabel('mvl', ['RECONSTRUCTION DEMO', lbl], [M.at[0], M.at[1] + ht * k + (k < 1 ? .07 : .3), M.at[2]], k < 1 ? .36 : .8); }
+}
+// VIEW BIG in a headset: a picture, big in front of you; a 3D model, bigger and further off; our model is already life size
+function hxBig(on) {
+  const H = HX.hold; HX.big = !!on && !!H; hxDrop('big'); if (H) H.sig = '';
+  if (HX.mv) return hxMvPlace();   // (our model doing a file's moves: life size on the floor, or small again where you hold it)
+  const md = CUBEVR.outInfo && (CUBEVR.outInfo() || {}).kind === 'model';
+  if (!HX.big) { if (md && H) { CUBEVR.scale(.62); CUBEVR.top(false); CUBEVR.moveTo(H.P); } return; }
+  const v = room.view, e = v.eye, f = nrm([v.dir[0], 0, v.dir[2]]);
+  if (md) {   // (a 3D model: 1.8 times as big, in front of you, no shelf or wall cutting through what you see of it; with no room for it, close
+              //  to a shelf: as near as is easy on the eyes, drawn over the hall)
+    const k = 1.8, r = .38 * k, a = hxAhead(e, f, .1, 1.5, r + .4, [0, .3, -.3], r), d = r + .4;
+    CUBEVR.scale(k); CUBEVR.top(!a); CUBEVR.moveTo(a ? [a.x, e[1] - .3, a.z] : [e[0] + f[0] * d, e[1] - .3, e[2] + f[2] * d]); return; }
+  if (artPic(H.t)) {   // (a picture: 1.45 m off, or nearer and as big to the eye when a shelf or a wall is nearer)
+    const R = room.rooms[1], X = [-f[2], f[0]]; let d = 1.45;
+    for (; d > .7; d -= .05) { const x = e[0] + f[0] * d, z = e[2] + f[2] * d, hw = .575 * d / 1.45; if (R && [0, 1, -1].every(q => hxRoomFor(R, x + X[0] * hw * q, z + X[1] * hw * q, .06))) break; }
+    hxBigPic(H.t, [e[0] + f[0] * d, e[1] + .05, e[2] + f[2] * d], d / 1.45);
+  }
+}
+async function hxBigPic(t, A, sc = 1) {
+  let img = null; try { img = await decodeArt(t.art); } catch (e) {} if (!img || !HX.big || !HX.hold || HX.hold.t !== t) { if (img && img.close) img.close(); return; }
+  const w0 = img.naturalWidth || img.width || 1024, h0 = img.naturalHeight || img.height || 1024, k = Math.min(2048 / w0, 2048 / h0, 8), W = Math.max(64, Math.round(w0 * k)), Hh = Math.max(64, Math.round(h0 * k));
+  const c = document.createElement('canvas'); c.width = W; c.height = Hh; const x = c.getContext('2d'); x.imageSmoothingEnabled = k < 2.5; x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, W, Hh);
+  const pic = fgPaint(fgTile(t, img, true), c, Math.max(W, Hh)); if (img.close) img.close();   // (clear only when its check said fine, as on the screen)
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (!HX.big || !HX.hold || HX.hold.t !== t) { gl.deleteTexture(tex); return; }
+  const asp = (pic.height || Hh) / (pic.width || W), w = (asp > 1 ? 1.15 / asp : 1.15) * sc;
+  hxPanel('big', {Hc: 1024 * asp, tex}, A, w, () => hxBig(false));
+}
+// the number over a door: a number pad, to send that door to another block (as the screen's box: GO, a block either side, CLOSE)
+const HX_KP = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['−1', '0', '+1'], ['⌫', 'GO', 'CLOSE']];
+function hxKpOpen(end) {
+  const C = room.rooms[1]; if (!C) return; const v = room.view, f = nrm([v.dir[0], 0, v.dir[2]]), e = v.eye;
+  HX.kp = {end, val: C[end].to >= 0 ? String(C[end].to) : '', A: [e[0] + f[0] * .62, e[1] - .28, e[2] + f[2] * .62], hov: -1};   // (the common room, or no block: an empty pad)
+  hxKpPaint();
+}
+function hxKpPaint() {
+  const K = HX.kp; if (!K) return; const W = 1024, bw = 288, bh = 92, gap = 18, top = 150, Hc = top + HX_KP.length * (bh + gap) + 26;
+  const box = i => [44 + (i % 3) * (bw + gap), top + Math.floor(i / 3) * (bh + gap)];
+  const tex = hxTex(hxPaint(W, Hc, x => {
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '700 26px ' + HX_MONO; x.fillStyle = '#9a8a72'; x.fillText('SEND THIS DOOR TO BLOCK', W / 2, 42);
+    x.font = '800 54px ' + HX_MONO; x.fillStyle = '#ffb04a'; x.fillText(K.val ? fmt(+K.val) : '…', W / 2, 100);
+    HX_KP.flat().forEach((k, i) => { const [bx, by] = box(i), on = i === K.hov;
+      x.fillStyle = on ? 'rgba(247,147,26,.36)' : k === 'GO' ? 'rgba(247,147,26,.24)' : 'rgba(247,147,26,.1)'; x.fillRect(bx, by, bw, bh);
+      x.lineWidth = 3; x.strokeStyle = on ? '#ffb04a' : 'rgba(247,147,26,.45)'; x.strokeRect(bx + 1.5, by + 1.5, bw - 3, bh - 3);
+      x.font = '800 ' + (k.length > 2 ? 32 : 40) + 'px ' + HX_MONO; x.fillStyle = '#ffd29a'; x.fillText(k, bx + bw / 2, by + bh / 2 + 2); }); }));
+  const at = (u, v) => { const X = u * W, Y = v * Hc; for (let i = 0; i < 15; i++) { const [bx, by] = box(i); if (X >= bx && X <= bx + bw && Y >= by && Y <= by + bh) return i; } return -1; };
+  const pn = hxPanel('kp', {Hc, tex}, K.A, .46, (u, v) => { const i = at(u, v); if (i >= 0) hxKpKey(HX_KP.flat()[i]); });
+  pn.hover = (u, v) => { const i = u < 0 ? -1 : at(u, v); if (!HX.kp || i === HX.kp.hov) return; HX.kp.hov = i; hxKpPaint(); };
+}
+function hxKpKey(k) {
+  const K = HX.kp; if (!K) return;
+  if (/^[0-9]$/.test(k)) K.val = (K.val === '0' ? '' : K.val).concat(k).slice(0, 7);
+  else if (k === '⌫') K.val = K.val.slice(0, -1);
+  else if (k === '−1') K.val = String(Math.max(0, (+K.val || 0) - 1));
+  else if (k === '+1') K.val = String(Math.min(tipH, (+K.val || 0) + 1));
+  else if (k === 'GO') { const end = K.end, v = K.val; HX.kp = null; hxDrop('kp'); room.signEnd = end; rmSignSet(v); return; }
+  else if (k === 'CLOSE') { HX.kp = null; hxDrop('kp'); return; }
+  hxKpPaint();
+}
+// the bitmap sign: what is built on this block's bitmap, as a card (pull the trigger anywhere to put it away)
+function hxBmOpen() {
+  const R = room.at; if (!R || !(R.h >= 0)) return; const o = bwInfo(R.h, BW.get(R.h)), F = [['the land', o.land]];
+  if (o.reading) F.push(['reading', o.reading]); if (o.state) F.push(['claim', o.state]);
+  if (o.claim) F.push(['its claim', 'inscription #' + fmt(o.claim.number) + ', made in block ' + fmt(o.claim.madeInBlock) + ' (' + o.claim.by + ')']);
+  const L = (o.builtOn || []).concat(o.builtOnParcels || []); if (o.state === 'claimed') F.push(['built on it', L.length ? fmt(L.length) + (o.moreThanRead ? '+' : '') + (L.length === 1 && !o.moreThanRead ? ' thing' : ' things') : 'nothing yet']);
+  for (const b of L.slice(0, 8)) F.push(['#' + fmt(b.number), b.type + ' · ' + b.how + (b.madeInBlock != null ? ' · block ' + fmt(b.madeInBlock) : '')]);
+  const C = ART.vr.factsCard(R.h + '.BITMAP', F, {cvOnly: true}), v = room.view, f = nrm([v.dir[0], 0, v.dir[2]]), e = v.eye; C.cv = C.tex.cv; C.tex = null;
+  hxPanel('bm', C, [e[0] + f[0] * .9, e[1] - .05, e[2] + f[2] * .9], .7, () => hxDrop('bm'));
+}
+// each eye: what came out (or our model doing moves), the panels over everything
+function hxShowHeld(E, S, tn) {
+  CUBEVR.drawOut(E.VP, E.eye, tn);
+  if (HX.mv) try { const M = HX.mv, k = M.k || 1, a = M.at;
+    if (k === 1) BCH.draw([M.H], E.VP, E.eye, {rf: S.rf});
+    else BCH.draw([M.H], mul(E.VP, [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, a[0] * (1 - k), a[1] * (1 - k), a[2] * (1 - k), 1]), [0, 1, 2].map(i => a[i] + (E.eye[i] - a[i]) / k), {rf: S.rf, fog: .034 * k});   // (small: drawn scaled about its feet)
+  } catch (e) { HX.mv = null; }
+  if (HX.panels.length) CUBEVR.quads(E.VP, HX.panels.filter(pn => pn.P).map(pn => ({P: pn.P, X: pn.X, Y: pn.Y, w: pn.w, h: pn.h, k: 3, col: [1, 1, 1, .97], tex: pn.tex, r: .012})));
+}
+// each eye: the ray from your hand, the ring round what it meets, a dot where it meets a panel
+function hxShowPoint(E) {
+  const R = HX.ray; if (!R) return; const L = []; let len = 2.5, col = [1, .8, .55, .5];
+  if (HX.hovPn) { len = HX.hovPn.t; col = [1, .85, .6, .85]; const n = HX.hovPn.pn.N, a = HX.hovPn.at; L.push({P: [a[0] + n[0] * .004, a[1], a[2] + n[2] * .004], X: HX.hovPn.pn.X, Y: [0, 1, 0], w: .02, h: .02, k: 5, col: [1, .82, .55, .95], r: .01}); }
+  else if (HX.hov) { const c = hxHovC(HX.hov); if (c) { len = Math.max(.05, Math.hypot(c.c[0] - R.e[0], c.c[1] - R.e[1], c.c[2] - R.e[2]) - Math.min(c.w, c.h) * .3); col = [1, .8, .55, .8];
+    const n = nrm(sub(E.eye, c.c)), X = nrm(crs([0, 1, 0], n)), Y = crs(n, X); L.push({P: c.c, X, Y, w: c.w, h: c.h, k: 2, col: [1, .72, .32, .95], r: Math.min(c.w, c.h) * .12}); } }
+  const end = [0, 1, 2].map(a => R.e[a] + R.d[a] * len), mid = [0, 1, 2].map(a => (R.e[a] + end[a]) / 2);
+  L.unshift({P: mid, X: nrm(crs(R.d, nrm(sub(E.eye, mid)))), Y: R.d, w: .008, h: len, k: 4, col});
+  CUBEVR.quads(E.VP, L);
 }
 
 /* ================= THE COMMON ROOMS: past the newest block's door (and wherever a crewmate is), a place to hang out =================
@@ -10292,8 +10615,9 @@ function rmHit(c, h, ray, far) {
   }
   return t0;
 }
-function rmPick(sx, sy) {
-  const ray = rmRay(sx, sy), C = room.rooms[1]; if (!ray || !C || !C.ready || C.gd || C.cl) return null;
+function rmPick(sx, sy) { return rmPickRay(rmRay(sx, sy)); }
+function rmPickRay(ray) {   // (6 Dec 2026: a hand's ray in a headset picks the same way)
+  const C = room.rooms[1]; if (!ray || !C || !C.ready || C.gd || C.cl) return null;
   let best = null, bt = 1e9;
   for (const it of C.plan.items) { if (it.gone || it.cp || it.t0 > now() || C.gal && !galSees(C, it, room.view.eye[0])) continue; const h = it.show ? Math.max(it.e / 2, .2) : it.e / 2, t = rmHit(it.w, [h, h, h], ray, it.show ? SHOW.REACH : 0); if (t >= 0 && t < bt) { bt = t; best = {it}; } }
   for (const end of ['back', 'front']) {   // the signs over the doors
@@ -10313,14 +10637,19 @@ function rmHover() {
   let s = '', sip = false;
   const xs = typeof xHover === 'function' ? xHover(mid ? null : room.mx, mid ? null : room.my) : '';   // (the whitepaper's lectern, inscription 0's stand)
   if (xs) s = xs;
-  else if (h && h.it && h.it.show) s = showHover(h.it);
-  else if (h && h.it && h.it.t.gal) s = galHover(h.it);
-  else if (h && h.it) { const t = h.it.t, w = t.word && t.word.a; s = (folOn(h.it) ? 'ON THE TETHER · ' : '') + TYPES[h.it.k].name + (w ? ' · ' + w.slice(0, 24) : '') + (t.fee >= 0 ? ' · ' + rateWords(ownRate(t)) : '') + ' · ' + (coarse ? 'tap' : 'click') + ' to hold'; }
-  else if (h && h.sign) s = 'change where this door goes';
-  else if (h && h.bm) s = 'what is built on ' + room.at.h + '.bitmap · ' + (coarse ? 'tap' : 'click');
+  else if (h && (h.it || h.sign || h.bm)) s = rmHovWords(h, coarse ? 'tap' : 'click');
   else if (cmOn(room.at)) { const A = cmAct(mid ? null : room.mx, mid ? null : room.my); if (A) { s = A.label + ' · ' + (coarse ? 'tap' : A.ray || room.lock ? 'click or E' : 'E'); sip = !!cm.pint && (A.a === 'sip' || A.a === 'stand'); } }
   $rl.classList.toggle('sip', sip);   // (the pint's own words sit just above the glass, not over what you look at)
   if (s !== room.hov || (!s && $rl.classList.contains('on'))) { room.hov = s; $rl.textContent = s; $rl.classList.toggle('on', !!s); }
+}
+// (6 Dec 2026) the words over what you point at: a parcel, a door's sign, the bitmap sign (verb: click, tap, or a headset's trigger)
+function rmHovWords(h, verb) {
+  if (h.it && h.it.show) return showHover(h.it);
+  if (h.it && h.it.t.gal) return galHover(h.it);
+  if (h.it) { const t = h.it.t, w = t.word && t.word.a; return (folOn(h.it) ? 'ON THE TETHER · ' : '') + TYPES[h.it.k].name + (w ? ' · ' + w.slice(0, 24) : '') + (t.fee >= 0 ? ' · ' + rateWords(ownRate(t)) : '') + ' · ' + verb + ' to hold'; }
+  if (h.sign) return 'change where this door goes';
+  if (h.bm) return 'what is built on ' + room.at.h + '.bitmap · ' + verb;
+  return '';
 }
 // all of a held parcel: the whole transaction (mempool.space), each inscription and the rune it makes or mints (ordinals.com).
 // Fetched when you pick it up, and kept with it, so the block's other parcels cost nothing
@@ -15171,7 +15500,7 @@ o=vec4(c,1.);}`;
   // (the keypad, the facts, the word in front of you, the consoles), so each is sharper than the headset can show (a Quest 3: 25 pixels
   // a degree); a phone keeps them as they were. Their drawing is in the same numbers as before (lw, lh: those numbers)
   const PK = () => typeof CUBEVR !== 'undefined' && CUBEVR.phone ? 1 : 1.5;
-  function canvasPanel(Wp, Hp, draw) { const K = PK(), c = document.createElement('canvas'); c.width = Math.round(Wp * K); c.height = Math.round(Hp * K); c.lw = Wp; c.lh = Hp; const x = c.getContext('2d'); x.setTransform(K, 0, 0, K, 0, 0); x.fillStyle = 'rgba(12,9,7,.94)'; x.fillRect(0, 0, Wp, Hp); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, Wp - 4, Hp - 4); draw(x); const t = texFrom(c); t.cv = c; return t; }   // (t.cv: the cube's drawing in a headset shows the same panel)
+  function canvasPanel(Wp, Hp, draw, cvOnly) { const K = PK(), c = document.createElement('canvas'); c.width = Math.round(Wp * K); c.height = Math.round(Hp * K); c.lw = Wp; c.lh = Hp; const x = c.getContext('2d'); x.setTransform(K, 0, 0, K, 0, 0); x.fillStyle = 'rgba(12,9,7,.94)'; x.fillRect(0, 0, Wp, Hp); x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, Wp - 4, Hp - 4); draw(x); if (cvOnly) return {cv: c}; const t = texFrom(c); t.cv = c; return t; }   // (t.cv: the cube's drawing in a headset shows the same panel; cvOnly: the canvas alone, for the halls in a headset)
   function xrFacts(p) {
     const X = A.xr; dropPanels(q => q.kind === 'facts'); const show = canShow(p), C = factsCard('FACTS', rows(p), {btn: show});
     const s = slots().find(s => s.p === A.sel), az = (s ? s.az : 0) + FWD.fAz, el = s ? Math.max(-FWD.el, Math.min(FWD.el, s.el)) : 0, h = C.Hc / 1024 * FWD.fW;   // (beside the piece, which has come out to you)
@@ -15422,7 +15751,7 @@ o=vec4(c,1.);}`;
         y += r.h;
       });
       if (o.btn) { const yb = Hc - 96; x.fillStyle = 'rgba(247,147,26,.16)'; x.fillRect(372, yb, 280, 68); x.fillStyle = '#ffd29a'; x.font = '700 28px ' + MONO; x.textAlign = 'center'; x.fillText('SHOW IT', 512, yb + 34); x.textAlign = 'left'; }
-    });
+    }, o.cvOnly);
     return {tex, Hc, top, btn: o.btn ? [372 / W, (Hc - 100) / Hc, 652 / W, (Hc - 24) / Hc] : null, step: step ? [[0, 0, 150 / W, top / Hc], [(W - 150) / W, 0, 1, top / Hc]] : null};
   }
   function cubeFacts(R) {   // the card the screen now shows for the parcel, as a panel beside what came out (a 3D model's state first)
@@ -15657,6 +15986,7 @@ o=vec4(c,1.);}`;
       picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
   return {open, close, on: () => A.on, load: h => { if (A.on) start(h); }, ready: () => A.ready, info, unpick,
+    vr: {factsCard, canvasPanel, modelIn, modelFrom, MODEL, shown: id => A.showOk.has(id), allow: id => A.showOk.add(id)},   // (6 Dec 2026: the halls in a headset use these too)
     pick: n => { const p = A.byN.get(Math.round(+n)); if (!A.on || !p) return false; face(p); pick(p); return true; }};
 })();
 // the house button goes round: the cube, the block's hall, the feed, then the cube again
@@ -20942,7 +21272,9 @@ function ciData(tab) {
         .concat(w === 'room' ? [['click the number over a door', 'send that door to another block']] : [])
         .concat([['[T]', 'the tablet: search and fast travel'], ['[Esc]', 'put back what you hold, or close a box']])});
       if (HX.ok && w !== 'garden' && w !== 'club') S.push({t: 'in a headset (VR)', rows: [['your own steps, your head', 'walk and look round (the walls still stop you)'], ['left stick', 'walk where you look'],
-        ['right stick: a flick left or right', 'turn 30°'], ['right stick: push forward, point, let go', 'be there (into the next hall too, through its doorway)'], ['settings: VR MOVING', 'both, the stick, or teleport']]});
+        ['right stick: a flick left or right', 'turn 30°'], ['right stick: push forward, point, let go', 'be there (into the next hall too, through its doorway)'], ['settings: VR MOVING', 'both, the stick, or teleport'],
+        ['point (either hand) and pull the trigger', 'on a parcel: hold it, its tablet floating beside it (its buttons: point and pull); at nothing: put it back'],
+        ['the trigger on a door\'s number', 'a number pad: send that door to another block'], ['the trigger on the bitmap sign', 'what is built on it']]});
       if (w !== 'garden' && w !== 'club') S.push({t: 'holding a parcel (its card shows which work)', rows: [['[V]', 'view it big'], ['[G]', 'open its collection\'s gallery'],
         ['[B]', 'enter the bitmap garden (your own bitmap)'], ['[K]', 'enter the members\' club (your own piece of a collection)'], ['[C]', 'put it on your display stand'],
         ['[F]', 'follow it back through the blocks'], ['[U]', 'untether']]});
@@ -22669,8 +23001,8 @@ window.AgentKit = window.AgentKit || (() => {
         const A = gd.asked.find(x => !id || x.from === id), why = gdAnswer(!!yes, id); if (why) return {ok: false, error: why};
         return {ok: true, answered: yes ? 'yes' : 'no', to: {untrusted: A ? A.name : ''}, then: yes && A ? 'goTo({place: "' + gdAskGo()[A.g] + '"}) to play ' + gdAskG()[A.g] : 'nothing more'}; }},
     /* ---- the club's and the how-to's tools (from cl_kit.txt) ---- */
-    {name: 'vr', ro: true, does: 'The halls in a headset: whether this device can walk them in VR, whether a person is in a headset now, and how they move there (settings, VR moving: both, the stick, or teleport). A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, on, moving}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"on":{"type":"boolean"},"moving":{"type":"string"}}},
-      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both'})},
+    {name: 'vr', ro: true, does: 'The halls in a headset: whether this device can walk them in VR, whether a person is in a headset now, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there, whether it is VIEW BIG, and what is floating in front of them. A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, on, moving, holding, big, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"on":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"big":{"type":"boolean"},"showing":{"type":"array"}}},
+      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, big: !!(HX.s && HX.hold && HX.big), showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big'})[p.kind] || p.kind) : []})},
     {name: 'controls', ro: true, does: 'The list a person sees behind the i button (top left, on a computer): the buttons and keys for where you are now, and how to: staying safe, who is who (people, AI agents, NPCs), muting, the wallet (read only), getting into the bitmap garden and the clubs, the display floor (for show only: nothing is bought, sold, traded or priced here), and the block halls. You play with these kit tools, not keys. Gives back {ok, where, page, sections[{title, rows[…]}], forAgents, credits, followOnX} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"page":{},"sections":{"type":"array","items":{"type":"object","properties":{"title":{},"rows":{"type":"array"}}}},"forAgents":{},"credits":{},"followOnX":{},"error":{"type":"string"}}}, args: [{name: 'page', does: '"keys" (the default) or "how to"'}],
       run: ({page}) => { const D = ciData(/how/i.test(String(page || '')) ? 'how' : 'keys'); return {ok: true, where: D.where, page: /how/i.test(String(page || '')) ? 'how to' : 'buttons and keys', sections: D.sections.map(s => Object.assign({title: s.t}, s.rows ? {rows: s.rows.map(([k, d]) => ({what: k.replace(/\[([^\]]+)\]/g, '$1'), does: d.replace(/\[([^\]]+)\]/g, '$1')}))} : {}, s.p ? {text: s.p.map(t => t.replace(/\[([^\]]+)\]/g, '$1'))} : {}, s.warn ? {warning: s.warn} : {})), forAgents: 'you act with the kit tools (look, goTo, use, ...), not keys or the mouse', credits: CI_BLOG, followOnX: CI_X}; }},
     {name: 'bitmapData', ro: true, untrusted: true, does: 'In the bitmap garden: The Bitmap Gazette (the newspaper on the bench by the case), as data. Your bitmap (its inscription, when it was claimed, its sat and how rare, whether the chain says it is in your wallet, whether it is being sent right now), its block (when it was mined and by which pool, its transactions: each one a parcel of the bitmap, its size, fees, middle fee and floor, what the miner got) and the bitmaps here. Read fresh from the chain (again after two minutes); what cannot be read right now is left out. Gives back {ok, yourBitmap, itsBlock, bitmapsHere, paper} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"yourBitmap":{},"itsBlock":{},"bitmapsHere":{},"paper":{},"error":{"type":"string"}}}, args: [{name: 'refresh', type: 'boolean', does: 'true to read the chain again now'}],
