@@ -367,11 +367,18 @@ function shordRules(pid, here) {
   })().catch(e => { shRules.delete(pid); throw e; }));
   return shRules.get(pid);
 }
+// every transaction of a block, in order, read by the Quantum Vault Read (its outputs' locks), from the block's own bytes
+function blockTxs(X) {
+  let p = 80; const f = X[p++], n = f < 253 ? f : f === 253 ? X[p++] | X[p++] << 8 : (p += 4, X[p - 4] | X[p - 3] << 8 | X[p - 2] << 16 | X[p - 1] << 24) >>> 0;
+  const L = []; for (let t = 0; t < n && p < X.length; t++) { const T = QV.readTx(X, p); L.push(T); p = T.end; }
+  return L;
+}
 async function shieldedIn(X, scan, here) {
-  const pieces = []; let part = false;
+  const pieces = []; let part = false, L = null;
   for (const r of scan.txs) {
     if (!r || !r.n || !r.ins.some(i => i.child)) continue;
-    let T = null; try { T = QV.readTx(X, r.a); } catch (e) { continue; }
+    if (!L) { try { L = blockTxs(X); } catch (e) { return {v: SH_V, read: 'part', pieces}; } }
+    const T = L[r.n]; if (!T) continue;
     if (!T.outs.some(o => o.spk[1] - o.spk[0] === 34 && Buffer.from(X.subarray(o.spk[0], o.spk[1])).toString('hex') === NUMS_SPK)) continue;
     for (const i of r.ins) {
       if (!i.child) continue;
