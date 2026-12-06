@@ -4,7 +4,7 @@
 // halls, and what it sends to the graphics card. Nothing is changed anywhere.
 'use strict';
 const {chromium} = require('playwright-core');
-const H = +(process.env.BLOCK || 979000), RUN_S = 75, STAND_S = 8, AFTER = require('path').join(__dirname, 'bc-after.html');
+const MODE = process.argv[2] || 'measure', H = +(process.env.BLOCK || 979000), RUN_S = 75, STAND_S = 8, AFTER = require('path').join(__dirname, 'bc-after.html');
 const serveAfter = cx => cx.route(u => u.href.startsWith('https://ordportal.com/test/block-cube.html'), r => r.fulfill({path: AFTER, contentType: 'text/html; charset=utf-8'}));
 const INIT = `(() => {
   const M = window.__m = {up: [], mip: [], sh: [], fr: [], loaf: [], long: [], draws: 0, reads: 0, real: !!window.__REAL};
@@ -36,15 +36,17 @@ const INIT = `(() => {
   try { new PerformanceObserver(l => { for (const e of l.getEntries()) M.loaf.push({s: Math.round(e.startTime), d: Math.round(e.duration), b: Math.round(e.blockingDuration || 0), sc: (e.scripts || []).map(x => [x.invoker || '', x.sourceFunctionName || '', Math.round(x.duration)])}); }).observe({type: 'long-animation-frame', buffered: true}); } catch (e) {}
   try { new PerformanceObserver(l => { for (const e of l.getEntries()) M.long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({type: 'longtask', buffered: true}); } catch (e) {}
 })();`;
+const say = (k, v) => console.log('SAY ' + k + ' ' + JSON.stringify(v));
+const limit = (p, ms, what) => Promise.race([p, new Promise(r => setTimeout(() => r({timedOut: what}), ms))]);
 const q = (a, p) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.floor(s.length * p))] * 10) / 10; };
 (async () => {
   const b = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-accelerated-2d-canvas']});
+  if (MODE === 'measure') {
   const cx = await b.newContext({viewport: {width: 1280, height: 720}, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'});
   await cx.addInitScript(INIT); await serveAfter(cx);
   const pg = await cx.newPage(), cdp = await cx.newCDPSession(pg), errs = [];
   pg.on('pageerror', e => errs.push(String(e).slice(0, 200)));
-  const say = (k, v) => console.log('SAY ' + k + ' ' + JSON.stringify(v));
-  const run = async (name, args) => pg.evaluate(async ([n, a]) => { try { const v = await window.agent[n](a); return v && typeof v === 'object' ? {ok: v.ok, error: v.error} : v; } catch (e) { return {threw: String(e)}; } }, [name, args || {}]);
+  const run = async (name, args) => limit(pg.evaluate(async ([n, a]) => { try { const v = await window.agent[n](a); return v && typeof v === 'object' ? {ok: v.ok, error: v.error} : v; } catch (e) { return {threw: String(e)}; } }, [name, args || {}]), 120000, name);
   await pg.goto('https://ordportal.com/test/block-cube.html?v=' + Date.now(), {waitUntil: 'domcontentloaded', timeout: 120000});
   for (let i = 0; i < 90; i++) { await pg.waitForTimeout(1000); if (await pg.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
   say('walk in', await run('walkIn', {height: H}));
@@ -145,18 +147,19 @@ const q = (a, p) => { if (!a.length) return null; const s = a.slice().sort((x, y
   const ncross = Math.max(1, M.cross.length), xb = {}; for (const k in M.xb) xb[k] = [Math.round(M.xb[k][0] / ncross * 10) / 10, Math.round(M.xb[k][1] / ncross * 10) / 10];
   say('inside each doorway (calls, ms; averaged over the doorways)', xb);
   { const by = {}; for (const m of M.md.filter(m => m[0] >= rs)) { const e = by[m[1]] || (by[m[1]] = {times: 0, squares: 0, ms: 0, most: 0}); e.times++; e.squares += m[2]; e.ms += m[3]; e.most = Math.max(e.most, m[3]); } for (const k in by) by[k].ms = Math.round(by[k].ms); say('smaller copies remade only where changed, while walking (sheet: times, squares, ms, most ms at once)', by); }
-  // ---- part 2: a real look (drawn for real, in software), after and before, from the same spot ----
-  for (const [name, after] of [['after', true], ['before', false]]) {
+  }
+  // ---- part 2: a real look (drawn for real, in software), from the same spot (its own GitHub machine) ----
+  for (const [name, after] of MODE === 'measure' ? [] : [[MODE, MODE === 'after']]) {
     const c2 = await b.newContext({viewport: {width: 800, height: 450}, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'});
     await c2.addInitScript('window.__REAL = true;'); await c2.addInitScript(INIT); if (after) await serveAfter(c2);
     const p2 = await c2.newPage(), d2 = await c2.newCDPSession(p2), e2 = []; p2.on('pageerror', e => e2.push(String(e).slice(0, 200)));
     const t1 = Date.now();
     await p2.goto('https://ordportal.com/test/block-cube.html?v=' + Date.now(), {waitUntil: 'domcontentloaded', timeout: 120000});
     for (let i = 0; i < 120; i++) { await p2.waitForTimeout(1000); if (await p2.evaluate(() => !!window.agent && typeof cur !== 'undefined' && !!cur)) break; }
-    await p2.evaluate(async h => { try { await window.agent.walkIn({height: h}); } catch (e) {} }, H + 1);
+    say('look ' + name + ': walk in', await limit(p2.evaluate(async h => { try { const v = await window.agent.walkIn({height: h}); return v && v.ok; } catch (e) { return String(e); } }, H + 1), 150000, 'walkIn'));
     for (let i = 0; i < 150; i++) { await p2.waitForTimeout(2000); if (await p2.evaluate(() => { try { return room.rooms.every(R => R && R.ready); } catch (e) { return false; } })) break; }
     await p2.evaluate(() => { const C = room.rooms[1]; room.p.x = 0; room.p.z = C.z0 - 5; room.p.vx = room.p.vz = 0; room.p.yaw = 0; room.p.pitch = -.05; });
-    await p2.waitForTimeout(90000);
+    await p2.waitForTimeout(75000);
     const chk = await p2.evaluate(() => {
       const out = {};
       if (typeof mipDirty === 'function') { mipDirty(artTex, ATLAS, ATLAS, 64, artDirtyR.splice(0)); mipDirty(nearTex, NEAR, NEAR, 256, near.rects.splice(0)); }
