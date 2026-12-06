@@ -4837,8 +4837,40 @@ function mvPerson() {
   MV.busyKey = key; MV.busy = (async () => { const H = await BCH.make(ppLook(L)); for (let w = 0; w < 400 && !BCH.loaded(H); w++) await new Promise(r => setTimeout(r, 50)); if (MV.H && MV.H !== H) BCH.drop(MV.H); MV.H = H; MV.look = key; MV.busy = null; return H; })().catch(() => { MV.busy = null; return null; });
   return MV.busy;
 }
-// one picture of them doing it, t seconds in, turned yaw, into the canvas (drawn off screen, as the people's portraits are)
-function mvFrame(H, clip, t, yaw, cv) {
+// (6 Dec 2026) how far a move reaches, so the camera keeps all of it in the picture (hands in the air too): the person is posed at
+// 32 moments of the move and every joint is looked at from all round (the picture can be turned). The camera stays where it was for
+// a move that fits; for one that doesn't, it steps back (and its aim rises) only as far as that move needs
+function mvReach(H, clip) {
+  const K = MV.reach || (MV.reach = new Map()), key = MV.look + '|' + clip; if (K.has(key)) return K.get(key);
+  const ht = (H.meta && H.meta.heightM) || 1.75, d = (BCH.clip(clip) || {}).dur || 4, names = BCH.boneNames(), P = [];
+  for (let k = 0; k < 32; k++) {
+    BCH.pose(H, 1 / 25, {at: [0, 0, 0], yaw: 0, vel: [0, 0], still: true, emote: clip, emoteN: 1, emoteT: d * k / 32});
+    for (const nm of names) { const q = BCH.boneAt(H, nm); if (!q) continue; const [x, y, z] = q.p;
+      P.push([x, y + (nm === 'Head' ? .1 : /Hand|Foot|Toe/.test(nm) ? .03 : .015) * ht, z]); if (/Foot|Toe/.test(nm)) P.push([x, y - .03 * ht, z]); }   // (the top of the head, a fingertip or a sole is a little past its joint)
+  }
+  K.set(key, P); if (K.size > 40) K.delete(K.keys().next().value);
+  return P;
+}
+const MV_YAWS = [0, 1, 2, 3, 4, 5, 6, 7].map(k => k * Math.PI / 4);
+function mvFit(H, clip, aspect) {
+  const F = MV.fit || (MV.fit = new Map()), key = MV.look + '|' + clip + '|' + aspect.toFixed(2); if (F.has(key)) return F.get(key);
+  const ht = (H.meta && H.meta.heightM) || 1.75, P = mvReach(H, clip), PR = persp(.62, aspect, .1, 30);
+  const inside = (D, ty) => { for (const yaw of MV_YAWS) { const M = mul(PR, look([-D * Math.sin(yaw), ty + .08 * ht, D * Math.cos(yaw)], [0, ty, 0]));
+    for (const p of P) { const w = M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15]; if (w <= 0) return false;
+      if (Math.abs((M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12]) / w) > .92 || Math.abs((M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13]) / w) > .92) return false; } } return true; };
+  let lo = 9, hi = -9; for (const p of P) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }
+  let cam = {D: 2.05 * ht, ty: .5 * ht};   // (as it always was)
+  if (!inside(cam.D, cam.ty)) {
+    const mid = Math.max(.5 * ht, (lo + hi) / 2); cam = null;
+    for (let D = 2.05 * ht * 1.03; D <= 2.05 * ht * 2.5 && !cam; D *= 1.03) for (let k = 0; k <= 4 && !cam; k++) { const ty = .5 * ht + (mid - .5 * ht) * k / 4; if (inside(D, ty)) cam = {D, ty}; }
+    if (!cam) cam = {D: 2.05 * ht * 2.5, ty: mid};
+  }
+  F.set(key, cam); if (F.size > 80) F.delete(F.keys().next().value);
+  return cam;
+}
+// one picture of them doing it, t seconds in, turned yaw, into the canvas (drawn off screen, as the people's portraits are); cam: where the
+// camera stands for this move (mvFit), or as it always was
+function mvFrame(H, clip, t, yaw, cv, cam) {
   const W = cv.width, Hh = cv.height;
   if (!MV.fb || MV.w !== W || MV.h !== Hh) {
     if (MV.fb) { gl.deleteFramebuffer(MV.fb.f); gl.deleteRenderbuffer(MV.fb.c); gl.deleteRenderbuffer(MV.fb.d); }
@@ -4849,7 +4881,7 @@ function mvFrame(H, clip, t, yaw, cv) {
     MV.fb = {f, c, d}; MV.w = W; MV.h = Hh; MV.px = new Uint8Array(W * Hh * 4); MV.im = null;
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, MV.fb.f); gl.viewport(0, 0, W, Hh); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const ht = (H.meta && H.meta.heightM) || 1.75, D = 2.05 * ht, eye = [-D * Math.sin(yaw), .58 * ht, D * Math.cos(yaw)], VP = mul(persp(.62, W / Hh, .1, 30), look(eye, [0, .5 * ht, 0]));   // (turned: the camera goes round them; turning the person would make them step round, as people turning on the spot do)
+  const ht = (H.meta && H.meta.heightM) || 1.75, D = cam ? cam.D : 2.05 * ht, ty = cam ? cam.ty : .5 * ht, eye = [-D * Math.sin(yaw), ty + .08 * ht, D * Math.cos(yaw)], VP = mul(persp(.62, W / Hh, .1, 30), look(eye, [0, ty, 0]));   // (turned: the camera goes round them; turning the person would make them step round, as people turning on the spot do)
   BCH.pose(H, 1 / 25, {at: [0, 0, 0], yaw: 0, vel: [0, 0], still: true, emote: clip, emoteN: 1, emoteT: t});
   BCH.draw([H], VP, eye, {port: true, fog: 0});
   gl.readPixels(0, 0, W, Hh, gl.RGBA, gl.UNSIGNED_BYTE, MV.px);
@@ -4869,13 +4901,19 @@ function mvPlay(cv, id, o) {
     const L = await mvClips(id), H = L && await mvPerson();
     if (!L || !H) { if (cv.isConnected && o.fail) o.fail(); return; }
     const span = c => { const d = (BCH.clip(c.name) || {}).dur || 4; return d * Math.max(1, Math.ceil(4 / d)); };
-    let last = 0, i = 0, t0 = performance.now(), told = -1;
+    let last = 0, i = 0, t0 = performance.now(), told = -1, cam = null;
     const step = now => {
       if (!cv.isConnected) return;
       if (now - last >= 40 && !(o.hidden && o.hidden())) {
+        const dt = last ? Math.min(.2, (now - last) / 1000) : 0;
         last = now; let t = (now - t0) / 1000; if (L.length > 1 && t >= span(L[i])) { i = (i + 1) % L.length; t0 = now; t = 0; }
         if (told !== i) { told = i; o.move = {title: L[i].title, i, n: L.length}; if (o.info) o.info(L[i].title, i, L.length); }
-        try { mvFrame(H, L[i].name, t, o.yaw, cv); o.drawn = true; if (o.ready) { o.ready(); o.ready = null; } } catch (e) { if (o.fail) o.fail(); return; }
+        try {
+          // (6 Dec 2026) the camera for this move (all of it in the picture), eased to over about half a second when the move changes
+          const want = mvFit(H, L[i].name, cv.width / cv.height);
+          if (!cam) cam = {D: want.D, ty: want.ty}; else { const k = Math.min(1, dt * 6); cam.D += (want.D - cam.D) * k; cam.ty += (want.ty - cam.ty) * k; }
+          mvFrame(H, L[i].name, t, o.yaw, cv, cam); o.drawn = true; if (o.ready) { o.ready(); o.ready = null; }
+        } catch (e) { if (o.fail) o.fail(); return; }
       }
       requestAnimationFrame(step);
     };
