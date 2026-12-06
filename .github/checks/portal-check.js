@@ -14,6 +14,12 @@
       every script file a page loads from this repository (and every .js file under vendor/) must be there and must read too.
       Scripts are only read here (parsed), never run. A module (a script with import or export) is read as one. Blocks of
       other types (a page's own data) are left alone.
+   And since 6 December 2026, one more, so that the portal stays easy for AI agents as it keeps changing:
+   5. A page an agent can no longer find or use. Every page (and its test copy) keeps its agent kit (window.agent), its
+      ai-agents note in the head and its link to llms.txt; every live page is in sitemap.xml and llms.txt; and the free Agent
+      Blockhall MCP tool's tools are the same in its code, its manifest.json, its README and llms.txt. Pages that only send you
+      on (a redirect) or prove the site to a search engine are left out. What a page lacked on 6 Dec 2026 is noted in
+      AGENT_OK below, so the check starts from how things are and only fails on something new going missing.
    Every page is checked, the test copies in test/ too (29 Nov 2026).
    It reads only the files in this repository; it changes nothing. © 2026 bitmap22. All rights reserved. */
 'use strict';
@@ -82,5 +88,29 @@ for (const [f, n] of Object.entries(base.isTrusted)) {
   const k = (fs.readFileSync(p, 'utf8').match(/isTrusted/g) || []).length;
   if (k < n) bad.push(f + ': ' + k + ' person-only checks (isTrusted), fewer than the ' + n + ' in baseline.json');
 }
+// 5. agent-friendly: every page an agent can find and use (6 Dec 2026)
+const AGENT_OK = {'legal.html': ['hidden note', 'page description']};   // (what a page lacked when this check began, on purpose: the terms are words, not a tool)
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), llms = read('llms.txt'), sitemap = read('sitemap.xml');
+const plain = f => { const s = read(f); return /http-equiv=["']refresh["']/i.test(s) || /^google[0-9a-f]+\.html$/.test(path.basename(f)) || s.length < 2000; };   // (a redirect, or a search engine's proof file)
+const ok = (f, what) => (AGENT_OK[f.replace(/^test\//, '')] || []).includes(what);
+for (const f of pages.filter(f => !f.startsWith('agent-blockhall-mcp/') && !plain(f) && (!f.startsWith('test/') || fs.existsSync(path.join(ROOT, f.slice(5)))))) {   // (a test-only page, such as a design board, has no live page to keep in step with)
+  const s = read(f), live = !f.startsWith('test/'), url = 'https://ordportal.com/' + (f === 'index.html' ? '' : f);
+  if (!/window\.agent\s*=/.test(s)) bad.push(f + ': no agent kit (window.agent): an AI agent can no longer use this page');
+  if (!/<meta name="ai-agents"/.test(s)) bad.push(f + ': no ai-agents note in its head');
+  if (!/href="[^"]*llms\.txt"/.test(s)) bad.push(f + ': no link to llms.txt, the guide for AI agents');
+  if (!/id="for-ai-agents"/.test(s) && !ok(f, 'hidden note')) bad.push(f + ': no note for AI agents in the page (id="for-ai-agents")');
+  if (!/<script\b[^>]*type=["']application\/ld\+json["']/.test(s) && !ok(f, 'page description')) bad.push(f + ': no page description for search engines and agents (application/ld+json)');
+  if (live && !sitemap.includes('<loc>' + url + '</loc>')) bad.push(f + ': not in sitemap.xml, so search engines and agents reading it miss this page');
+  if (live && f !== 'index.html' && !llms.includes(url)) bad.push(f + ': not in llms.txt, the guide for AI agents');
+}
+{ // the free MCP tool: the same tools in its code, its manifest, its README and the guide
+  const code = read('agent-blockhall-mcp/server/index.js'), i = code.indexOf('const TOOLS = ['), j = code.indexOf('\n];', i);
+  const tools = i >= 0 ? [...code.slice(i, j).matchAll(/\{name: '([A-Za-z]+)', title: /g)].map(m => m[1]) : [];
+  if (!tools.length) bad.push('agent-blockhall-mcp/server/index.js: its list of tools (const TOOLS = [...]) could not be read');
+  const man = JSON.parse(read('agent-blockhall-mcp/manifest.json')).tools.map(t => t.name), readme = read('agent-blockhall-mcp/README.md');
+  for (const t of tools) { if (!man.includes(t)) bad.push('agent-blockhall-mcp/manifest.json: no ' + t + ' (the tool has it)'); if (!new RegExp('`' + t + '`').test(readme)) bad.push('agent-blockhall-mcp/README.md: ' + t + ' is not named'); if (!new RegExp('\\b' + t + '\\b').test(llms)) bad.push('llms.txt: the MCP tool\'s ' + t + ' is not named'); }
+  for (const t of man) if (!tools.includes(t)) bad.push('agent-blockhall-mcp/manifest.json: ' + t + ' is listed, but the tool has no such tool');
+  count.tools = tools.length;
+}
 if (bad.length) { console.log('The portal check found ' + bad.length + ' problem' + (bad.length === 1 ? '' : 's') + ':\n- ' + bad.join('\n- ')); process.exit(1); }
-console.log('The portal check passed: ' + pages.length + ' pages, every frame locked or noted, every picture address checked or noted, the agent kit\'s person-only list whole, no person-only check removed, and every script reads (' + count.inline + ' scripts in the pages, ' + count.files + ' script files, ' + count.data + ' data blocks).');
+console.log('The portal check passed: ' + pages.length + ' pages, every frame locked or noted, every picture address checked or noted, the agent kit\'s person-only list whole, no person-only check removed, every page findable and usable by AI agents (the MCP tool\'s ' + count.tools + ' tools listed alike), and every script reads (' + count.inline + ' scripts in the pages, ' + count.files + ' script files, ' + count.data + ' data blocks).');
