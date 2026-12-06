@@ -59,7 +59,12 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
     const it = await pg.evaluate(() => { const p = room.p; let best = null, bd = 9; for (const [, x] of room.fl || []) { if (!x || !x.w) continue; const d = Math.hypot(x.w[0] - p.x, x.w[2] - p.z); if (d < bd && d > .8) { bd = d; best = x.w; } } return best; });
     const k = await pg.evaluate(AIM, it); await pg.waitForTimeout(700); await trig(); await pg.waitForTimeout(5000);
     say(name, await pg.evaluate(a => ({aimed: a, ar: !!HX.ar, see: hxSee(), holding: !!HX.hold, P: HX.hold && HX.hold.P.map(v => +v.toFixed(2)), eye: room.view.eye.map(v => +v.toFixed(2)), dir: room.view.dir.map(v => +v.toFixed(2)), panels: HX.panels.map(p => [p.kind, p.P && p.P.map(v => +v.toFixed(2))])}), k));
+    // turn your head to look at it (a person looks at what came to them): the parcel and its tablet, between them
+    await pg.evaluate(() => { const P = HX.hold.P, pn = HX.panels.find(q => q.kind === 'card'), e = room.view.eye, T = pn ? [(P[0] + pn.P[0]) / 2, (P[1] + pn.P[1]) / 2, (P[2] + pn.P[2]) / 2] : P;
+      const a = Math.atan2(-(T[0] - e[0]), -(T[2] - e[2])) - (room.p.yaw - HX.o.yaw) + 0, q = window.__xr.quaternion; const yaw = Math.atan2(-(T[0] - e[0]), -(T[2] - e[2])) - HX.o.yaw; q.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)); });
+    await pg.waitForTimeout(3000);
     await shot(name.replace(/\W+/g, '-'));
+    await pg.evaluate(() => window.__xr.quaternion.set(0, 0, 0, 1));
     await pg.evaluate(() => { try { hxPutBack(); } catch (e) {} try { HX.s.end(); } catch (e) {} }); await pg.waitForTimeout(3000);
   };
   await holdTest(false, 'VR holding the coinbase');
