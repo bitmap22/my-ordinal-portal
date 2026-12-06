@@ -3384,9 +3384,22 @@ function mdlShows(t) { const how = mdlPlays(t); if (!how) return null; return ho
 // its still picture is up while the pictures inside it are checked: then() is called when they are checked fine (one per place that waits: who)
 function mdlInWait(t, who, then) { if (!mdlPlays(t) || mdlInside(t) !== undefined) return; const first = !t.mdlInW; (t.mdlInW || (t.mdlInW = {}))[who] = then; if (first) t.mdlInP.then(v => { const W = t.mdlInW; t.mdlInW = null; if (v === 'ok') for (const k in W) W[k](); }); }
 // a block hall's 3D models, drawn one at a time once the block is read (the model's own bytes, from the block itself)
+// (6 Dec 2026, bitmap22, of block 978,965's 3D model, a blank box: "1. yes") a glTF file with no shape in it at all, only movements
+// (block 978,965's holds 14 idle moves for a Mixamo skeleton, and no body) or nothing: its box says what it is, in place of a blank
+// box: "3D ANIMATION · 14 MOVES", or "3D FILE · NO SHAPE". Read from the file's own description (only read: nothing of it runs).
+function mdlNoShape(u) {
+  try {
+    let j = null; const dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    if (u.length >= 20 && dv.getUint32(0, true) === 0x46546c67 && dv.getUint32(16, true) === 0x4e4f534a) j = JSON.parse(new TextDecoder().decode(u.subarray(20, 20 + dv.getUint32(12, true))));
+    else if (/^(\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...u.subarray(0, 16)))) j = JSON.parse(new TextDecoder().decode(u));
+    if (!j || !j.asset || (j.meshes || []).length) return null;
+    const n = (j.animations || []).length, vrm = (j.extensionsUsed || []).includes('VRMC_vrm_animation');
+    return n ? {k: 'anim', a: n + (n === 1 ? ' MOVE' : ' MOVES'), b: vrm ? 'VRM · no shape' : 'no shape'} : {k: 'noshape', a: 'NO SHAPE', b: ''};
+  } catch (e) { return null; }
+}
 async function mdlBlock(B) {
   const L = B.txs.filter(t => t.mdl && !t.art && !t.mdlTry); if (!L.length) return;
-  let n = 0; for (const t of L) { t.mdlTry = 1; const png = await mdlPng(t.mdl, 256); if (png) { t.art = {ct: 'image/png', bytes: png, mdl: true}; t._k = null; n++; } }
+  let n = 0; for (const t of L) { t.mdlTry = 1; const png = await mdlPng(t.mdl, 256); if (png) { t.art = {ct: 'image/png', bytes: png, mdl: true}; t._k = null; n++; } else if (!t.word) { const w = mdlNoShape(t.mdl); if (w) { t.word = w; t._k = null; n++; const e = (t.ins || []).find(x => MDL_RE.test(x.ct || '') && !x.del), id = e && t.id + 'i' + e.i; if (id && !MDLK.has(id)) MDLK.set(id, {empty: true, moves: w.k === 'anim' ? parseInt(w.a, 10) : 0, vrm: /VRM/.test(w.b)}); } } }   // (and its tablet says what it is at once, from the block's own copy: nothing downloaded)
   if (!n) return;
   if (cur === B) loadArt(B);
   if (room) { for (const R of room.rooms) if (R) R.nl = null; near.rk = ''; room.dirty = true; }
@@ -3500,7 +3513,7 @@ async function loadArt(B) {
 }
 // one word tile: what the inscription says, in the colour of its kind, drawn at the size it will be shown (big tiles get the
 // label, the word and the detail line; small ones just the word or logo, as big as it fits)
-const WSTYLE = {brc20: ['#0b2440', '#4aa8ff', 'BRC-20'], brc2: ['#0b2440', '#4aa8ff', 'BRC2.0'], tap: ['#05303a', '#36f1ff', 'TAP'], bitmap: ['#3a0a16', '#ff3b5c', 'BITMAP'], json: ['#1d1530', '#b08cff', ''], text: ['#f1e8d4', '#2a2118', ''],
+const WSTYLE = {anim: ['#06302a', '#80ffdb', '3D ANIMATION'], noshape: ['#06302a', '#80ffdb', '3D FILE'], brc20: ['#0b2440', '#4aa8ff', 'BRC-20'], brc2: ['#0b2440', '#4aa8ff', 'BRC2.0'], tap: ['#05303a', '#36f1ff', 'TAP'], bitmap: ['#3a0a16', '#ff3b5c', 'BITMAP'], json: ['#1d1530', '#b08cff', ''], text: ['#f1e8d4', '#2a2118', ''],
   nat: ['#2a2006', '#ffd23f', 'NAT'], b420: ['#2c0a2a', '#ff4ff0', 'BRC-420'], crc20: ['#0c2a0a', '#7cff6b', 'CRC-20'], rune2: ['#3a1d52', '#e0aaff', 'NEW RUNE'], rune3: ['#2b1046', '#b56bff', 'RUNE MINT'], rune4: ['#170828', '#8a4fd8', 'RUNE MOVE'], rune5: ['#1a1424', '#9b8bb4', 'RUNE MESSAGE'], rune6: ['#2a0a16', '#ff5a7a', 'BROKEN RUNES'], rune7: ['#2a1a06', '#ffd36b', 'RUNE GIFT'], alk: ['#2a1206', '#ff7a45', 'ALKANES'], cp: ['#120c22', '#b08cff', 'COUNTERPARTY'], src20: ['#062a26', '#2fe0c0', 'SRC-20'], s721: ['#24102a', '#ff8ad8', 'SRC-721'], s101: ['#0a1c2c', '#6fd0ff', 'SRC-101']};
 // ALKANES on a tile. Ten alkane tokens are named after real alkanes and carry the real formula as their symbol on the chain
 // (METHANE CH4 to OCTANE C8H18 are alkanes 2:16 to 2:23, then nonane C9H20 is 2:195 and DECANE C10H22 is 2:224). Each of those
@@ -21558,6 +21571,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (t.art && t.art.mdl && !t.cat21 && !t.labitbu) o.shows = mdlShows(t) ? 'its 3D model' + (shapeOf(t) ? ' (' + shapeOf(t) + ')' : '') + ', as a picture on its box drawn here from the model (hold it: the model itself is shown on the tablet from its file, ' + (mdlShows(t) === 'move' ? 'playing its own moves' + (mdlInside(t) === 'ok' ? ' and turning slowly' : '') : 'turning slowly') + '; then viewBig() shows it large, look({picture: true}) gives you a picture of it and turnBig() turns it)' : stlOf(t) ? 'its 3D model (' + shapeOf(t) + '), as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; turnBig() turns it)' : 'its 3D model, as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; VIEW BIG turns it in ordinals.com\'s own viewer, for the person at your screen: the kit cannot see inside that)';
     else if (stlOf(t)) o.shows = 'its 3D model (' + shapeOf(t) + '): hold it and the model itself is shown on your tablet from its file, turning slowly; viewBig() and look({picture: true}) show it large, and turnBig() turns it';
     if ((t.cat21 || t.labitbu) && t.art) o.shows = (t.cat21 ? 'its CAT-21 cat' : 'its Labitbu') + ', a picture on its box: hold it, then viewBig() and look({picture: true}) to see it';
+    if (t.word && (t.word.k === 'anim' || t.word.k === 'noshape')) o.shows = 'its 3D file, which has no shape of its own to show: ' + (t.word.k === 'anim' ? 'movements only (' + t.word.a.toLowerCase() + (/VRM/.test(t.word.b) ? ', a VRM animation' : '') + ')' : 'nothing in it to draw') + ', so its box says so in words (3D ' + (t.word.k === 'anim' ? 'ANIMATION' : 'FILE') + ')';   // (6 Dec 2026)
     { const K = (t.ordIds || []).map(mdlKindOf).find(x => x && (x.ptr || x.empty)); if (K) o.shows = K.empty ? 'its 3D file: ' + mdlEmptyWords(K) : 'its 3D model file only points to inscription ' + K.ptr.id + ': that model is shown on your tablet and in viewBig()'; }
     if (t.ins && t.ins.length) o.inscriptions = t.ins.map(x => x.ct);
     o.kindsReadFrom = typeof t.op === 'bigint' ? 'ordpool.space' : t.sc != null ? (t.live ? 'the transaction itself' : 'the block itself') : 'mempool.space tags';   // (where its kinds were read, as its card says)
