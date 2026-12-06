@@ -7,18 +7,22 @@
    What each says is only ever what it said: nothing is guessed. A site that answers in 2.5 seconds or more is slow (the
    portal's tools ask the next site after 2.5 seconds); a site 2 or more blocks behind the others is behind.
    GitHub's computers ask the same, about once an hour, and keep a week of it (the source-health branch of the portal's own
-   repository): record() and summarise() read that. The same file is for the portal's Source Health page, the free Agent
-   Blockhall MCP tool and that hourly check. No other packages.
+   repository): record() and summarise() read that, and latest() reads their last check in full. The same file is for the portal's
+   Source Health page, the free Agent Blockhall MCP tool and that hourly check. (6 Dec 2026) Only GitHub's hourly check asks the
+   sites (check()): the page and the MCP tool read what it saved, so nobody else can use them to send calls to the sites.
+   No other packages.
    © 2026 bitmap22. All rights reserved. Free to use under the Agent Blockhall MCP tool's licence (LICENCE, in this folder's parent). */
 (function (root, make) {
   if (typeof module === 'object' && module.exports) module.exports = make();
   else root.SourceHealth = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const SLOW_MS = 2500, WAIT_MS = 15000, KEEP_HOURS = 168;
   const RECORD_URLS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/source-health/week.json',
     'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@source-health/week.json'];   // (the second is a copy that can be some hours old)
+  const LATEST_URLS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/source-health/latest.json',
+    'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@source-health/latest.json'];
 
   const height = t => { const n = Number(String(t).trim()); return Number.isInteger(n) && n > 0 ? n : null; };
   const json = t => JSON.parse(t);
@@ -193,10 +197,11 @@
     const first = Math.min(...rec.checks.map(k => k.t));
     return {from: 'GitHub\'s computers (about once an hour)', checks: rec.checks.length, since: new Date(first * 1000).toISOString(), lastCheck: new Date(now * 1000).toISOString(), sites};
   }
-  // the record itself, read from the portal's repository
+  // the record itself, read from the portal's repository (latest: GitHub's last check, in full, as check() gives it)
+  const latest = opt => record(Object.assign({}, opt, {urls: LATEST_URLS}));
   async function record(opt) {
     let err = null;
-    for (const u of RECORD_URLS) {
+    for (const u of opt && opt.urls || RECORD_URLS) {
       const r = await ask(u + (u.includes('raw.githubusercontent') ? '?t=' + Math.floor(Date.now() / 60000) : ''), Object.assign({}, opt, {wait: 20000}));
       if (r.http === 200) { try { const rec = json(new TextDecoder().decode(r.bytes)); rec.readFrom = u; return rec; } catch (e) { err = new Error('the record could not be read'); } }
       else err = new Error(r.failed || 'http ' + r.http + ' for the record');
@@ -213,7 +218,7 @@
       if (up && r.behind >= 2) out.push({trouble: true, site: s.site, says: s.site + ' is ' + fmt(r.behind) + ' blocks behind, from ' + here + ': it doesn\u2019t know about the newest ' + fmt(r.behind) + ' blocks yet, so its answers about them are out of date.'});
       if (r && r.sameAs && r.sameAs.same === false) out.push({trouble: true, site: s.site, says: s.site + '\u2019s copy of inscription #0 is not the same as ' + r.sameAs.site + '\u2019s.'});
       if (r && r.state === 'slow') out.push({trouble: true, site: s.site, says: s.site + ' took ' + fmt(r.ms) + ' ms to answer ' + here + ': the tools ask the next site after 2.5 seconds.'});
-      if (r && !up) out.push({trouble: true, site: s.site, says: s.site + ' is not answering ' + here + ' now (' + r.words + '). The tools ask its back-ups instead' + (s.group === 'Names' || /only site/.test(s.what) ? ', where there is one.' : '.')});
+      if (r && !up) out.push({trouble: true, site: s.site, says: s.site + ' is not answering ' + here + (/GitHub/.test(here) ? ' at their last check' : ' now') + ' (' + r.words + '). The tools ask its back-ups instead' + (s.group === 'Names' || /only site/.test(s.what) ? ', where there is one.' : '.')});
       if (up && dy && dy.refused && w.last && w.last.state === 'refused') out.push({trouble: true, site: s.site, says: s.site + ' answers ' + here + ' but refused GitHub\u2019s computers at their last check. A site can answer one computer and refuse another: if it refuses you, ask its back-ups.'});
       else if (wk && wk.checks && wk.answered < wk.checks) out.push({trouble: true, site: s.site, says: 'From GitHub\u2019s computers, ' + s.site + ' answered ' + fmt(wk.answered) + ' of ' + fmt(wk.checks) + ' checks this week' + (wk.lastTrouble ? ' (the last time it didn\u2019t: ' + when(wk.lastTrouble.at) + ', ' + wk.lastTrouble.was + ')' : '') + '.'});
       if (wk && wk.behind && !(up && r.behind >= 2)) out.push({trouble: true, site: s.site, says: 'From GitHub\u2019s computers, ' + s.site + ' was behind in ' + fmt(wk.behind) + ' of ' + fmt(wk.checks) + ' checks this week' + (wk.mostBehind > 0 ? ', at most ' + fmt(wk.mostBehind) + ' blocks' : '') + '.'});
@@ -227,5 +232,5 @@
 
   const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE). What each site said is its own answer.';
   const site = name => SITES.find(s => s.site === name);
-  return {VERSION, SITES: SITES.map(({read, ...s}) => s), CHAINS, SLOW_MS, WAIT_MS, KEEP_HOURS, RECORD_URLS, LICENCE, FEE_SITES, check, probe, judge, words, findings, addToRecord, summarise, record, site, fees};
+  return {VERSION, SITES: SITES.map(({read, ...s}) => s), CHAINS, SLOW_MS, WAIT_MS, KEEP_HOURS, RECORD_URLS, LATEST_URLS, LICENCE, FEE_SITES, check, probe, judge, words, findings, addToRecord, summarise, record, latest, site, fees};
 });

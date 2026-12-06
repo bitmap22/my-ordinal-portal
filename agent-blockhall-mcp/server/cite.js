@@ -169,7 +169,7 @@
     const list = changed.map(c => c.what + ': the link says ' + short(c.then) + ', now ' + short(c.now)).join('; ');
     const core = 'the fingerprint of ' + TOOLS[now.tool].coreName, cited = '(the link says it was checked ' + when(then.at) + ')';
     const words = (same ? 'The same as the link says ' + cited + ': ' + core + ' matches it, and so does every fact'
-      : coreSame ? 'Checked again now ' + cited + ': ' + core + ' matches the link' + (list ? ', but ' + list : '')
+      : coreSame ? (TOOLS[now.tool].againWord || 'Checked again now') + ' ' + cited + ': ' + core + ' matches the link' + (list ? ', but ' + list : '')
       : 'Not as the link says ' + cited + ': ' + core + ' is different now' + (list ? '. ' + list : ''))
       + (notReadNow.length ? '. Not read this time (a site did not answer): ' + notReadNow.map(c => c.what).join(', ') : '') + (linkOnly.length ? '. The link also names ' + linkOnly.length + (linkOnly.length === 1 ? ' fact' : ' facts') + ' this check does not have (their names are under untrusted.linkOnly)' : '') + '. Anyone can write a link: only what was found now is the portal\u2019s own check.';
     return {same, coreSame, answer: same ? 'same' : coreSame && !changed.length ? 'same core, some facts not read now' : 'changed', citedAt: then.at, checkedAgainAt: now.at, fingerprintThen: then.fingerprint, fingerprintNow: now.fingerprint, changed, notReadNow, ...(linkOnly.length ? {untrusted: {linkOnly}} : {}), words};
@@ -190,7 +190,7 @@
     mount.textContent = ''; mount.classList.remove('hidden');
     mount.appendChild(el('h2', null, 'Cite this check'));
     if (c.comparedWith) { const k = c.comparedWith, b = el('div', 'citeback ' + (k.same ? 'same' : k.answer === 'changed' ? 'changed' : 'part')); b.appendChild(el('b', null, k.same ? 'SAME' : k.answer === 'changed' ? 'CHANGED' : 'SAME CORE')); b.appendChild(el('span', null, ' ' + k.words)); mount.appendChild(b); }
-    mount.appendChild(el('p', 'small', 'A link to this check as it is now: ' + c.of + ', checked ' + when(c.at) + (c.sources.length ? ' from ' + c.sources.join(', ') : '') + '. Its fingerprint, ' + c.fingerprint + ', is of ' + c.fingerprintOf + '. Opening the link makes the check again and says whether it is the same, or what changed.'));
+    mount.appendChild(el('p', 'small', 'A link to this check as it is now: ' + c.of + ', checked ' + when(c.at) + (c.sources.length ? ' from ' + c.sources.join(', ') : '') + '. Its fingerprint, ' + c.fingerprint + ', is of ' + c.fingerprintOf + '. ' + (TOOLS[tool].opening || 'Opening the link makes the check again and says whether it is the same, or what changed.')));
     const row = el('div', 'citerow'), inp = el('input'); inp.readOnly = true; inp.value = c.link; inp.setAttribute('aria-label', 'The link to cite'); inp.addEventListener('focus', () => inp.select());
     const btn = el('button', null, 'Copy the link'); btn.type = 'button';
     btn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(c.link); btn.textContent = 'Copied'; } catch (e) { inp.focus(); inp.select(); btn.textContent = 'Press Ctrl+C'; } setTimeout(() => { btn.textContent = 'Copy the link'; }, 2000); });

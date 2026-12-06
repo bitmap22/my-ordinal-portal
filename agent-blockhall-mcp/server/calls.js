@@ -187,11 +187,11 @@
     });
   }
   // one call of one site: asked once; asked once more after a rest if the site asked us to slow down or put up a robot check
-  async function one(c, site, opt) {
+  async function one(c, site, opt, last) {
     const url = urlOf(c, site), out = {call: c.id, site, group: c.group, what: c.what, asked: url};
     if (c.needs && known[c.needs] == null) return Object.assign(out, {state: 'not asked', note: 'what it needs to ask for is not known yet'});
     let r = c.ws ? await askWs(url, c, opt) : await askHttp(url, c, opt), again = false;
-    if (!c.ws && (r.http === 429 || r.http === 403 || r.http === 503)) {
+    if (!c.ws && !last && (r.http === 429 || r.http === 403 || r.http === 503)) {
       const rest = r.http === 429 && /^\d+$/.test(r.retryAfter || '') ? Math.min(60, +r.retryAfter) * 1000 : 15000;
       await sleep(rest); r = await askHttp(url, c, opt); again = true;
     }
@@ -214,14 +214,21 @@
     await Promise.all([...jobs.entries()].map(async ([site, cs]) => {
       for (let i = 0; i < cs.length; i++) { if (i) await sleep(SITES[site].gap || 1000); const r = await one(cs[i], site, opt); r.words = words(r); got.set(keyOf(cs[i], site), r); if (opt.progress) opt.progress(++n, of, r); }
     }));
+    // (6 Dec 2026) a call a robot check or "slow down" stopped twice is asked once more at the end, after that site's other calls:
+    // ordinals.com's robot check can stop the first ask from a new computer and then let the rest through
+    const late = new Map(); for (const c of CALLS) for (const s of c.on) { const r = got.get(keyOf(c, s)); if (r.state === 'refused') { if (!late.has(s)) late.set(s, []); late.get(s).push(c); } }
+    await Promise.all([...late.entries()].map(async ([site, cs]) => {
+      for (const c of cs) { await sleep(Math.max(SITES[site].gap || 1000, 5000)); const r = await one(c, site, opt, true); r.askedLater = true; r.words = words(r); got.set(keyOf(c, site), r); }
+    }));
     const results = []; for (const c of CALLS) for (const s of c.on) results.push(got.get(keyOf(c, s)));
     return {at, from: opt.from || 'GitHub’s computers', counts: counts(results), results};
   }
   function counts(results) { const x = {checks: results.length, works: 0, failed: 0, notAsked: 0}; for (const r of results) { if (r.state === 'works') x.works++; else if (r.state === 'not asked') x.notAsked++; else x.failed++; } return x; }
   const SAYS = {'no answer': 'no answer', refused: 'refused', error: 'answered with an error', 'wrong answer': 'answered, but not with what was asked', 'not asked': 'not asked'};
   function words(r) {
-    if (r.state === 'works') return 'works (' + fmt(r.ms) + ' ms' + (r.askedTwice ? ', asked twice' : '') + '): ' + r.says;
-    return SAYS[r.state] + (r.note ? ': ' + r.note : '') + (r.askedTwice ? ' (asked twice, 15 seconds or more apart)' : '');
+    const again = r.askedLater ? 'asked again at the end, after a robot check or "slow down" stopped the first two asks' : r.askedTwice ? 'asked twice, 15 seconds or more apart' : '';
+    if (r.state === 'works') return 'works (' + fmt(r.ms) + ' ms' + (again ? '; ' + again : '') + '): ' + r.says;
+    return SAYS[r.state] + (r.note ? ': ' + r.note : '') + (again ? ' (' + again + ')' : '');
   }
 
   /* ---------- the month's record: one line a day, one letter and the time it took for each call of each site ---------- */
