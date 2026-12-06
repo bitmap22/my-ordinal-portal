@@ -7,7 +7,7 @@ const H = 978965, TX = '7f09cc53395450a2a110393a656c4e4919c58c87748ce82805d28fdb
 const PAGE = path.join(__dirname, 'bc-vr.html'), IWER = fs.readFileSync(require.resolve('iwer/build/iwer.min.js'), 'utf8');
 const say = (k, v) => console.log('SAY ' + k + ' ' + JSON.stringify(v));
 const limit = (p, ms, what) => Promise.race([p, new Promise(r => setTimeout(() => r({timedOut: what}), ms))]);
-const AIM = `async (tgt) => {   // turn the right hand until the page's own ray (from where the emulator puts the hand's ray) points at tgt
+const AIM = async (tgt) => {   // turn the right hand until the page's own ray (from where the emulator puts the hand's ray) points at tgt
   const c = window.__xr.controllers.right, toL = v => { const a = -HX.o.yaw, cs = Math.cos(a), sn = Math.sin(a); return [cs * v[0] + sn * v[2], v[1], -sn * v[0] + cs * v[2]]; };
   const N = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return v.map(x => x / l); };
   for (let k = 0; k < 5; k++) {
@@ -20,9 +20,9 @@ const AIM = `async (tgt) => {   // turn the right hand until the page's own ray 
     c.quaternion.set(q[3] * p[0] + q[0] * p[3] + q[1] * p[2] - q[2] * p[1], q[3] * p[1] - q[0] * p[2] + q[1] * p[3] + q[2] * p[0], q[3] * p[2] + q[0] * p[1] - q[1] * p[0] + q[2] * p[3], q[3] * p[3] - q[0] * p[0] - q[1] * p[1] - q[2] * p[2]);
   }
   return 'aimed';
-}`;
-const BTN = `(i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn) return null; const n = window.__btnN || 8, W = 1024, bw = (W - 88 - 20) / 2, bh = 78, gy = 16, Hc = 44 + Math.ceil(n / 2) * (bh + gy);
-  const u = (44 + (i % 2) * (bw + 20) + bw / 2) / W, v = (22 + Math.floor(i / 2) * (bh + gy) + bh / 2) / Hc; return [0, 1, 2].map(a => pn.P[a] + pn.X[a] * (u - .5) * pn.w + pn.Y[a] * (.5 - v) * pn.h); }`;
+};
+const BTN = (i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn) return null; const n = window.__btnN || 8, W = 1024, bw = (W - 88 - 20) / 2, bh = 78, gy = 16, Hc = 44 + Math.ceil(n / 2) * (bh + gy);
+  const u = (44 + (i % 2) * (bw + 20) + bw / 2) / W, v = (22 + Math.floor(i / 2) * (bh + gy) + bh / 2) / Hc; return [0, 1, 2].map(a => pn.P[a] + pn.X[a] * (u - .5) * pn.w + pn.Y[a] * (.5 - v) * pn.h); };
 (async () => {
   const b = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']});
   const cx = await b.newContext({viewport: {width: 960, height: 540}, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'});
@@ -53,8 +53,8 @@ const BTN = `(i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn
     HX.o.yaw += yaw - room.p.yaw; HX.o.x += want[0] - room.p.x; HX.o.z += want[1] - room.p.z; return it.w; }, TX);
   say('the parcel', it); await pg.waitForTimeout(4000);
   await pg.evaluate(() => window.__xr.controllers.right.position.set(.18, 1.25, -.2));
-  await pg.evaluate(AIM, it); await pg.waitForTimeout(4000);
-  say('pointing at it', await pg.evaluate(() => ({hov: HX.hov && HX.hov.it ? (HX.hov.it.t.id || '').slice(0, 12) : HX.hov, label: HX.panels.some(p => p.kind === 'hov'), err: window.__bcFrameErr || null})));
+  const aimed = await pg.evaluate(AIM, it); await pg.waitForTimeout(4000);
+  say('pointing at it', await pg.evaluate(a => ({aimed: a, ray: HX.ray && [HX.ray.e.map(v => +v.toFixed(2)), HX.ray.d.map(v => +v.toFixed(3))], hov: HX.hov && HX.hov.it ? (HX.hov.it.t.id || '').slice(0, 12) : HX.hov, label: HX.panels.some(p => p.kind === 'hov'), err: window.__bcFrameErr || null}), aimed));
   await shot('1-pointing-at-a-parcel');
   await trig();
   for (let i = 0; i < 30; i++) { await pg.waitForTimeout(2000); const s = await vr(); if (s.mv || (s.line && /could not|no shape|hidden/.test(s.line))) break; }
