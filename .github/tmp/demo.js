@@ -24,10 +24,10 @@ const ROOT = path.join(__dirname, '..', '..'), TYPES = {'.mjs': 'text/javascript
   await pg.evaluate(async tx => { const C = room.rooms[1], it = C.plan.items.find(x => x.t.id === tx); const s = Math.sign(it.w[0]) || 1; room.p.x = it.w[0] - s * 1.6; room.p.z = it.w[2] + .5; room.p.vx = room.p.vz = 0; await window.agent.lookAt({x: it.w[0], y: it.w[1], z: it.w[2] - C.z0}); }, TX);
   const n = st && st.parcel; let r = await run('hold', {n}); if (!r || !r.ok) { await pg.waitForTimeout(2500); r = await run('hold', {n}); }
   const tab = () => pg.evaluate(() => { const cv = $cp.querySelector('canvas'); let ink = 0; if (cv && cv.width) { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 16) if (d[i] > 40) ink++; } return {badge: ($cp.querySelector('.rdemo') || {}).textContent || null, move: ($cp.querySelector('.rdemo-n') || {}).textContent || null, line: (($cp.querySelector('.pvt') || {}).textContent || '').slice(0, 120), drawn: ink, people: PP.st}; });
-  const T = []; for (let i = 0; i < 8; i++) { await pg.waitForTimeout(3000); T.push(await tab()); } say('picked up: the tablet', T.filter((v, i) => i % 2 === 1 || i === T.length - 1));
+  const T = []; for (let i = 0; i < 2; i++) { await pg.waitForTimeout(4000); T.push(await tab()); } say('picked up: the tablet', T);
   await shot('tablet');
   await run('viewBig', {}); await pg.waitForTimeout(9000);
-  say('VIEW BIG', await pg.evaluate(() => ({what: ($('vwn') || {}).textContent || '', badge: (document.querySelector('#vwc .rdemo') || {}).textContent || null, move: (document.querySelector('#vwc .rdemo-n') || {}).textContent || null})));
+  say('VIEW BIG', await pg.evaluate(() => ({what: (document.getElementById('vwn') || {}).textContent || '', badge: (document.querySelector('#vwc .rdemo') || {}).textContent || null, move: (document.querySelector('#vwc .rdemo-n') || {}).textContent || null})));
   await shot('big');
   say('what an agent is told in VIEW BIG', await pg.evaluate(async () => { try { const v = await window.agent.look({picture: true}); return {why: v && v.big ? v.big.why : v && v.why, picture: !!(v && (v.picture || (v.big && v.big.picture)))}; } catch (e) { return String(e); } }));
   await run('closeBig', {}); await pg.waitForTimeout(800); await run('putBack', {}); await pg.waitForTimeout(1500);
