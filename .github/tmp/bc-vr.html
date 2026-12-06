@@ -7113,9 +7113,9 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   }
   // (6 Dec 2026, VR step 2) what came out, in the halls' own headset picture: moved on a step once a picture, drawn for each eye;
   // its size (1: as in the cube's room), and where it stands
-  const frameOut = head => { if (st.m) try { mFrame(head); } catch (e) { mFree(); } }, drawOut = (PV, eye, tn) => { if (st.m) try { mDraw(PV, eye, tn, false); } catch (e) { mFree(); } };
+  const frameOut = head => { if (st.m) try { mFrame(head); } catch (e) { mFree(); } }, drawOut = (PV, eye, tn) => { if (st.m) try { const m = st.m, sh = m.shOk; if (st.top) { gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); m.shOk = false; } mDraw(PV, eye, tn, false); m.shOk = sh; } catch (e) { mFree(); } };   // (top: over all that is drawn before it, its shadow left out)
   const moveTo = P => { const m = st.m; if (!m || !P) return; m.from = m.at.slice(); m.P = P.slice(); m.born = performance.now(); };
-  return {layer, place, draw, pickRoom, end, quads, frameOut, drawOut, moveTo, scale: v => { st.bigK = v > 0 ? v : 1; }, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
+  return {layer, place, draw, pickRoom, end, quads, frameOut, drawOut, moveTo, scale: v => { st.bigK = v > 0 ? v : 1; }, top: v => { st.top = !!v; }, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
     facing: C => Math.atan2(st.T[0] - C[0], -(st.T[2] - C[2])),   // (which way the cube stands from you)
     mkLayer, lower, fbScale, phone: PHONE,
     baseEl: C => Math.atan2(st.T[1] - C[1], Math.max(.3, Math.hypot(st.T[0] - C[0], st.T[2] - C[2]) - S / 2 * st.sc)),   // (how far down you look to see the foot of the cube's near side)
@@ -8330,7 +8330,7 @@ function hxPutBack() { hxLetGo(); rmPut(); }
 // what was out in the headset, put away (the parcel itself is put back, or stays held on the screen, by whoever called)
 function hxLetGo() {
   HX.mdlAsk = (HX.mdlAsk || 0) + 1; HX.hold = null; HX.mdlSt = null; HX.mv = null; HX.big = false; HX.kp = null; HX.hovKey = undefined;
-  try { CUBEVR.out(null); CUBEVR.scale(1); } catch (e) {}
+  try { CUBEVR.out(null); CUBEVR.scale(1); CUBEVR.top(false); } catch (e) {}
   hxDrop();
 }
 // each picture, before the eyes are drawn
@@ -8433,11 +8433,13 @@ function hxMvSpot(e, f) {
   return [a.x, cmOn(R) ? (([lx, ld]) => cmH(lx, ld, up ? 1 : 0))(cmL(R, a.x, a.z)) : 0, a.z];
 }
 // the farthest place ahead of you (d1 down to d0 metres; straight ahead first, then turned a little by angs) with room for a ball of
-// radius r: clear of the hall's shelves and walls, a collection's rows, the things you walk round; the common room: its own floor
-function hxAhead(e, f, r, d1, d0, angs) {
+// radius r: clear of the hall's shelves and walls, a collection's rows, the things you walk round; the common room: its own floor.
+// side: and as far to its left and right as you see it (a 3D model's sides: what is behind its middle, you don't see)
+function hxAhead(e, f, r, d1, d0, angs, side = 0) {
   const R = room.rooms[1]; if (!R) return null;
-  for (const da of angs) { const c = Math.cos(da), s = Math.sin(da), g = [f[0] * c - f[2] * s, 0, f[2] * c + f[0] * s];
-    for (let d = d1; d >= d0 - 1e-6; d -= .05) { const x = e[0] + g[0] * d, z = e[2] + g[2] * d; if (hxRoomFor(R, x, z, r)) return {x, z, d, g}; } }
+  for (const da of angs) { const c = Math.cos(da), s = Math.sin(da), g = [f[0] * c - f[2] * s, 0, f[2] * c + f[0] * s], X = [-g[2], g[0]];
+    for (let d = d1; d >= d0 - 1e-6; d -= .05) { const x = e[0] + g[0] * d, z = e[2] + g[2] * d;
+      if (hxRoomFor(R, x, z, r) && (!side || [1, -1].every(q => hxRoomFor(R, x + X[0] * side * q, z + X[1] * side * q, .05)))) return {x, z, d, g}; } }
   return null;
 }
 function hxRoomFor(R, x, z, r) {
@@ -8466,12 +8468,12 @@ function hxBig(on) {
   const H = HX.hold; HX.big = !!on && !!H; hxDrop('big'); if (H) H.sig = '';
   if (HX.mv) return hxMvPlace();   // (our model doing a file's moves: life size on the floor, or small again where you hold it)
   const md = CUBEVR.outInfo && (CUBEVR.outInfo() || {}).kind === 'model';
-  if (!HX.big) { if (md && H) { CUBEVR.scale(.62); CUBEVR.moveTo(H.P); } return; }
+  if (!HX.big) { if (md && H) { CUBEVR.scale(.62); CUBEVR.top(false); CUBEVR.moveTo(H.P); } return; }
   const v = room.view, e = v.eye, f = nrm([v.dir[0], 0, v.dir[2]]);
-  if (md) {   // (a 3D model: as big as the open space in front of you allows, up to 1.8; never into a shelf or a wall)
-    let k = 1.8, a = null; for (const q of [1.8, 1.5, 1.25, 1]) { a = hxAhead(e, f, .38 * q, 1.5, Math.max(.8, .38 * q + .45), [0, .3, -.3]); if (a) { k = q; break; } }
-    if (!a) { k = 1.8; a = hxAhead(e, f, .38 * k, 1.5, 1.1, [.6, -.6, .9, -.9, 1.2, -1.2, 1.57, -1.57]); }   // (no room in front: beside you)
-    CUBEVR.scale(k); CUBEVR.moveTo(a ? [a.x, e[1] - .3, a.z] : [e[0] + f[0] * 1.5, e[1] - .3, e[2] + f[2] * 1.5]); return; }
+  if (md) {   // (a 3D model: 1.8 times as big, in front of you, no shelf or wall cutting through what you see of it; with no room for it, close
+              //  to a shelf: as near as is easy on the eyes, drawn over the hall)
+    const k = 1.8, r = .38 * k, a = hxAhead(e, f, .1, 1.5, r + .4, [0, .3, -.3], r), d = r + .4;
+    CUBEVR.scale(k); CUBEVR.top(!a); CUBEVR.moveTo(a ? [a.x, e[1] - .3, a.z] : [e[0] + f[0] * d, e[1] - .3, e[2] + f[2] * d]); return; }
   if (artPic(H.t)) {   // (a picture: 1.45 m off, or nearer and as big to the eye when a shelf or a wall is nearer)
     const R = room.rooms[1], X = [-f[2], f[0]]; let d = 1.45;
     for (; d > .7; d -= .05) { const x = e[0] + f[0] * d, z = e[2] + f[2] * d, hw = .575 * d / 1.45; if (R && [0, 1, -1].every(q => hxRoomFor(R, x + X[0] * hw * q, z + X[1] * hw * q, .06))) break; }
