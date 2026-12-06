@@ -972,6 +972,10 @@ const yieldNow = () => new Promise(r => { const t = performance.now(), go = f =>
   if (!document.hidden && t - lastDraw > 10) { let done = false; const once = f => { if (!done) { done = true; go(f); } }; requestAnimationFrame(() => once(true)); setTimeout(() => once(false), 100); } else go(false); });
 // (28 Nov 2026: a frame is waited for at most a tenth of a second. A browser can stop giving frames without saying the page is
 // hidden (a pane put away, a window behind others, an AI agent's own browser): halls then sat on "READING THE BLOCK" for minutes)
+// (6 Dec 2026, bitmap22: "as i walk through a doorway and everything loads") a new hall's signs and labels go to the graphics card a
+// strip a picture, not several strips inside one picture (measured on GitHub: about 16 MB inside a fifth of a second as you came
+// through a door). Never waits longer than 34 ms, so a page not on screen still finishes its halls
+const nextFrame = () => new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 34); });
 // pack a whole block (a burst at a time); gives up (null) if alive() turns false, e.g. another block was picked meanwhile
 // If a block has many very big transactions, near-cube boxes can't stack inside (e.g. nine 59,000 vB boxes, 24 units a
 // side: only four fit across, so a third layer pokes out of the top). Then it is packed again with those big boxes
@@ -2267,7 +2271,7 @@ function rmBmPaint(R, quiet) {
     : n ? fmt(n) + (W.more ? '+' : '') + (n === 1 && !W.more ? ' thing' : ' things') + ' built on it' : 'claimed · inscription #' + fmt(W.num);
   const txt = sub + '|' + n + '|' + (W && W.models ? 'g' : 'r'); if (s.txt === txt) return; s.txt = txt;
   dsPaint(s.x, s.y, R.h + '.BITMAP', '#ff3b5c', sub, null, 'bm');
-  if (!quiet) dsUp(s.x, s.y, 1024, 256);
+  if (!quiet) dsUpSoon(s.x, s.y, 1024, 256);
 }
 function bwShow(h) {
   if (!room) return; let any = false;
@@ -2410,6 +2414,48 @@ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS, ATLAS, 0, gl.RGBA, gl.UNSIGNED_B
 // inside its own square and draws close-up pixels crisp, with soft 1-pixel edges
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+// (6 Dec 2026, bitmap22: "as i walk through a doorway and everything loads and sometimes as i walk through a busy hall at speed")
+// A picture sheet's smaller copies (the ones parcels further off use), remade only where the sheet changed: each level's dots made
+// from the four under them in the level above, on the graphics card, as remaking the whole sheet does (checked: on a sheet whose
+// sides are powers of two, every level comes out the same, dot for dot), but only for the squares that changed. Measured on GitHub
+// before: the 4096 x 4096 sheet of sharp pictures near you was remade whole about 1.5 times a second while walking (some 100 MB of
+// graphics-card work each time, even for one new picture), and a new hall's picture sheet every 3 seconds while its pictures came in.
+// rects: [x, y, w, h] on the full-size sheet; B: the size of the squares kept track of (a changed rect marks each square it touches)
+let mipFB = null; const artDirtyR = [];   // (artDirtyR: the picture sheet's squares painted since its smaller copies were last remade)
+function mipDirty(tex, W, H, B, rects) {
+  if (!rects || !rects.length) return;
+  if (!mipFB) mipFB = [gl.createFramebuffer(), gl.createFramebuffer()];
+  let gw = Math.ceil(W / B), gh = Math.ceil(H / B), g = new Uint8Array(gw * gh), s = B, w = W, h = H;
+  for (const [x, y, rw, rh] of rects) {
+    const i0 = Math.max(0, Math.floor(x / B)), i1 = Math.min(gw, Math.ceil((x + rw) / B)), j0 = Math.max(0, Math.floor(y / B)), j1 = Math.min(gh, Math.ceil((y + rh) / B));
+    if (i1 > i0) for (let j = j0; j < j1; j++) g.fill(1, j * gw + i0, j * gw + i1);
+  }
+  const sc = gl.isEnabled(gl.SCISSOR_TEST), rb = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), db = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+  if (sc) gl.disable(gl.SCISSOR_TEST);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, mipFB[0]); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, mipFB[1]);
+  for (let l = 1; w > 1 || h > 1; l++) {
+    const w1 = Math.max(1, w >> 1), h1 = Math.max(1, h >> 1);
+    if (s > 1) s >>= 1;
+    else {   // (squares of one dot: each four become one)
+      const nw = Math.ceil(gw / 2), nh = Math.ceil(gh / 2), n = new Uint8Array(nw * nh);
+      for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) if (g[j * gw + i]) n[(j >> 1) * nw + (i >> 1)] = 1;
+      g = n; gw = nw; gh = nh;
+    }
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, l - 1);
+    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, l);
+    const open = new Map(), blit = (i0, i1, j0, j1) => { const x0 = i0 * s, y0 = j0 * s, x1 = Math.min(w1, i1 * s), y1 = Math.min(h1, j1 * s); if (x1 > x0 && y1 > y0) gl.blitFramebuffer(x0 * 2, y0 * 2, Math.min(w, x1 * 2), Math.min(h, y1 * 2), x0, y0, x1, y1, gl.COLOR_BUFFER_BIT, gl.LINEAR); };
+    for (let j = 0; j <= gh; j++) {   // each row's runs of changed squares, joined with the rows under them that have the very same run
+      const runs = new Set();
+      if (j < gh) for (let i = 0; i < gw; i++) if (g[j * gw + i]) { let k = i; while (k < gw && g[j * gw + k]) k++; runs.add(i * 65536 + k); i = k; }
+      for (const [r, j0] of open) if (!runs.has(r)) { blit(r >> 16, r & 65535, j0, j); open.delete(r); }
+      for (const r of runs) if (!open.has(r)) open.set(r, j);
+    }
+    w = w1; h = h1;
+  }
+  gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0); gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, db);
+  if (sc) gl.enable(gl.SCISSOR_TEST);
+}
 const artCv = document.createElement('canvas'); artCv.width = artCv.height = 128;
 const artCx = artCv.getContext('2d');
 // raster images decode off the main thread; SVG goes through an <img>
@@ -3478,10 +3524,10 @@ async function loadArt(B) {
     else return;
     clearTimeout(fixT); fixT = setTimeout(() => { if (live()) { mips(); rebuild(); } }, 500);
   };
-  const put = (x, cvs, sm) => { gl.bindTexture(gl.TEXTURE_2D, artTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, x.x, x.y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); x.t.artR = [x.x / ATLAS, x.y / ATLAS, x.s / ATLAS]; x.t.artG = my; x.t.artS = sm ? 2 : 1; };   // (sm: a picture to be shown smooth, not as crisp pixels)
+  const put = (x, cvs, sm) => { gl.bindTexture(gl.TEXTURE_2D, artTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, x.x, x.y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); artDirtyR.push([x.x, x.y, x.s, x.s]); x.t.artR = [x.x / ATLAS, x.y / ATLAS, x.s / ATLAS]; x.t.artG = my; x.t.artS = sm ? 2 : 1; };   // (sm: a picture to be shown smooth, not as crisp pixels)
   const picItems = items.filter(x => x.pic && !x.skip), wordItems = items.filter(x => !x.pic && !x.skip);
   let t0 = performance.now(), tr = t0, tm = t0;
-  const mips = () => { gl.bindTexture(gl.TEXTURE_2D, artTex); gl.generateMipmap(gl.TEXTURE_2D); tm = performance.now(); };
+  const mips = () => { gl.bindTexture(gl.TEXTURE_2D, artTex); mipDirty(artTex, ATLAS, ATLAS, 64, artDirtyR.splice(0)); tm = performance.now(); };   // (6 Dec 2026: only where pictures were painted)
   const breathe = async () => {   // after each short burst: let the screen draw; show what is painted so far a few times a second
     if (performance.now() - tr > (room ? 1500 : 250)) { rebuild(); tr = performance.now(); }   // (walking in a room: less often, and in shorter bursts, so walking never jolts)
     if (performance.now() - tm > (room ? 3000 : 800)) mips();
@@ -3938,9 +3984,18 @@ async function liveFull(arr) {
   feedStart(txs);
   for (const d of q) liveDelta(d);
 }
-function liveDelta(dl) {
+// (6 Dec 2026, bitmap22: "sometimes as i walk through a busy hall at speed") the live feed's updates are worked through in turn, and
+// each one's new transactions are placed a short burst at a time, so a big update never holds up a picture (measured on GitHub: one
+// update took 31 ms in one go, which on a phone is about a tenth of a second). The boxes are placed by the very same rules.
+const deltaQ = []; let deltaOn = false;
+function liveDelta(dl) { deltaQ.push(dl); if (!deltaOn) deltaRun(); }
+async function deltaRun() {
+  deltaOn = true;
+  try { while (deltaQ.length) { try { await liveDeltaNow(deltaQ.shift()); } catch (e) { setTimeout(() => { throw e; }); } } } finally { deltaOn = false; }
+}
+async function liveDeltaNow(dl) {
   if (!liveG) return;
-  const tn = now(), out = [];
+  const tn = now(), out = [], M = liveMap;
   for (const id of dl.removed || []) {
     const t = liveMap.get(id); if (!t) continue;
     liveG.remove(t); liveMap.delete(id); anim(t, 2, tn); out.push(t);
@@ -3949,7 +4004,9 @@ function liveDelta(dl) {
   // boxes above the gaps drop down, like mempool.space's gravity
   for (const [t, oy] of liveG.settle([...liveMap.values()])) { const c = centerOf(t); anim(t, 0, tn, [c[0], c[1] + (oy - t.y) / R * S, c[2]]); }
   // new ones go in at a height that keeps the fee order: not below anything that pays less
+  let t0 = performance.now();
   for (const t of (dl.added || []).map(liveTx).sort((u, v) => v.rate - u.rate)) {
+    if (performance.now() - t0 > 4) { await yieldNow(); if (!liveG || liveMap !== M) return; t0 = performance.now(); }   // (the feed closed, or a whole new list came: this update is old news)
     placeLive(liveG, t, liveMap.values()); liveMap.set(t.id, t); anim(t, 1, tn);
     if (t.insc) lrRead(t, () => feedTx(t)); else feedTx(t);   // (a tagged one is named once it is read)
     if (mode === 'live') tick(t.rate);
@@ -7178,6 +7235,15 @@ function dsUp(x, y, w, h) {
   }
   gl.activeTexture(gl.TEXTURE0);
 }
+// (6 Dec 2026, bitmap22: "as i walk through a doorway") a sign whose words changed goes to the graphics card a picture later, one sign
+// a picture, not inside the step through the door (measured on GitHub: sending two door signs took 12 of the 15 ms that stepping
+// through a door took). A sign changed again before it was sent is sent once, as it is then
+const dsQ = []; let dsQOn = false;
+function dsUpSoon(x, y, w, h) {
+  if (!dsQ.some(q => q[0] === x && q[1] === y)) dsQ.push([x, y, w, h]);
+  if (dsQOn) return; dsQOn = true;
+  (async () => { try { while (dsQ.length) { await nextFrame(); const q = dsQ.shift(); if (q) dsUp(q[0], q[1], q[2], q[3]); } } finally { dsQOn = false; } })();
+}
 // one label: a dark plate with a glowing edge, the words in their colour (and a count, or a second line)
 // (22 Nov 2026) the halls' signs have their own look (LABH is set while one is painted): the plate is dark glass, a touch lighter at
 // the top; the frame has a fine line inside it; the words are a little bigger, with a soft glow of their own colour under crisp letters
@@ -7375,9 +7441,9 @@ function rmMake(h, of, side) {
     await yieldNow(); if (gone()) return;
     for (const _ of rmLabelsG(R)) { await yieldNow(); if (gone()) return; }
     rmFix(R); rmSignPaint(R, true); await yieldNow(); if (gone()) return;
-    for (let y = 0; y < DSS; y += 256) { dsUp(0, R.slot * DSS + y, DSW, 256); await yieldNow(); if (gone()) return; }
-    for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await yieldNow(); if (gone()) return; }   // (a strip at a time: measured, the whole sheet at once took up to 37 ms)
-    gl.bindTexture(gl.TEXTURE_2D, labTex); gl.generateMipmap(gl.TEXTURE_2D);
+    for (let y = 0; y < DSS; y += 256) { dsUp(0, R.slot * DSS + y, DSW, 256); await nextFrame(); if (gone()) return; }
+    for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await nextFrame(); if (gone()) return; }   // (a strip at a time: measured, the whole sheet at once took up to 37 ms)
+    gl.bindTexture(gl.TEXTURE_2D, labTex); mipDirty(labTex, LT, LH, 128, [[0, R.slot * LSLOT, LT, LSLOT]]);   // (6 Dec 2026: only this hall's third of the sheet)
     R.ready = true; room.dirty = room.fixDirty = true;
     if (R === room.rooms[1]) rmCurrent(R);
     rmSigns();
@@ -7403,9 +7469,9 @@ async function rmReplan(R) {
   R.nl = null;
   for (const _ of rmLabelsG(R)) { await yieldNow(); if (!room || !room.rooms.includes(R)) return; }
   rmFix(R); rmSignPaint(R, true);
-  for (let y = 0; y < DSS; y += 256) { dsUp(0, R.slot * DSS + y, DSW, 256); await yieldNow(); }
-  for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await yieldNow(); }
-  gl.bindTexture(gl.TEXTURE_2D, labTex); gl.generateMipmap(gl.TEXTURE_2D);
+  for (let y = 0; y < DSS; y += 256) { dsUp(0, R.slot * DSS + y, DSW, 256); await nextFrame(); }
+  for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await nextFrame(); }
+  gl.bindTexture(gl.TEXTURE_2D, labTex); mipDirty(labTex, LT, LH, 128, [[0, R.slot * LSLOT, LT, LSLOT]]);   // (6 Dec 2026: only this hall's third of the sheet)
   room.dirty = room.fixDirty = true;
 }
 function rmFree(R) { if (R && rmSlots[R.slot] === R) rmSlots[R.slot] = null; }
@@ -7672,7 +7738,7 @@ function rmSignPaint(R, quiet) {
     const edge = rmOk(D.to) ? heatCol(blockHeat.get(D.to)) : null;
     if (s.txt === txt + sub + edge) continue;
     s.txt = txt + sub + edge; const col = rmOk(D.to) ? '#ffb04a' : '#7a6853';
-    if (s.ds) { dsPaint(s.x, s.y, txt, col, sub, edge, 'door'); if (!quiet) dsUp(s.x, s.y, 1024, 256); }
+    if (s.ds) { dsPaint(s.x, s.y, txt, col, sub, edge, 'door'); if (!quiet) dsUpSoon(s.x, s.y, 1024, 256); }
     else { labPaintH(s.x, s.y, 512, 128, txt, col, null, sub, edge); if (!quiet) labUp(s.x, s.y, 512, 128); }
   }
 }
@@ -7770,7 +7836,7 @@ gl.activeTexture(gl.TEXTURE0); gl.useProgram(parP.p); gl.uniform1i(parP.u.uArt2,
 const NBIG = NCN >= 16 ? 4 : 2, NBPX = 300, nearBigOn = new Set();
 for (let b = 0; b < NBIG; b++) for (const r of [NCN - 2, NCN - 1]) for (const c of [2 * b, 2 * b + 1]) nearBigOn.add(r * NCN + c);
 const NSM = NCN * NCN - nearBigOn.size, nearFree0 = () => Array.from({length: NCN * NCN}, (_, i) => i).filter(i => !nearBigOn.has(i)), nearPick = t => { t.nearR = t.nearB || t.nearS || null; };
-const near = {slot: new Map(), free: nearFree0(), big: new Map(), bfree: Array.from({length: NBIG}, (_, i) => i), bkeep: new Set(), bpend: [], busy: false, at: 0, want: [], keep: new Set(), wx: 1e9, wz: 1e9, wy: 0, wt: 0, rk: '', mip: 0, dirty: false, pend: []};
+const near = {rects: [], slot: new Map(), free: nearFree0(), big: new Map(), bfree: Array.from({length: NBIG}, (_, i) => i), bkeep: new Set(), bpend: [], busy: false, at: 0, want: [], keep: new Set(), wx: 1e9, wz: 1e9, wy: 0, wt: 0, rk: '', mip: 0, dirty: false, pend: []};
 function nearClear() { for (const t of near.slot.keys()) t.nearR = t.nearS = null; for (const t of near.big.keys()) t.nearR = t.nearB = null; near.slot.clear(); near.big.clear(); near.free = nearFree0(); near.bfree = Array.from({length: NBIG}, (_, i) => i); near.bkeep = new Set(); near.bpend = []; near.want = []; near.keep = new Set(); near.wx = 1e9; near.rk = ''; near.pend = []; }
 function galSees(C, it, px) {
   if (!C || !C.gal || !C.lay) return true;
@@ -7821,7 +7887,7 @@ async function nearTick(tn) {
         if (!fv) fgWhen(t, () => nearRedo(t));
       } else cvs = paintWord(t.word, 256);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); gl.activeTexture(gl.TEXTURE0);
-      near.pend.push([t, sl, [x / NEAR, y / NEAR, 256 / NEAR, sm ? 4 : 3]]); n++;   // (shown once the smaller copies are made too)
+      near.pend.push([t, sl, [x / NEAR, y / NEAR, 256 / NEAR, sm ? 4 : 3]]); near.rects.push([x, y, 256, 256]); n++;   // (shown once the smaller copies are made too)
     }
     // the nearest few pictures again at 512 (their 256 tile stays, and is shown again when they move off)
     for (const t of near.bkeep) {
@@ -7836,11 +7902,12 @@ async function nearTick(tn) {
       cx.drawImage(img, (512 - w * sc) / 2, (512 - h * sc) / 2, w * sc, h * sc); if (img.close) img.close();
       const x = b * 512, y = NEAR - 512;
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, c3); gl.activeTexture(gl.TEXTURE0);
-      near.bpend.push([t, b, [x / NEAR, y / NEAR, 512 / NEAR, Math.min(w, h) > 96 ? 4 : 3]]); n++;
+      near.bpend.push([t, b, [x / NEAR, y / NEAR, 512 / NEAR, Math.min(w, h) > 96 ? 4 : 3]]); near.rects.push([x, y, 512, 512]); n++;
     }
     if (n) near.dirty = true;
     // the sheet's smaller copies (for parcels further off) are remade at most a couple of times a second
-    if (near.dirty && room && tn - near.mip > .5) { near.mip = tn; near.dirty = false; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE0);
+    if (near.dirty && room && tn - near.mip > .5) { near.mip = tn; near.dirty = false; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex); mipDirty(nearTex, NEAR, NEAR, 256, near.rects.splice(0)); gl.activeTexture(gl.TEXTURE0);   // (6 Dec 2026: only the squares painted)
+     
       for (const [t, sl, r] of near.pend.splice(0)) if (near.slot.get(t) === sl) { t.nearS = r; nearPick(t); }
       for (const [t, b, r] of near.bpend.splice(0)) if (near.big.get(t) === b) { t.nearB = r; nearPick(t); }
       room.artDirty = true; }
@@ -8153,7 +8220,7 @@ function cmMake(of, side) {
     for (const _ of cmLabelsG(R)) { await yieldNow(); if (gone()) return; }
     for (const _ of cmFixG(R)) { await yieldNow(); if (gone()) return; }
     cmLightsUp(R); rmSignPaint(R, true); await yieldNow(); if (gone()) return;
-    for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await yieldNow(); if (gone()) return; }
+    for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await nextFrame(); if (gone()) return; }
     await cmJob(() => labMipSlot(R.slot * LSLOT, LSLOT)); if (gone()) return;
     cmProps(R); await yieldNow(); if (gone()) return;
     cmQuads(R); await yieldNow(); if (gone()) return;
@@ -12358,8 +12425,8 @@ function galMake(pid, focus, from) {
       R.lay = galLayout(G.n); R.L = R.plan.L = R.lay.S;
       galLabels(R); await yieldNow(); if (gone()) return;
       galFix(R); await yieldNow(); if (gone()) return;
-      for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await yieldNow(); if (gone()) return; }
-      gl.bindTexture(gl.TEXTURE_2D, labTex); gl.generateMipmap(gl.TEXTURE_2D);
+      for (let y = 0; y < LSLOT; y += 128) { labUp(0, R.slot * LSLOT + y, LT, 128, true); await nextFrame(); if (gone()) return; }
+      gl.bindTexture(gl.TEXTURE_2D, labTex); mipDirty(labTex, LT, LH, 128, [[0, R.slot * LSLOT, LT, LSLOT]]);   // (6 Dec 2026: only this hall's third of the sheet)
       if (GAL_ST >= 2) R.plan.items.push({t: {gal: true, par: true, gi: -1, gid: pid, id: pid.slice(0, 64), ordIds: [pid], n: P.number, h: P.height, sat: P.sat, ts: P.timestamp, fee: -1, vsize: 0, value: 0}, k: GK.ins, e: .26, w: [0, 1.44, R.z0 - R.L / 2], t0: now(), m: 1});
       let fp = 0;
       if (GAL_ST >= 3) { if (focus) fp = await galFind(G, focus); if (gone()) return; await galPage(R, fp, true); }
