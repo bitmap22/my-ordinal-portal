@@ -29,19 +29,17 @@ const H = 978965, TX = '7f09cc53395450a2a110393a656c4e4919c58c87748ce82805d28fdb
   await pg.evaluate(async tx => { const C = room.rooms[1], it = C.plan.items.find(x => x.t.id === tx); const s = Math.sign(it.w[0]) || 1; room.p.x = it.w[0] - s * 1.6; room.p.z = it.w[2] + .5; room.p.vx = room.p.vz = 0; await window.agent.lookAt({x: it.w[0], y: it.w[1], z: it.w[2]}).catch(() => {}); }, TX).catch(() => {});
   const n = st && st.parcel; let r = await run('hold', {n}); if (!r || !r.ok) { await pg.waitForTimeout(2500); r = await run('hold', {n}); }
   // the top edge: the first row of the picture with the person in it (0: touching or cut off by the top edge)
+  const cap = c => pg.evaluate(c => (document.querySelector(c) || {}).textContent || '', c).catch(() => '');
+  const topRow = sel => pg.evaluate(s => { const cv = document.querySelector(s); if (!cv || !cv.width) return null; const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, W = cv.width;
+    for (let y = 0; y < cv.height; y++) for (let k = 0; k < W; k++) if (d[(y * W + k) * 4 + 3] > 40) return y; return -1; }, sel).catch(() => null);
   const watch = async (sel, capSel, label) => {
-    let seen = [], top = 999, at = null;
-    for (let i = 0; i < 400; i++) {
-      await pg.waitForTimeout(500);
-      const x = await pg.evaluate(([s, c]) => { const cv = document.querySelector(s), cap = (document.querySelector(c) || {}).textContent || ''; if (!cv || !cv.width) return {cap};
-        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, W = cv.width; let t = -1; for (let y = 0; y < cv.height && t < 0; y++) for (let k = 0; k < W; k++) if (d[(y * W + k) * 4 + 3] > 40) { t = y; break; } return {cap, top: t, h: cv.height}; }, [sel, capSel]);
-      if (x.cap && !seen.includes(x.cap)) seen.push(x.cap);
-      if (/Victory Idle/.test(x.cap) && x.top >= 0) { if (x.top < top) { top = x.top; at = i; if (top < 40) await shot(label + '-victory'); } }
-      if (seen.some(c => /Victory Idle/.test(c)) && !/Victory Idle/.test(x.cap)) break;
-    }
-    return {movesSeen: seen.length, lastMoves: seen.slice(-3), victoryTopRow: top === 999 ? null : top};
+    const seen = []; let top = 999;
+    for (let i = 0; i < 150; i++) { const c = await cap(capSel); if (c && !seen.includes(c)) seen.push(c); if (/Victory Idle/.test(c)) break; await pg.waitForTimeout(2000); }
+    if (!seen.some(c => /Victory Idle/.test(c))) return {movesSeen: seen, victoryTopRow: null};
+    for (let i = 0; i < 24; i++) { const t = await topRow(sel); if (t != null && t >= 0 && t < top) { top = t; if (i > 2) await shot(label + '-victory'); } if (!/Victory Idle/.test(await cap(capSel))) break; await pg.waitForTimeout(350); }
+    return {movesSeen: seen.length, lastMoves: seen.slice(-2), victoryTopRow: top === 999 ? null : top};
   };
-  say('tablet: Victory Idle', await watch('#cp canvas', '#cp .rdemo-n', 'tablet'));
+  say('held', r); say('tablet: Victory Idle', await watch('#cp canvas', '#cp .rdemo-n', 'tablet'));
   await shot('tablet-after');
   await run('viewBig', {}); await pg.waitForTimeout(3000);
   say('VIEW BIG: Victory Idle', await watch('#vwc canvas', '#vwc .rdemo-n', 'big'));
