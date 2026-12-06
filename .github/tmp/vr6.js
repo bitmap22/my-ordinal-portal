@@ -37,7 +37,7 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   const pg = await cx.newPage(), cdp = await cx.newCDPSession(pg);
   pg.on('pageerror', e => errs.push(String(e).slice(0, 200)));
   pg.on('console', m => { const t = m.text(); if (/pdf|Warning|warn/i.test(t) && errs.length < 12) errs.push('console: ' + t.slice(0, 160)); });
-  const shot = async n => { try { await pg.evaluate(() => { for (const id of ['top', 'tools', 'tm', 'ti', 'tsr', 'feed', 'card', 'clw', 'cmd']) { const e = document.getElementById(id); if (e) e.style.visibility = 'hidden'; } }); const r = await cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: 72}); console.log('SHOT ' + n + ' ' + r.data); } catch (e) {} };
+  const shot = async n => { try { await pg.evaluate(() => { for (const id of ['top', 'tools', 'tm', 'ti', 'tsr', 'feed', 'card', 'clw', 'cmd']) { const e = document.getElementById(id); if (e) e.style.visibility = 'hidden'; } }); const r = await cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: 60}); const d = r.data, N = Math.ceil(d.length / 20000); for (let i = 0; i < N; i++) console.log('SHOTP ' + n + ' ' + i + ' ' + N + ' ' + d.slice(i * 20000, (i + 1) * 20000)); } catch (e) { say('shot failed', String(e).slice(0, 120)); } };
   const trig = async () => { await pg.evaluate(() => window.__xr.controllers.right.updateButtonValue('trigger', 1)); await pg.waitForTimeout(900); await pg.evaluate(() => window.__xr.controllers.right.updateButtonValue('trigger', 0)); await pg.waitForTimeout(1500); };
   const pressPg = async (re, name) => { const uv = await pg.evaluate(PGB, re); if (!uv) { say(name + ': no such button', re); return false; } const pt = await pg.evaluate(ON, ['pg', uv[0], uv[1]]), k = await pg.evaluate(AIM, pt); await pg.waitForTimeout(600);
     say(name + ': pointing', await pg.evaluate(a => ({aimed: a, on: HX.hovPn ? [HX.hovPn.pn.kind, +HX.hovPn.u.toFixed(2), +HX.hovPn.v.toFixed(2)] : null}), k)); await trig(); return true; };
@@ -51,7 +51,7 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   for (let i = 0; i < 90; i++) { await pg.waitForTimeout(2000); if (await pg.evaluate(() => { try { return room.rooms[1] && room.rooms[1].ready && room.rooms[1].h === 0; } catch (e) { return false; } })) break; }
   await pg.evaluate(() => { hxStart(); });
   for (let i = 0; i < 40; i++) { await pg.waitForTimeout(500); if (await pg.evaluate(() => !!HX.s && HX.o && HX.o.x != null)) break; }
-  const spots = await pg.evaluate(() => { const R = room.rooms[1], [wx, wz] = wpAt(R); return {wp: [wx, 1.0, wz], ins0: R.ins0 ? [0, .7, R.ins0.w[2]] : null, gifts: [RW / 2 - .36, 4.85, R.z0 - R.L / 2], z0: R.z0, L: R.L}; });
+  const spots = await pg.evaluate(() => { const R = room.rooms[1], [wx, wz] = wpAt(R); return {wp: [wx, 1.0, wz], gifts: [RW / 2 - .36, 4.85, R.z0 - R.L / 2], z0: R.z0, L: R.L}; });
   say('block 0', spots);
   // the whitepaper's lectern
   await standBy(spots.wp, 1.8); await pg.waitForTimeout(2500);
@@ -64,8 +64,6 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   say('page 2', await pg.evaluate(() => HX.pg && [HX.pg.wn, WPV.cv.has(2)]));
   await shot('2-the-whitepaper-page-2');
   await pg.evaluate(() => hxPgClose());
-  // inscription 0's stand: Ordinal Theory
-  if (spots.ins0) { await standBy(spots.ins0, 1.6); await pg.waitForTimeout(2500); await use(spots.ins0, 'the stand'); await pg.waitForTimeout(1500); say('ordinal theory', await page()); await shot('3-ordinal-theory'); await pg.evaluate(() => hxPgClose()); }
   // the gifts board, high on the right wall
   await standBy(spots.gifts, 3.2, -1); await pg.waitForTimeout(2500);
   await use(spots.gifts, 'the gifts board');
@@ -76,6 +74,13 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   await pressPg('OLDER', 'older'); await pg.waitForTimeout(6000);
   say('an older gift', await pg.evaluate(() => { const g = HX.pg && HX.pg.g; return g && {i: g.i, card: g.list[g.i].map(c => [c.id ? c.id.slice(0, 10) : null, c.word && c.word.k]), art: g.list[g.i].filter(c => c.id).map(c => { const A = HXG.get(c.id); return A && [A.st, A.ct, A.v]; })}; }));
   await shot('5-an-older-gift');
+  await pg.evaluate(() => hxPgClose());
+  // inscription 0's stand (Ordinal Theory), in block 767,430's hall
+  say('to block 767,430', await limit(pg.evaluate(async () => { try { const v = await window.agent.walkIn({height: 767430}); return v && (v.ok || v.error); } catch (e) { return String(e); } }), 150000, 'walkIn'));
+  for (let i = 0; i < 90; i++) { await pg.waitForTimeout(2000); if (await pg.evaluate(() => { try { return room.at && room.at.ready && room.at.h === 767430 && !!room.at.ins0; } catch (e) { return false; } })) break; }
+  say('in a headset still', await pg.evaluate(() => ({s: !!HX.s, at: room.at && room.at.h, ins0: !!(room.at && room.at.ins0)})));
+  const ins0 = await pg.evaluate(() => room.at && room.at.ins0 ? [0, .7, room.at.ins0.w[2]] : null);
+  if (ins0) { await standBy(ins0, 1.6); await pg.waitForTimeout(2500); await use(ins0, 'the stand'); await pg.waitForTimeout(1500); say('ordinal theory', await page()); await shot('6-ordinal-theory'); }
   say('page errors, seconds', [errs.slice(0, 10), Math.round((Date.now() - t0) / 1000)]);
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
