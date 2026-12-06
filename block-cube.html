@@ -5956,7 +5956,10 @@ function chime() {
 }
 { const $tf = document.getElementById('tf'), fgIcon = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10 2.5l6 2.3v4.6c0 3.9-2.6 6.6-6 8.1-3.4-1.5-6-4.2-6-8.1V4.8z"/><path d="M7.2 10.2l2 2 3.8-4"/></svg>';
   const fgSet = () => { const on = !!(window.FamilyGuard && FamilyGuard.strict()); $tf.innerHTML = fgIcon; $tf.classList.toggle('on', on); $tf.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+  $tf.vr = e => { if (window.FamilyGuard && typeof hxReal === 'function' && hxReal(e)) fgFlip(); };   // (6 Dec 2026: the hand menu in a headset; only a person's own trigger)
   $tf.onclick = e => { if (e && e.isTrusted === false) return; if (!window.FamilyGuard) return;   // (only a person's own click: never one a script or an agent makes)
+    fgFlip(); };
+  function fgFlip() {
  const on = FamilyGuard.setStrict(!FamilyGuard.strict()); fgSet(); if (cur && cur.scan && cur.scan.ok) loadArt(cur); for (const t of new Set([...near.slot.keys(), ...near.big.keys()])) nearRedo(t); note(on ? 'Family mode on: pictures from inscriptions stay hidden until you choose' : 'Family mode off: pictures show once checked. Anything that may be adult still stays behind an 18+ warning', 8); };
   fgSet(); }
 $tu.onclick = () => { sndOn = !sndOn; $tu.classList.toggle('on', sndOn); $tu.innerHTML = sndOn ? ICON.snd : ICON.mute; if (sndOn && audio()) tone(659.25, 0, 0.3, 0.05); };
@@ -8162,6 +8165,7 @@ function hxDraw(t, fr) {
   const p = room.p, m = pose.transform.matrix, hx = m[12], hz = m[14], yawL = Math.atan2(m[8], m[10]), yOff = HX.floor ? 0 : EYE, mv = SET.vrMove || 'both';
   if (!HX.o) HX.o = {yaw: p.yaw - yawL, x: null, z: null};   // (the first picture: you stand where you stood, looking the same way)
   const o = HX.o;
+  if (o.x != null && HX.lp && (HX.lp.at !== room.at || Math.abs(HX.lp.x - p.x) > 1e-6 || Math.abs(HX.lp.z - p.z) > 1e-6)) { o.yaw = p.yaw - yawL; const [ax, az] = hxRot(o.yaw, hx, hz); o.x = p.x - ax; o.z = p.z - az; }   // (moved from outside: fast travel, the map, a find)
   if (o.x != null) { const [ax, az] = hxRot(o.yaw, hx, hz); p.x = o.x + ax; p.z = o.z + az; }   // your own steps
   // the sticks: the left walks, the right turns (a flick) and points where to go (pushed forward)
   let lx = 0, ly = 0, rx = 0, ry = 0, rsrc = null;
@@ -8173,7 +8177,7 @@ function hxDraw(t, fr) {
   if (mv !== 'walk' && rsrc && o.x != null && ry < -.6 && Math.abs(ry) >= Math.abs(rx)) HX.tp = hxAim(fr, rsrc, o, yOff);
   else if (HX.tp && Math.abs(ry) < .3) { const T = HX.tp; HX.tp = null; if (T.ok) { p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; if (T.cross) rmCross(T.cross); hxBuzz(rsrc); } }
   rmStep(dt);
-  { const [ax, az] = hxRot(o.yaw, hx, hz); o.x = p.x - ax; o.z = p.z - az; }   // the hall follows: your head is where the hall says you are
+  { const [ax, az] = hxRot(o.yaw, hx, hz); o.x = p.x - ax; o.z = p.z - az; } HX.lp = {x: p.x, z: p.z, at: room.at};   // the hall follows: your head is where the hall says you are
   // each eye: its view of the hall (the headset's own, turned and moved to where you are in the hall), and which way its sky looks
   const c = Math.cos(o.yaw), sn = Math.sin(o.yaw), Wi = [c, 0, sn, 0, 0, 1, 0, 0, -sn, 0, c, 0, -c * o.x + sn * o.z, -yOff, -sn * o.x - c * o.z, 1], eyes = [];
   for (const v of pose.views) {
@@ -8184,9 +8188,9 @@ function hxDraw(t, fr) {
   }
   if (!eyes.length) return;
   const E0 = eyes[0], [fx, fz] = hxRot(o.yaw, -m[8], -m[10]), w = E0.vp.width, h = E0.vp.height;
-  room.view = {eye: [o.x + hxRot(o.yaw, hx, hz)[0], m[13] + yOff, o.z + hxRot(o.yaw, hx, hz)[1]], dir: [fx, -m[9], fz], fov: 2 * Math.atan(1 / E0.P[5]), asp: w / h, h};
+  room.view = {eye: [o.x + hxRot(o.yaw, hx, hz)[0], m[13] + yOff + (p.y || 0), o.z + hxRot(o.yaw, hx, hz)[1]], dir: [fx, -m[9], fz], fov: 2 * Math.atan(1 / E0.P[5]), asp: w / h, h};
   const S = roomTick(tn, dt, E0.VP, w, h);
-  hxPoint(fr, o, yOff, tn); hxTick(tn);
+  hxHand(fr, o, yOff); hxPoint(fr, o, yOff, tn); hxTick(tn);
   gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST);
   eyes.forEach((E, i) => {
     const v = E.vp; gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.viewport(v.x, v.y, v.width, v.height); gl.scissor(v.x, v.y, v.width, v.height);
@@ -8255,10 +8259,12 @@ HX.panels = [];
 function hxRayOf(fr, src, o, yOff) {
   const P = fr.getPose(src.targetRaySpace, HX.ref); if (!P) return null;
   const m = P.transform.matrix, [ax, az] = hxRot(o.yaw, m[12], m[14]), [dx, dz] = hxRot(o.yaw, -m[8], -m[10]);
-  return {e: [o.x + ax, m[13] + yOff, o.z + az], d: nrm([dx, -m[9], dz])};
+  return {e: [o.x + ax, m[13] + yOff + (room.p.y || 0), o.z + az], d: nrm([dx, -m[9], dz])};
 }
 // a panel turns to face you, standing upright; it hangs where it was put
-function hxFace(pn, head) { const dx = head[0] - pn.A[0], dz = head[2] - pn.A[2], d = Math.hypot(dx, dz) || 1; pn.N = [dx / d, 0, dz / d]; pn.X = [pn.N[2], 0, -pn.N[0]]; pn.Y = [0, 1, 0]; pn.P = pn.A; }
+function hxFace(pn, head) {
+  if (pn.tilt) { const N = nrm(sub(head, pn.A)), X = nrm(crs([0, 1, 0], N)); pn.N = N; pn.X = X; pn.Y = crs(N, X); pn.P = pn.A; return; }   // (square on to your eyes)
+  const dx = head[0] - pn.A[0], dz = head[2] - pn.A[2], d = Math.hypot(dx, dz) || 1; pn.N = [dx / d, 0, dz / d]; pn.X = [pn.N[2], 0, -pn.N[0]]; pn.Y = [0, 1, 0]; pn.P = pn.A; }
 function hxTex(cv) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -8270,7 +8276,7 @@ function hxDrop(kind) { HX.panels = HX.panels.filter(pn => { if (kind && pn.kind
 function hxPanelHit(pn, R) {
   if (pn.noHit || !pn.N) return null; const N = pn.N, dn = R.d[0] * N[0] + R.d[1] * N[1] + R.d[2] * N[2]; if (dn > -1e-4) return null;
   const t = ((pn.P[0] - R.e[0]) * N[0] + (pn.P[1] - R.e[1]) * N[1] + (pn.P[2] - R.e[2]) * N[2]) / dn; if (t < 0 || t > 8) return null;
-  const at = [0, 1, 2].map(a => R.e[a] + R.d[a] * t), q = [0, 1, 2].map(a => at[a] - pn.P[a]), u = (q[0] * pn.X[0] + q[2] * pn.X[2]) / pn.w + .5, v = .5 - q[1] / pn.h;
+  const at = [0, 1, 2].map(a => R.e[a] + R.d[a] * t), q = [0, 1, 2].map(a => at[a] - pn.P[a]), u = (q[0] * pn.X[0] + q[1] * pn.X[1] + q[2] * pn.X[2]) / pn.w + .5, v = .5 - (q[0] * pn.Y[0] + q[1] * pn.Y[1] + q[2] * pn.Y[2]) / pn.h;
   return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? {t, u, v, at} : null;
 }
 const hxPanelAt = R => { let b = null; for (const pn of HX.panels) { const u = hxPanelHit(pn, R); if (u && (!b || u.t < b.t)) b = Object.assign({pn}, u); } return b; };
@@ -8291,7 +8297,7 @@ function hxHovC(h) {
 }
 // each picture: the pointing hand's ray, and what it meets (a panel first; then, ten times a second, the hall)
 function hxPoint(fr, o, yOff, tn) {
-  const S = HX.s; let src = null; for (const x of S.inputSources) if (x === HX.pt) src = x;
+  const S = HX.s; let src = null; if (!HX.hm) for (const x of S.inputSources) if (x === HX.pt) src = x;   // (the menu over your left hand: the right hand points)
   if (!src) for (const x of S.inputSources) if (x.targetRayMode === 'tracked-pointer' && (!src || x.handedness === 'right')) src = x;
   HX.ray = src && !HX.tp && o.x != null ? hxRayOf(fr, src, o, yOff) : null;
   const b = HX.ray && hxPanelAt(HX.ray); HX.hovPn = b;
@@ -8308,8 +8314,10 @@ function hxSel(e) {
   if (!HX.s || !HX.o || HX.o.x == null || !room || HX.tp) return;
   const R = hxRayOf(e.frame, e.inputSource, HX.o, HX.floor ? 0 : EYE); if (!R) return;
   hxBuzz(e.inputSource);
-  const b = hxPanelAt(R); if (b) { if (b.pn.tap) b.pn.tap(b.u, b.v); return; }
+  const b = hxPanelAt(R); if (b) { if (b.pn.tap) b.pn.tap(b.u, b.v, e); return; }
+  if (HX.hm && e.inputSource.handedness === 'left') return;   // (the hand that holds the menu)
   if (HX.kp) { hxDrop('kp'); HX.kp = null; return; }   // (beside the pad: it goes)
+  if (HX.pg) { hxPgClose(); return; }   // (a page from the hand menu: it goes)
   if (HX.big) { hxBig(false); return; }
   if (room.held) { hxPutBack(); return; }
   hxDrop('bm');
@@ -8328,15 +8336,15 @@ function hxHold(it) {
 }
 function hxPutBack() { hxLetGo(); rmPut(); }
 // what was out in the headset, put away (the parcel itself is put back, or stays held on the screen, by whoever called)
-function hxLetGo() {
+function hxLetGo(all) {
   HX.mdlAsk = (HX.mdlAsk || 0) + 1; HX.hold = null; HX.mdlSt = null; HX.mv = null; HX.big = false; HX.kp = null; HX.hovKey = undefined;
   try { CUBEVR.out(null); CUBEVR.scale(1); CUBEVR.top(false); } catch (e) {}
-  hxDrop();
+  if (all) { HX.hm = false; HX.pg = null; hxDrop(); } else HX.panels = HX.panels.filter(pn => { if (pn.kind === 'hm' || pn.kind === 'pg' || pn.kind === 'mpl') return true; if (pn.tex) gl.deleteTexture(pn.tex); return false; });
 }
 // each picture, before the eyes are drawn
 function hxTick(tn) {
   const v = room.view; if (!v) return;
-  if (HX.rk !== room.at) { if (HX.rk !== undefined) hxLetGo(); HX.rk = room.at; }   // (another hall: what was out goes)
+  if (HX.rk !== room.at) { if (HX.rk !== undefined) { hxLetGo(); hxPgClose(); } HX.rk = room.at; }   // (another hall: what was out goes, and a page from the menu)
   if (HX.hold && (!room.held || room.held.back || room.held.it !== HX.hold.it)) hxLetGo();
   for (const pn of HX.panels) hxFace(pn, v.eye);
   CUBEVR.frameOut(v.eye);
@@ -8365,17 +8373,17 @@ function hxCard() {
   hxPanel('card', C, [x, bt + .025 + h / 2, z], w, (u, v) => { if (C.btn && S && S.id && u >= C.btn[0] && u <= C.btn[2] && v >= C.btn[1] && v <= C.btn[3]) { ART.vr.allow(S.id); hxModel(H.t, true); } });
   hxButtonsPanel(B, [x, bt, z], w);
 }
-function hxButtonsPanel(B, top, w) {
-  const W = 1024, cols = 2, bw = (W - 88 - 20) / 2, bh = 78, gy = 16, Hc = 44 + Math.ceil(B.length / cols) * (bh + gy);
-  const box = i => [44 + (i % cols) * (bw + 20), 22 + Math.floor(i / cols) * (bh + gy)];
+function hxButtonsPanel(B, top, w, kind = 'btns', act = hxDo) {
+  const W = 1024, cols = 2, bw = (W - 88 - 20) / 2, hm = kind === 'hm', bh = hm ? 112 : 78, gy = 16, Hc = 44 + Math.ceil(B.length / cols) * (bh + gy);
+  const box = i => [44 + (i % cols) * (bw + 20), 22 + Math.floor(i / cols) * (bh + gy), hm && i === B.length - 1 && B.length % 2 ? 2 * bw + 20 : bw];
   const paint = hov => hxTex(hxPaint(W, Hc, x => { x.textAlign = 'center'; x.textBaseline = 'middle';
-    B.forEach((b, i) => { const [bx, by] = box(i), on = i === hov;
-      x.fillStyle = on ? 'rgba(247,147,26,.34)' : b.id === 'put' ? 'rgba(247,147,26,.2)' : 'rgba(247,147,26,.1)'; x.fillRect(bx, by, bw, bh);
-      x.lineWidth = 3; x.strokeStyle = on ? '#ffb04a' : 'rgba(247,147,26,.5)'; x.strokeRect(bx + 1.5, by + 1.5, bw - 3, bh - 3);
-      let f = 25; x.font = '700 ' + f + 'px ' + HX_MONO; while (x.measureText(b.words).width > bw - 26 && f > 14) x.font = '700 ' + --f + 'px ' + HX_MONO;
-      x.fillStyle = '#ffd29a'; x.fillText(b.words, bx + bw / 2, by + bh / 2 + 1); }); }));
-  const at = (u, v) => { const X = u * W, Y = v * Hc; for (let i = 0; i < B.length; i++) { const [bx, by] = box(i); if (X >= bx && X <= bx + bw && Y >= by && Y <= by + bh) return i; } return -1; };
-  const h = w * Hc / 1024, pn = hxPanel('btns', {Hc, tex: paint(-1)}, [top[0], top[1] - h / 2, top[2]], w, (u, v) => { const i = at(u, v); if (i >= 0) hxDo(B[i]); });
+    B.forEach((b, i) => { const [bx, by, bwi] = box(i), on = i === hov;
+      x.fillStyle = on ? 'rgba(247,147,26,.34)' : b.id === 'put' ? 'rgba(247,147,26,.2)' : 'rgba(247,147,26,.1)'; x.fillRect(bx, by, bwi, bh);
+      x.lineWidth = 3; x.strokeStyle = on ? '#ffb04a' : 'rgba(247,147,26,.5)'; x.strokeRect(bx + 1.5, by + 1.5, bwi - 3, bh - 3);
+      let f = hm ? 34 : 25; x.font = '700 ' + f + 'px ' + HX_MONO; while (x.measureText(b.words).width > bwi - 26 && f > 14) x.font = '700 ' + --f + 'px ' + HX_MONO;
+      x.fillStyle = '#ffd29a'; x.fillText(b.words, bx + bwi / 2, by + bh / 2 + 1); }); }));
+  const at = (u, v) => { const X = u * W, Y = v * Hc; for (let i = 0; i < B.length; i++) { const [bx, by, bwi] = box(i); if (X >= bx && X <= bx + bwi && Y >= by && Y <= by + bh) return i; } return -1; };
+  const h = w * Hc / 1024, pn = hxPanel(kind, {Hc, tex: paint(-1)}, [top[0], top[1] - h / 2, top[2]], w, (u, v, e) => { const i = at(u, v); if (i >= 0) act(B[i], e); });
   let hov = -1; pn.hover = (u, v) => { const i = u < 0 ? -1 : at(u, v); if (i === hov) return; hov = i; gl.deleteTexture(pn.tex); pn.tex = paint(i); };
 }
 // a tablet button: the same as the screen's card button does (a person's own press: the club and the display stand ask for one)
@@ -8545,12 +8553,258 @@ function hxShowHeld(E, S, tn) {
 // each eye: the ray from your hand, the ring round what it meets, a dot where it meets a panel
 function hxShowPoint(E) {
   const R = HX.ray; if (!R) return; const L = []; let len = 2.5, col = [1, .8, .55, .5];
-  if (HX.hovPn) { len = HX.hovPn.t; col = [1, .85, .6, .85]; const n = HX.hovPn.pn.N, a = HX.hovPn.at; L.push({P: [a[0] + n[0] * .004, a[1], a[2] + n[2] * .004], X: HX.hovPn.pn.X, Y: [0, 1, 0], w: .02, h: .02, k: 5, col: [1, .82, .55, .95], r: .01}); }
+  if (HX.hovPn) { len = HX.hovPn.t; col = [1, .85, .6, .85]; const n = HX.hovPn.pn.N, a = HX.hovPn.at; L.push({P: [a[0] + n[0] * .004, a[1] + n[1] * .004, a[2] + n[2] * .004], X: HX.hovPn.pn.X, Y: HX.hovPn.pn.Y, w: .02, h: .02, k: 5, col: [1, .82, .55, .95], r: .01}); }
   else if (HX.hov) { const c = hxHovC(HX.hov); if (c) { len = Math.max(.05, Math.hypot(c.c[0] - R.e[0], c.c[1] - R.e[1], c.c[2] - R.e[2]) - Math.min(c.w, c.h) * .3); col = [1, .8, .55, .8];
     const n = nrm(sub(E.eye, c.c)), X = nrm(crs([0, 1, 0], n)), Y = crs(n, X); L.push({P: c.c, X, Y, w: c.w, h: c.h, k: 2, col: [1, .72, .32, .95], r: Math.min(c.w, c.h) * .12}); } }
   const end = [0, 1, 2].map(a => R.e[a] + R.d[a] * len), mid = [0, 1, 2].map(a => (R.e[a] + end[a]) / 2);
   L.unshift({P: mid, X: nrm(crs(R.d, nrm(sub(E.eye, mid)))), Y: R.d, w: .008, h: len, k: 4, col});
   CUBEVR.quads(E.VP, L);
+}
+
+/* ---- (6 Dec 2026) VR STEP 3, THE HAND MENU: turn your left wrist up (its palm to you) and the menu floats over your hand; point at it
+   with your right hand and pull the trigger. What the screen's buttons do in a hall: the tablet's search and fast travel, the map,
+   sound, Family mode, the settings, the i list, and back to the cube (still in the headset, as the art view's headset shows it). A page
+   you open floats in front of you, the same words and buttons as the screen's, until you close it (its ✕, or the trigger at nothing). ---- */
+const HM_W = .34, PG_W = .8, PG_MAXH = 1200;
+// a real press: an event the browser itself made (a person's own trigger), never one a script or an agent made
+function hxReal(e) { try { Reflect.apply(Object.getOwnPropertyDescriptor(Event.prototype, 'type').get, e, []); } catch (er) { return false; } return e.isTrusted === true; }
+// each picture: is the left hand's palm turned to you? (the back of a left hand is its grip's -X: its palm, +X) The menu is over it
+function hxHand(fr, o, yOff) {
+  let L = null; for (const x of HX.s.inputSources) if (x.handedness === 'left' && x.gripSpace) L = x;
+  const P = L && fr.getPose(L.gripSpace, HX.ref), V = fr.getViewerPose(HX.ref); let A = null;
+  if (P && V && o.x != null) {
+    const m = P.transform.matrix, h = V.transform.position, d = nrm([h.x - m[12], h.y - m[13], h.z - m[14]]), k = m[0] * d[0] + m[1] * d[1] + m[2] * d[2];
+    if (k > (HX.hm ? .25 : .55)) { const [ax, az] = hxRot(o.yaw, m[12] + d[0] * .03, m[14] + d[2] * .03); A = [o.x + ax, m[13] + .15 + yOff + (room.p.y || 0), o.z + az]; }
+  }
+  if (A && !HX.hm) { HX.hm = true; hxHmShow(A); }
+  else if (!A && HX.hm) { HX.hm = false; hxDrop('hm'); }
+  if (A) { const pn = HX.panels.find(q => q.kind === 'hm'); if (pn) { pn.A = A; hxFace(pn, room.view.eye); } }
+}
+function hxHmShow(A) {
+  const L = [{id: 'sr', words: 'SEARCH · FAST TRAVEL'}, {id: 'map', words: 'THE MAP'}, {id: 'snd', words: 'SOUND: ' + (sndOn ? 'ON' : 'OFF')}];
+  if (window.FamilyGuard) L.push({id: 'fam', words: 'FAMILY MODE: ' + (FamilyGuard.strict() ? 'ON' : 'OFF')});
+  L.push({id: 'set', words: 'SETTINGS'}, {id: 'ci', words: 'THE i LIST'}, {id: 'cube', words: 'BACK TO THE CUBE'});
+  const old = HX.panels.find(q => q.kind === 'hm'), at = A || (old && old.A);
+  hxButtonsPanel(L, [0, 0, 0], HM_W, 'hm', hxHmDo);
+  const pn = HX.panels.find(q => q.kind === 'hm'); if (pn) pn.tilt = true; if (pn && at) { pn.A = at; hxFace(pn, room.view.eye); }
+}
+function hxHmDo(b, e) {
+  if (b.id === 'snd') { $tu.click(); return hxHmShow(); }
+  if (b.id === 'fam') { const f = document.getElementById('tf'); if (f && f.vr) f.vr(e); return hxHmShow(); }   // (as the shield's button: only a person's own press)
+  if (b.id === 'cube') return hxCube();
+  hxPgOpen(b.id);
+}
+// BACK TO THE CUBE: the hall lets the headset go, still open, and the art view's headset takes it, showing the cube (as its house
+// button does); where this browser has no art view, out of the headset and out to the cube
+function hxCube() {
+  const s = HX.s, a = room && room.at; if (!s) return; const h = a && (a.gal ? a.gal.from : a.common ? tipH : a.h);
+  hxEnd(s);
+  if (!(typeof ART !== 'undefined' && ART.vr.cube && ART.vr.cube(h >= 0 ? h : tipH, s))) { try { s.end(); } catch (e) {} if (room) roomExit(); }
+}
+// a page from the hand menu, in front of you; one at a time
+function hxPgOpen(id) {
+  const v = room.view, f = nrm([v.dir[0], 0, v.dir[2]]), e = v.eye, was = HX.pg;
+  HX.pg = {id, A: was ? was.A : [e[0] + f[0] * .85, e[1] - .06, e[2] + f[2] * .85], n: 0, q: '', up: false, tab: 'keys', res: null, busy: false, mp: null, hv: -1};
+  hxDrop('mpl'); hxPgDraw();
+}
+function hxPgClose() { HX.pg = null; hxDrop('pg'); hxDrop('mpl'); }
+function hxPgDraw() {
+  const G = HX.pg; if (!G || !room || !room.view) return;
+  const I = G.id === 'sr' ? hxPgSearch() : G.id === 'map' ? hxPgMap() : G.id === 'set' ? hxPgSet() : hxPgInfo();
+  const L = hxLay(I, G), W = 1024, cv = hxPaint(W, L.Hc, x => { G.hits = L.paint(x, -1); });
+  const pn = hxPanel('pg', {Hc: L.Hc, cv}, G.A, PG_W, (u, v, e) => { const H = hxHitAt(G.hits, u * W, v * L.Hc); if (H && H.act && !H.dis) H.act(e, u * W, v * L.Hc); });
+  G.hv = -1;
+  pn.hover = (u, v) => {
+    const X = u * W, Y = v * L.Hc, H = u < 0 ? null : hxHitAt(G.hits, X, Y), i = H ? G.hits.indexOf(H) : -1;
+    if (H && H.map) hxMapHov(pn, H, X, Y, u, v); else if (G.mpl != null) { G.mpl = null; hxDrop('mpl'); }
+    if (i === G.hv || (H && H.map)) return; G.hv = i;
+    const c = hxPaint(W, L.Hc, x => { G.hits = L.paint(x, i); }); gl.deleteTexture(pn.tex); pn.tex = hxTex(c);
+  };
+}
+const hxHitAt = (hits, X, Y) => { for (let i = hits.length - 1; i >= 0; i--) { const H = hits[i]; if (X >= H.x0 && X <= H.x1 && Y >= H.y0 && Y <= H.y1) return H; } return null; };
+// the page's words and buttons laid out: every page the same look (the art view's panel: dark glass, an orange frame)
+let hxMXc = null; const hxMX = () => hxMXc || (hxMXc = document.createElement('canvas').getContext('2d'));
+function hxWrap(x, s, w) {
+  const out = [];
+  for (const para of String(s == null ? '' : s).split('\n')) {
+    let line = '';
+    for (let word of para.split(/\s+/)) {
+      if (!word) continue;
+      while (x.measureText(word).width > w && word.length > 1) {   // (an ID or an address: broken where it must be)
+        let k = word.length; while (k > 1 && x.measureText((line ? line + ' ' : '') + word.slice(0, k)).width > w) k--;
+        if (k <= 1 && line) { out.push(line); line = ''; continue; }
+        out.push((line ? line + ' ' : '') + word.slice(0, k)); line = ''; word = word.slice(k);
+      }
+      const t = line ? line + ' ' + word : word;
+      if (x.measureText(t).width > w && line) { out.push(line); line = word; } else line = t;
+    }
+    out.push(line);
+  }
+  return out;
+}
+const HXF = (wt, px) => wt + ' ' + px + 'px ' + HX_MONO;
+function hxChip(x, hits, hv, c) {   // a button: {x0, y0, x1, y1, text, on, dis, act, col, box}
+  const i = hits.push(c) - 1, hot = i === hv && !c.dis && c.act, w = c.x1 - c.x0, h = c.y1 - c.y0;
+  x.globalAlpha = c.dis ? .4 : 1;
+  x.fillStyle = hot ? 'rgba(247,147,26,.36)' : c.on ? 'rgba(247,147,26,.24)' : c.act ? 'rgba(247,147,26,.1)' : 'rgba(255,255,255,.04)'; x.fillRect(c.x0, c.y0, w, h);
+  x.lineWidth = 3; x.strokeStyle = hot || c.on ? '#ffb04a' : c.act ? 'rgba(247,147,26,.5)' : 'rgba(255,255,255,.14)'; x.strokeRect(c.x0 + 1.5, c.y0 + 1.5, w - 3, h - 3);
+  let tx = c.x0 + w / 2; x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (c.box != null) { x.strokeStyle = '#ffb04a'; x.lineWidth = 3; x.strokeRect(c.x0 + 20, c.y0 + h / 2 - 13, 26, 26); if (c.box) { x.fillStyle = '#ffb04a'; x.fillRect(c.x0 + 26, c.y0 + h / 2 - 7, 14, 14); } x.textAlign = 'left'; tx = c.x0 + 62; }
+  else if (c.col) { x.fillStyle = c.col; x.beginPath(); x.arc(c.x0 + 26, c.y0 + h / 2, 9, 0, 7); x.fill(); x.textAlign = 'left'; tx = c.x0 + 44; }
+  let f = c.f || 24; x.font = HXF(700, f); while (x.measureText(c.text).width > w - (c.box != null || c.col ? 74 : 24) && f > 13) x.font = HXF(700, --f);
+  x.fillStyle = c.on ? '#fff3df' : '#ffd29a'; x.fillText(c.text, tx, c.y0 + h / 2 + 1); x.globalAlpha = 1;
+}
+function hxBox(it, M, W) {
+  const X0 = 40, X1 = W - 40, TW = X1 - X0;
+  if (it.t === 'title') return {h: 78, draw: (x, y, hv, hits) => { x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = HXF(800, 34); x.fillStyle = '#ffb04a'; x.fillText(it.text, X0, y + 32);
+    hxChip(x, hits, hv, {x0: X1 - 74, y0: y + 2, x1: X1, y1: y + 62, text: '✕', f: 30, act: hxPgClose}); }};
+  if (it.t === 'h') return {h: 60, draw: (x, y) => { x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = HXF(800, 26); x.fillStyle = '#ffb04a'; x.fillText(it.text, X0, y + 34); }};
+  if (it.t === 'p') { M.font = HXF(500, 22); const L = hxWrap(M, it.text, TW); return {h: L.length * 31 + 12, draw: (x, y) => { x.textAlign = 'left'; x.textBaseline = 'top'; x.font = HXF(500, 22); x.fillStyle = it.dim ? 'rgba(243,234,216,.62)' : '#e9dfcb'; L.forEach((l, i) => x.fillText(l, X0, y + 4 + i * 31)); }}; }
+  if (it.t === 'kv') { M.font = HXF(700, 22); const K = hxWrap(M, it.k, 300); M.font = HXF(500, 22); const V = hxWrap(M, it.v, TW - 330); const n = Math.max(K.length, V.length);
+    return {h: n * 30 + 14, draw: (x, y) => { x.textAlign = 'left'; x.textBaseline = 'top'; x.font = HXF(700, 22); x.fillStyle = '#ffc06a'; K.forEach((l, i) => x.fillText(l, X0, y + 4 + i * 30));
+      x.font = HXF(500, 22); x.fillStyle = '#f3ead8'; V.forEach((l, i) => x.fillText(l, X0 + 330, y + 4 + i * 30)); }}; }
+  if (it.t === 'chips') {   // buttons in rows, each as wide as its words (fill: the row's width shared out)
+    const rows = []; let row = [], w0 = 0, gap = 12, ch = it.h || 64;
+    for (const c of it.items) { M.font = HXF(700, c.f || 24); const cw = Math.min(TW, M.measureText(c.text).width + (c.box != null || c.col ? 84 : 44)); if (row.length && w0 + gap + cw > TW) { rows.push(row); row = []; w0 = 0; } row.push([c, cw]); w0 += (row.length > 1 ? gap : 0) + cw; }
+    if (row.length) rows.push(row);
+    return {h: rows.length * (ch + 12) + 6, draw: (x, y, hv, hits) => { rows.forEach((r, ri) => {
+      const tot = r.reduce((a, [, w]) => a + w, 0) + gap * (r.length - 1), k = it.fill ? (TW - gap * (r.length - 1)) / (tot - gap * (r.length - 1)) : 1; let cx = it.center ? X0 + (TW - tot) / 2 : X0;
+      for (const [c, w] of r) { const ww = w * k; hxChip(x, hits, hv, Object.assign({}, c, {x0: cx, y0: y + 6 + ri * (ch + 12), x1: cx + ww, y1: y + 6 + ri * (ch + 12) + ch})); cx += ww + gap; } }); }};
+  }
+  if (it.t === 'field') return {h: 84, draw: (x, y) => { x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(X0, y + 8, TW, 66); x.lineWidth = 3; x.strokeStyle = '#f7931a'; x.strokeRect(X0 + 1.5, y + 9.5, TW - 3, 63);
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = HXF(600, 28); let s = it.text; while (s && x.measureText(s + '|').width > TW - 40) s = s.slice(1);
+    x.fillStyle = it.text ? '#fff' : 'rgba(255,255,255,.4)'; x.fillText(it.text ? s + '|' : it.ph, X0 + 18, y + 42); }};
+  if (it.t === 'keys') {   // a keyboard: each row shared out across the width (a key's own width by its weight)
+    const kh = 70, gap = 10;
+    return {h: it.rows.length * (kh + gap) + 6, draw: (x, y, hv, hits) => { it.rows.forEach((r, ri) => {
+      const wt = r.reduce((a, k) => a + (k.w || 1), 0), unit = (TW - gap * (r.length - 1)) / wt; let cx = X0;
+      for (const k of r) { const ww = unit * (k.w || 1); hxChip(x, hits, hv, Object.assign({f: 28}, k, {x0: cx, y0: y + 4 + ri * (kh + gap), x1: cx + ww, y1: y + 4 + ri * (kh + gap) + kh})); cx += ww + gap; } }); }};
+  }
+  if (it.t === 'res') { M.font = HXF(700, 24); const T = hxWrap(M, it.title, TW - (it.btn ? 190 : 0)); M.font = HXF(500, 21); const S = hxWrap(M, it.sub, TW - (it.btn ? 190 : 0)); const h = Math.max(78, T.length * 31 + S.length * 28 + 22);
+    return {h, draw: (x, y, hv, hits) => { x.fillStyle = 'rgba(255,255,255,.04)'; x.fillRect(X0, y + 4, TW, h - 8); x.textAlign = 'left'; x.textBaseline = 'top';
+      x.font = HXF(700, 24); x.fillStyle = '#fff3df'; T.forEach((l, i) => x.fillText(l, X0 + 14, y + 12 + i * 31));
+      x.font = HXF(500, 21); x.fillStyle = 'rgba(243,234,216,.75)'; S.forEach((l, i) => x.fillText(l, X0 + 14, y + 14 + T.length * 31 + i * 28));
+      if (it.btn) hxChip(x, hits, hv, {x0: X1 - 170, y0: y + h / 2 - 32, x1: X1 - 10, y1: y + h / 2 + 32, text: it.btn, act: it.act}); }};
+  }
+  if (it.t === 'map') return {h: it.size + 10, draw: (x, y, hv, hits) => { const x0 = X0 + (TW - it.size) / 2; x.drawImage(hxMapImg(it.size), x0, y + 4); hits.push({x0, y0: y + 4, x1: x0 + it.size, y1: y + 4 + it.size, map: {x0, y0: y + 4, S: it.size}, act: (e, X, Y) => hxMapTap(X, Y, {x0, y0: y + 4, S: it.size})}); }};
+  return {h: 0, draw: () => {}};
+}
+function hxLay(I, G) {
+  const M = hxMX(), W = 1024, B = I.map(it => hxBox(it, M, W)); let k = 1; while (k < I.length && I[k].stick) k++;
+  const top = B.slice(0, k), th = top.reduce((a, b) => a + b.h, 0), pages = []; let cur = [], hh = th;   // (the title, and rows that stay on every page)
+  for (const b of B.slice(k)) { if (cur.length && hh + b.h > PG_MAXH - 110) { pages.push(cur); cur = []; hh = th; } cur.push(b); hh += b.h; }
+  pages.push(cur); G.np = pages.length; G.n = Math.max(0, Math.min(G.n, pages.length - 1));
+  const mine = top.concat(pages[G.n]);
+  if (pages.length > 1) mine.push(hxBox({t: 'chips', center: true, items: [{text: '◀', f: 30, act: () => { G.n--; hxPgDraw(); }, dis: G.n === 0}, {text: (G.n + 1) + ' / ' + pages.length},
+    {text: '▶', f: 30, act: () => { G.n++; hxPgDraw(); }, dis: G.n === pages.length - 1}]}, M, W));
+  const Hc = Math.ceil(28 + mine.reduce((a, b) => a + b.h, 0) + 22);
+  return {Hc, paint: (x, hv) => { const hits = []; let y = 28; for (const b of mine) { b.draw(x, y, hv, hits); y += b.h; } return hits; }};
+}
+// SEARCH · FAST TRAVEL: the tablet's own buttons, its search (typed on these keys), what it found
+function hxPgSearch() {
+  const G = HX.pg, I = [{t: 'title', text: 'TABLET · FAST TRAVEL · SEARCH'}];
+  I.push({t: 'chips', fill: true, items: [['COMMON ROOM', 'srcm'], ['NEWEST BLOCK', 'srnw'], ['GENESIS BLOCK', 'srgn']].map(([w, id]) => ({text: w, act: () => { hxPgClose(); document.getElementById(id).click(); }}))});
+  I.push({t: 'chips', fill: true, items: [{text: 'THE MAP · YOU ARE HERE', act: () => hxPgOpen('map')}]});
+  I.push({t: 'field', text: G.q, ph: ($sri && $sri.placeholder) || ''});
+  const key = c => ({text: G.up ? c.toUpperCase() : c, act: () => { G.q += G.up ? c.toUpperCase() : c; hxPgDraw(); }});
+  I.push({t: 'keys', rows: ['1234567890', 'qwertyuiop', 'asdfghjkl'].map(r => [...r].map(key))
+    .concat([[{text: '⇧', on: G.up, w: 1.4, act: () => { G.up = !G.up; hxPgDraw(); }}].concat([...'zxcvbnm'].map(key), [{text: '⌫', w: 1.4, act: () => { G.q = G.q.slice(0, -1); hxPgDraw(); }}]),
+      [{text: '#', act: () => { G.q += '#'; hxPgDraw(); }}, {text: '.', act: () => { G.q += '.'; hxPgDraw(); }}, {text: 'CLEAR', w: 2.2, act: () => { G.q = ''; G.res = null; hxPgDraw(); }},
+        {text: G.busy ? 'FINDING…' : 'FIND', w: 3, on: !!G.q, dis: !G.q || G.busy, act: () => hxFind()}]])});
+  if (G.res) I.push(...G.res);
+  const hl = document.querySelector('#sr .h'); if (hl && !G.res) I.push({t: 'p', dim: true, text: hl.innerHTML.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')});
+  return I;
+}
+async function hxFind() {
+  const G = HX.pg; if (!G || !G.q || G.busy) return; G.busy = true; G.n = 0; hxPgDraw();
+  try { await srFind(G.q); } catch (e) {}
+  if (HX.pg !== G) return; G.busy = false;
+  const L = []; for (const el of $srl.children) {   // what the tablet found, as the screen shows it
+    if (el.classList.contains('hd')) L.push({t: 'h', text: el.textContent});
+    else if (el.classList.contains('m')) L.push({t: 'p', text: el.textContent});
+    else if (el.classList.contains('it')) { const b = el.querySelector('button'), sh = b && b.style.display !== 'none';
+      L.push({t: 'res', title: (el.querySelector('b') || {}).textContent || '', sub: (el.querySelector('span') || {}).textContent || '', btn: sh ? b.textContent : '', act: sh ? () => { hxPgClose(); b.click(); } : null}); }
+  }
+  G.res = L; hxPgDraw();
+}
+// THE MAP: every block on rings that grow, one ring for every 2,016 blocks, the first block at the heart (as the screen's map); you are
+// here; pull the trigger on it to pick a block, step and zoom, then WALK IN
+function hxPgMap() {
+  const G = HX.pg, M = HALLMAP; if (!G.mp) { const here = room.at && !room.at.gal ? (room.at.common ? tipH : room.at.h) : -1; G.mp = {x: 0, y: 0, s: 1, here, sel: here}; }
+  const V = G.mp, mk = M.marks.find(([h]) => h === V.sel), I = [{t: 'title', text: 'THE MAP'}, {t: 'map', size: 560}];
+  I.push({t: 'h', text: V.sel >= 0 ? 'BLOCK ' + fmt(V.sel) + (mk ? ' · ' + mk[1] : V.sel === V.here ? ' · you are here' : '') : ''});
+  const go = d => () => { V.sel = Math.max(0, Math.min(tipH, V.sel + d)); hxMapFollow(V); hxPgDraw(); }, zm = f => () => { V.s = Math.max(1, Math.min(4000, V.s * f)); if (V.s === 1) V.x = V.y = 0; else hxMapFollow(V, true); hxPgDraw(); };
+  I.push({t: 'chips', fill: true, items: [{text: '−2016', act: go(-2016)}, {text: '−1', act: go(-1)}, {text: '+1', act: go(1)}, {text: '+2016', act: go(2016)}, {text: 'ZOOM −', act: zm(1 / 4), dis: V.s <= 1}, {text: 'ZOOM +', act: zm(4), dis: V.s >= 4000}]});
+  I.push({t: 'chips', fill: true, items: [{text: V.sel === V.here ? 'YOU ARE HERE' : 'WALK IN', on: V.sel !== V.here, dis: V.sel < 0 || V.sel === V.here, act: () => { const h = V.sel; hxPgClose(); if (!(room && room.at && !room.at.common && !room.at.gal && room.at.h === h)) srTravel(h); }}]});
+  I.push({t: 'chips', h: 52, items: M.marks.filter(([h]) => h <= tipH).map(([h, n]) => ({text: n, f: 19, on: h === V.sel, act: () => { V.sel = h; if (V.s < 16) V.s = 16; hxMapFollow(V, true); hxPgDraw(); }}))});
+  return I;
+}
+const hxMapPos = (h, turns) => { const P = HALLMAP.period, R0 = HALLMAP.r0, t = h / P, a = 2 * Math.PI * (t % 1) - Math.PI / 2, r = R0 + (1 - R0) * (t / turns); return [Math.cos(a) * r, Math.sin(a) * r]; };
+function hxMapFollow(V, centre) {   // the picked block kept in view (zoomed in: in the middle)
+  if (V.s <= 1 || V.sel < 0) return; const [mx, my] = hxMapPos(V.sel, tipH / HALLMAP.period + 1), half = 1 / V.s;
+  if (centre || Math.abs(mx - V.x) > half * .8 || Math.abs(my - V.y) > half * .8) { V.x = mx; V.y = my; }
+}
+function hxMapImg(S) {   // (drawn again only when what it shows changes: a button lit as you point is no reason)
+  const V = HX.pg.mp, key = [V.x, V.y, V.s, V.sel, V.here, tipH, S].join(','); if (HX.mapImg && HX.mapImg.key === key) return HX.mapImg.cv;
+  const c = (HX.mapImg && HX.mapImg.cv) || document.createElement('canvas'); c.width = c.height = S; hxMapPaint(c.getContext('2d'), 0, 0, S); HX.mapImg = {key, cv: c}; return c;
+}
+function hxMapPaint(x, x0, y0, S) {
+  const V = HX.pg.mp, M = HALLMAP, P = M.period, tip = tipH, turns = tip / P + 1, s = V.s * S / 2 * .96, cx = x0 + S / 2, cy = y0 + S / 2;
+  const at = h => { const [mx, my] = hxMapPos(h, turns); return [cx + (mx - V.x) * s, cy + (my - V.y) * s]; };
+  const col = h => { const c = M.era[Math.min(6, Math.floor(h / 210000))], k = Math.floor(h / P) % 2 ? .8 : 1; return 'rgb(' + c.map(v => Math.round(v * k)).join(',') + ')'; };
+  x.save(); x.fillStyle = '#05060a'; x.fillRect(x0, y0, S, S); x.beginPath(); x.rect(x0, y0, S, S); x.clip();
+  const ring = (1 - M.r0) / turns * s, half = S / 2 / s, d0 = Math.max(0, Math.hypot(Math.max(0, Math.abs(V.x) - half), Math.max(0, Math.abs(V.y) - half))), d1 = Math.hypot(Math.abs(V.x) + half, Math.abs(V.y) + half);
+  const k0 = Math.max(0, Math.floor((d0 - M.r0) / (1 - M.r0) * turns) - 1), k1 = Math.min(Math.floor(tip / P), Math.ceil((d1 - M.r0) / (1 - M.r0) * turns) + 1);
+  x.lineCap = 'butt';
+  for (let k = k0; k <= k1; k++) {
+    const h0 = k * P, h1 = Math.min(tip, (k + 1) * P - 1), r = (M.r0 + (1 - M.r0) * ((k + .5) / turns)) * s, per = 2 * Math.PI * r / P;
+    if (per >= 5) {   // close enough to see each block: a dot each (those in view)
+      const rad = Math.max(1.5, Math.min(per, ring) * .42);
+      for (let h = h0; h <= h1; h++) { const [px, py] = at(h); if (px < x0 - 9 || py < y0 - 9 || px > x0 + S + 9 || py > y0 + S + 9) continue; x.fillStyle = col(h); x.beginPath(); x.arc(px, py, rad, 0, 7); x.fill(); }
+    } else {   // further off: each ring drawn along, a colour for each era
+      const st = Math.max(1, Math.floor(4 / Math.max(per, .01))); x.lineWidth = Math.max(1, ring * .9);
+      for (let a = h0; a <= h1;) { const b = Math.min(h1, (Math.floor(a / 210000) + 1) * 210000 - 1); x.strokeStyle = col(a); x.beginPath(); let p = at(a); x.moveTo(p[0], p[1]);
+        for (let h = a + st; h < b; h += st) { p = at(h); x.lineTo(p[0], p[1]); } p = at(b); x.lineTo(p[0], p[1]); x.stroke(); a = b + 1; }
+    }
+  }
+  x.textAlign = 'left'; x.textBaseline = 'middle';
+  const dot = (h, c, r, fill) => { const [px, py] = at(h); x.lineWidth = 3; x.strokeStyle = c; x.beginPath(); x.arc(px, py, r, 0, 7); if (fill) { x.fillStyle = c; x.fill(); } x.stroke(); return [px, py]; };
+  for (const [h, n] of M.marks) { if (h > tip) continue; const [px, py] = dot(h, '#ffffff', 6); x.font = HXF(600, 17); x.fillStyle = 'rgba(255,255,255,.85)'; x.fillText(n, px + 11, py - 1); }
+  if (V.here >= 0) { const [px, py] = dot(V.here, '#3df5ff', 11); x.font = HXF(800, 17); x.fillStyle = '#3df5ff'; x.fillText('YOU ARE HERE', px + 16, py); }
+  if (V.sel >= 0 && V.sel !== V.here) dot(V.sel, '#ffd28c', 9, true);
+  x.restore(); x.lineWidth = 3; x.strokeStyle = 'rgba(247,147,26,.5)'; x.strokeRect(x0 + 1.5, y0 + 1.5, S - 3, S - 3);
+}
+function hxMapAt(V, X, Y, R) {   // the block under a point of the map (as the screen's map finds it)
+  const M = HALLMAP, P = M.period, turns = tipH / P + 1, s = V.s * R.S / 2 * .96, mx = V.x + (X - R.x0 - R.S / 2) / s, my = V.y + (Y - R.y0 - R.S / 2) / s, r = Math.hypot(mx, my);
+  const f = ((((Math.atan2(my, mx) + Math.PI / 2) / (2 * Math.PI)) % 1) + 1) % 1, n = Math.round((r - M.r0) / (1 - M.r0) * turns - f); let best = -1, bd = Infinity;
+  for (const dn of [-1, 0, 1]) { const h = Math.round((n + dn + f) * P); if (h < 0 || h > tipH) continue; const [ax, ay] = hxMapPos(h, turns), d = Math.hypot((ax - mx) * s, (ay - my) * s); if (d < bd) { bd = d; best = h; } }
+  return bd < Math.max(14, (1 - M.r0) / turns * s * .8) ? best : -1;
+}
+function hxMapTap(X, Y, R) { const V = HX.pg && HX.pg.mp; if (!V) return; const h = hxMapAt(V, X, Y, R); if (h < 0) return; V.sel = h; hxPgDraw(); }
+function hxMapHov(pn, H, X, Y, u, v) {   // the block you point at, its number by the ray's end
+  const G = HX.pg, h = hxMapAt(G.mp, X, Y, H.map); if (h === G.mpl) return; G.mpl = h; hxDrop('mpl'); if (h < 0) return;
+  const p = [0, 1, 2].map(a => pn.P[a] + pn.X[a] * (u - .5) * pn.w + pn.Y[a] * (.5 - v) * pn.h + pn.N[a] * .012);
+  hxLabel('mpl', ['BLOCK ' + fmt(h)], [p[0], p[1] + .035, p[2]], .2);
+}
+// SETTINGS: the screen's own settings, row by row (their buttons pressed for you: the very same)
+function hxPgSet() {
+  setDraw(); const I = [{t: 'title', text: 'SETTINGS'}];
+  for (const el of $tset.children) {
+    if (el.tagName === 'B') { if (el !== $tset.firstElementChild) I.push({t: 'h', text: el.textContent}); }
+    else if (el.tagName === 'LABEL') { const c = el.querySelector('input'), id = c && c.id; if (c) I.push({t: 'chips', fill: true, items: [{text: el.textContent.trim(), box: c.checked, act: () => { const d = document.getElementById(id); if (d) d.click(); hxPgDraw(); }}]}); }
+    else if (el.tagName === 'P') I.push({t: 'p', dim: el.classList.contains('sm'), text: el.textContent});
+    else if (el.classList.contains('pats')) I.push({t: 'chips', items: [...el.querySelectorAll('button')].map(b => { const i = b.querySelector('i'), k = Object.keys(b.dataset)[0], v = k && b.dataset[k];
+      return {text: b.textContent.trim(), on: b.getAttribute('aria-pressed') === 'true', col: i ? i.style.background || i.style.backgroundColor : null, act: () => { const d = $tset.querySelector('[data-' + k + '="' + v + '"]'); if (d) d.click(); hxPgDraw(); }}; })});
+    else if (el.classList.contains('cpts')) I.push({t: 'chips', h: 50, items: [...el.children].map(s => { const i = s.querySelector('i'); return {text: s.textContent.trim(), f: 19, col: i ? i.style.background || i.style.backgroundColor : null}; })});
+  }
+  return I;
+}
+// THE i LIST: the screen's own list for where you are, its two pages (buttons and keys; how to)
+function hxPgInfo() {
+  const G = HX.pg, D = ciData(G.tab), I = [{t: 'title', text: 'THE i LIST · ' + (D.where || '').toUpperCase()}];
+  I.push({t: 'chips', fill: true, stick: true, items: [['keys', 'BUTTONS AND KEYS'], ['how', 'HOW TO']].map(([k, w]) => ({text: w, on: G.tab === k, act: () => { G.tab = k; G.n = 0; hxPgDraw(); }}))});
+  for (const S of D.sections) { I.push({t: 'h', text: String(S.t || '').toUpperCase()}); for (const r of S.rows || []) I.push({t: 'kv', k: r[0], v: r[1]}); for (const p of S.p || []) I.push({t: 'p', text: p}); }
+  return I;
 }
 
 /* ================= THE COMMON ROOMS: past the newest block's door (and wherever a crewmate is), a place to hang out =================
@@ -11555,7 +11809,7 @@ precision mediump float;in vec4 vC;out vec4 o;void main(){vec2 q=gl_PointCoord-.
   }, true);
   document.getElementById('tmap').onclick = () => box.classList.contains('on') ? close() : open();
   document.getElementById('srmp').onclick = () => open();   // (on a phone the map is in the tablet)
-  return {open, close, walk, pick, marks: MARKS, isOpen: () => box.classList.contains('on'), state: () => ({open: box.classList.contains('on'), youAreHere: S.here >= 0 ? S.here : null, here: S.hereSay, picked: S.sel >= 0 ? S.sel : null, newest: S.tip || tipH, places: MARKS.filter(([h]) => h <= (S.tip || tipH)).map(([h, n]) => ({block: h, name: n}))})};   // (28 Nov 2026: places, the named dots a person sees, for agents)
+  return {open, close, walk, pick, marks: MARKS, era: ERA, period: PERIOD, r0: R0, isOpen: () => box.classList.contains('on'), state: () => ({open: box.classList.contains('on'), youAreHere: S.here >= 0 ? S.here : null, here: S.hereSay, picked: S.sel >= 0 ? S.sel : null, newest: S.tip || tipH, places: MARKS.filter(([h]) => h <= (S.tip || tipH)).map(([h, n]) => ({block: h, name: n}))})};   // (28 Nov 2026: places, the named dots a person sees, for agents)
 })();
 /* ---- (27 Nov 2026) THE MAP in 3D: fly a small ship over every Bitcoin block, then walk into the one you pick.
    From bitmap22's Bitcoin Worlds star map, trimmed to the flight: no planets, finds, music, pirates, cockpit or VR, and no
@@ -15412,13 +15666,13 @@ o=vec4(c,1.);}`;
       b.onclick = () => xrStart(mode); $v.appendChild(b);
     }
   }
-  async function xrStart(mode) {
-    if (A.xr || !glInit()) return;
-    let s = null; try { s = await navigator.xr.requestSession(mode, {optionalFeatures: ['local-floor', 'hand-tracking']}); } catch (e) { return say('THIS DEVICE SAID NO', ''); }
+  async function xrStart(mode, s0, toCube) {   // (s0: a session the halls' headset hands over, toCube: straight to the cube)
+    if (A.xr || !glInit()) { if (s0) try { s0.end(); } catch (e) {} return; }
+    let s = s0 || null; if (!s) try { s = await navigator.xr.requestSession(mode, {optionalFeatures: ['local-floor', 'hand-tracking']}); } catch (e) { return say('THIS DEVICE SAID NO', ''); }
     try { await gl.makeXRCompatible(); } catch (e) {}
     const artLayer = typeof CUBEVR !== 'undefined' ? CUBEVR.mkLayer(s, mode === 'immersive-ar') : new XRWebGLLayer(s, gl, {alpha: mode === 'immersive-ar'}); s.updateRenderState({baseLayer: artLayer});   // (a headset: its screens' full resolution, see CUBEVR)
     let ref = null, floor = true; try { ref = await s.requestReferenceSpace('local-floor'); } catch (e) { floor = false; ref = await s.requestReferenceSpace('local'); }
-    A.xr = {s, ref, floor, ar: mode === 'immersive-ar', C: null, panels: [], rays: [], hold: null, yawAcc: 0, lastYaw: null, say: A.said, artLayer, mode: 'art'};
+    A.xr = {s, ref, floor, ar: mode === 'immersive-ar', C: null, panels: [], rays: [], hold: null, yawAcc: 0, lastYaw: null, say: A.said, artLayer, mode: 'art', toCube: !!toCube};
     cancelAnimationFrame(A.raf); A.raf = 0; unpick();
     s.addEventListener('end', () => { const X = A.xr; A.xr = null; try { CUBEVR.end(); } catch (e) {}
       if (X && X.homeTex) for (const t of Object.values(X.homeTex)) gl.deleteTexture(t);
@@ -15911,6 +16165,7 @@ o=vec4(c,1.);}`;
     // away from them: more than 40 degrees)
     { const y = Math.atan2(fw[0], -fw[2]); if (X.anch == null) X.anch = y; else { let d = y - X.anch; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .7) X.anch += d - Math.sign(d) * .7; else if (X.mode !== 'cube' && fw[1] < -.3 && Math.abs(d) > .1 && !X.hold && !X.panels.some(q => q.kind === 'kp')) X.anch += d * Math.min(1, (t - (X.anchT || t)) / 1000 * 4); } X.anchT = t; }   // (4 Dec 2026: the console used to rest up to 40 degrees to one side after you had looked round; now, when you look down for it, it comes round to the front)
     const yw = Math.atan2(fw[0], -fw[2]); if (X.lastYaw == null) X.yawAcc = yw; else { let d = yw - X.lastYaw; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; X.yawAcc += d; } X.lastYaw = yw; A.yaw = X.yawAcc; X.look = yw;
+    if (X.toCube) { X.toCube = false; swap(); }   // (from a hall's headset, BACK TO THE CUBE: the cube, in front of you)
     X.rays = []; X.rayRs = [];
     for (const src of X.s.inputSources) {
       const R = rayOf(fr, src); if (!R) continue; R.src = src; X.rayRs.push(R);
@@ -15986,7 +16241,8 @@ o=vec4(c,1.);}`;
       picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
   return {open, close, on: () => A.on, load: h => { if (A.on) start(h); }, ready: () => A.ready, info, unpick,
-    vr: {factsCard, canvasPanel, modelIn, modelFrom, MODEL, shown: id => A.showOk.has(id), allow: id => A.showOk.add(id)},   // (6 Dec 2026: the halls in a headset use these too)
+    vr: {factsCard, canvasPanel, modelIn, modelFrom, MODEL, shown: id => A.showOk.has(id), allow: id => A.showOk.add(id),   // (6 Dec 2026: the halls in a headset use these too)
+      cube: (h, s) => { if (A.xr || !open(h)) return false; xrStart('immersive-vr', s, true); return true; }},   // (a hall's headset, BACK TO THE CUBE: its session, the cube)
     pick: n => { const p = A.byN.get(Math.round(+n)); if (!A.on || !p) return false; face(p); pick(p); return true; }};
 })();
 // the house button goes round: the cube, the block's hall, the feed, then the cube again
@@ -21278,7 +21534,8 @@ function ciData(tab) {
       if (HX.ok && w !== 'garden' && w !== 'club') S.push({t: 'in a headset (VR)', rows: [['your own steps, your head', 'walk and look round (the walls still stop you)'], ['left stick', 'walk where you look'],
         ['right stick: a flick left or right', 'turn 30°'], ['right stick: push forward, point, let go', 'be there (into the next hall too, through its doorway)'], ['settings: VR MOVING', 'both, the stick, or teleport'],
         ['point (either hand) and pull the trigger', 'on a parcel: hold it, its tablet floating beside it (its buttons: point and pull); at nothing: put it back'],
-        ['the trigger on a door\'s number', 'a number pad: send that door to another block'], ['the trigger on the bitmap sign', 'what is built on it']]});
+        ['the trigger on a door\'s number', 'a number pad: send that door to another block'], ['the trigger on the bitmap sign', 'what is built on it'],
+        ['turn your left wrist up (its palm to you)', 'the menu over your hand (point at it with your right hand): search and fast travel, the map, sound, Family mode, settings, this list, back to the cube']]});
       if (w !== 'garden' && w !== 'club') S.push({t: 'holding a parcel (its card shows which work)', rows: [['[V]', 'view it big'], ['[G]', 'open its collection\'s gallery'],
         ['[B]', 'enter the bitmap garden (your own bitmap)'], ['[K]', 'enter the members\' club (your own piece of a collection)'], ['[C]', 'put it on your display stand'],
         ['[F]', 'follow it back through the blocks'], ['[U]', 'untether']]});
@@ -23005,8 +23262,8 @@ window.AgentKit = window.AgentKit || (() => {
         const A = gd.asked.find(x => !id || x.from === id), why = gdAnswer(!!yes, id); if (why) return {ok: false, error: why};
         return {ok: true, answered: yes ? 'yes' : 'no', to: {untrusted: A ? A.name : ''}, then: yes && A ? 'goTo({place: "' + gdAskGo()[A.g] + '"}) to play ' + gdAskG()[A.g] : 'nothing more'}; }},
     /* ---- the club's and the how-to's tools (from cl_kit.txt) ---- */
-    {name: 'vr', ro: true, does: 'The halls in a headset: whether this device can walk them in VR, whether a person is in a headset now, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there, whether it is VIEW BIG, and what is floating in front of them. A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, on, moving, holding, big, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"on":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"big":{"type":"boolean"},"showing":{"type":"array"}}},
-      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, big: !!(HX.s && HX.hold && HX.big), showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big'})[p.kind] || p.kind) : []})},
+    {name: 'vr', ro: true, does: 'The halls in a headset: whether this device can walk them in VR, whether a person is in a headset now, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there, whether it is VIEW BIG, what is floating in front of them, whether the menu over their left hand is up and which of its pages is open (search and fast travel, the map, settings, the i list). A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, on, moving, holding, big, menu, page, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"on":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"big":{"type":"boolean"},"menu":{"type":"boolean"},"page":{},"showing":{"type":"array"}}},
+      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, big: !!(HX.s && HX.hold && HX.big), menu: !!(HX.s && HX.hm), page: HX.s && HX.pg ? ({sr: 'search and fast travel', map: 'the map', set: 'settings', ci: 'the i list'})[HX.pg.id] : null, showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big', hm: 'the menu over the left hand', pg: 'a page from that menu'})[p.kind] || p.kind) : []})},
     {name: 'controls', ro: true, does: 'The list a person sees behind the i button (top left, on a computer): the buttons and keys for where you are now, and how to: staying safe, who is who (people, AI agents, NPCs), muting, the wallet (read only), getting into the bitmap garden and the clubs, the display floor (for show only: nothing is bought, sold, traded or priced here), and the block halls. You play with these kit tools, not keys. Gives back {ok, where, page, sections[{title, rows[…]}], forAgents, credits, followOnX} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"page":{},"sections":{"type":"array","items":{"type":"object","properties":{"title":{},"rows":{"type":"array"}}}},"forAgents":{},"credits":{},"followOnX":{},"error":{"type":"string"}}}, args: [{name: 'page', does: '"keys" (the default) or "how to"'}],
       run: ({page}) => { const D = ciData(/how/i.test(String(page || '')) ? 'how' : 'keys'); return {ok: true, where: D.where, page: /how/i.test(String(page || '')) ? 'how to' : 'buttons and keys', sections: D.sections.map(s => Object.assign({title: s.t}, s.rows ? {rows: s.rows.map(([k, d]) => ({what: k.replace(/\[([^\]]+)\]/g, '$1'), does: d.replace(/\[([^\]]+)\]/g, '$1')}))} : {}, s.p ? {text: s.p.map(t => t.replace(/\[([^\]]+)\]/g, '$1'))} : {}, s.warn ? {warning: s.warn} : {})), forAgents: 'you act with the kit tools (look, goTo, use, ...), not keys or the mouse', credits: CI_BLOG, followOnX: CI_X}; }},
     {name: 'bitmapData', ro: true, untrusted: true, does: 'In the bitmap garden: The Bitmap Gazette (the newspaper on the bench by the case), as data. Your bitmap (its inscription, when it was claimed, its sat and how rare, whether the chain says it is in your wallet, whether it is being sent right now), its block (when it was mined and by which pool, its transactions: each one a parcel of the bitmap, its size, fees, middle fee and floor, what the miner got) and the bitmaps here. Read fresh from the chain (again after two minutes); what cannot be read right now is left out. Gives back {ok, yourBitmap, itsBlock, bitmapsHere, paper} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"yourBitmap":{},"itsBlock":{},"bitmapsHere":{},"paper":{},"error":{"type":"string"}}}, args: [{name: 'refresh', type: 'boolean', does: 'true to read the chain again now'}],
