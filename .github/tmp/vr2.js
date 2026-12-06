@@ -59,30 +59,56 @@ const BTN = (i) => { const pn = HX.panels.find(q => q.kind === 'btns'); if (!pn)
   await trig();
   for (let i = 0; i < 30; i++) { await pg.waitForTimeout(2000); const s = await vr(); if (s.mv || (s.line && /could not|no shape|hidden/.test(s.line))) break; }
   await pg.waitForTimeout(3000);
-  const s1 = await vr(); say('held: the moves file', s1);
-  const btns = await pg.evaluate(() => hxButtons(HX.hold || {t: {}}).map(b => b.words)); say('the tablet’s buttons', btns);
-  await pg.evaluate(n => { window.__btnN = n; }, btns.length);
+  say('held: the moves file', await vr());
+  say('the tablet’s buttons', await pg.evaluate(() => hxButtons(HX.hold || {t: {}}).map(b => b.words)));
   await pg.evaluate(() => window.__xr.position.set(0, 1.62, .9)); await pg.waitForTimeout(3000);   // (a step back, to see it all)
   await shot('2-holding-the-moves-file');
-  // PUT IT BACK: the last button
-  const pb = await pg.evaluate(BTN, btns.length - 1); await pg.evaluate(AIM, pb); await pg.waitForTimeout(2500); await trig();
-  say('after PUT IT BACK', await vr());
+  // a button on the tablet, found by its words, pointed at and pressed
+  const press = async (re, name) => {
+    const bt = await pg.evaluate(() => hxButtons(HX.hold || {t: {}}).map(b => b.words)), i = bt.findIndex(w => re.test(w));
+    if (i < 0) { say(name + ': no such button', bt); return false; }
+    await pg.evaluate(n => { window.__btnN = n; }, bt.length);
+    const at = await pg.evaluate(BTN, i), aimed = await pg.evaluate(AIM, at); await pg.waitForTimeout(1500);
+    say(name + ': pointing', await pg.evaluate(a => ({aimed: a, on: HX.hovPn ? [HX.hovPn.pn.kind, +HX.hovPn.u.toFixed(3), +HX.hovPn.v.toFixed(3)] : null}), aimed));
+    await trig(); return true;
+  };
+  if (await press(/^VIEW BIG/, 'VIEW BIG (the moves)')) { await pg.waitForTimeout(3000);
+    say('after VIEW BIG: our model', await pg.evaluate(() => { const M = HX.mv, e = room.view.eye; return M && {big: HX.big, k: M.k, at: M.at.map(v => +v.toFixed(2)), away: +Math.hypot(M.at[0] - e[0], M.at[2] - e[2]).toFixed(2), floor: hxSpot(room.rooms[1], M.at[0], M.at[2]), label: HX.panels.some(p => p.kind === 'mvl')}; }));
+    await shot('3-the-moves-life-size'); }
+  if (await press(/^VIEW SMALL/, 'VIEW SMALL')) { await pg.waitForTimeout(2500); say('after VIEW SMALL', await pg.evaluate(() => HX.mv && {big: HX.big, k: HX.mv.k})); }
+  if (await press(/^PUT IT BACK/, 'PUT IT BACK')) say('after PUT IT BACK', await vr());
   // a picture near you: hold it, VIEW BIG
   const pic = await pg.evaluate(() => { const C = room.rooms[1], p = room.p, L = C.plan.items.filter(x => !x.gone && artPic(x.t) && x.t.artR && Math.abs(x.w[2] - p.z) < 6).sort((a, b) => Math.hypot(a.w[0] - p.x, a.w[2] - p.z) - Math.hypot(b.w[0] - p.x, b.w[2] - p.z)); return L[0] ? L[0].w : null; });
   say('a picture parcel near', pic);
   if (pic) {
-    await pg.evaluate(AIM, pic); await pg.waitForTimeout(3000); await trig(); await pg.waitForTimeout(4000);
-    const bt = await pg.evaluate(() => hxButtons(HX.hold || {t: {}}).map(b => b.words)); say('held: a picture; its buttons', [await vr(), bt]);
-    await pg.evaluate(n => { window.__btnN = n; }, bt.length);
-    const vb = bt.indexOf('VIEW BIG ⛶') >= 0 ? bt.indexOf('VIEW BIG ⛶') : bt.findIndex(w => /^VIEW BIG/.test(w));
-    if (vb >= 0) { const at = await pg.evaluate(BTN, vb); await pg.evaluate(AIM, at); await pg.waitForTimeout(2500); await trig(); await pg.waitForTimeout(5000); say('after VIEW BIG', await vr()); await shot('3-view-big'); }
+    await pg.evaluate(AIM, pic); await pg.waitForTimeout(2000); await trig(); await pg.waitForTimeout(4000);
+    say('held: a picture', await vr());
+    if (await press(/^VIEW BIG/, 'VIEW BIG (the picture)')) { await pg.waitForTimeout(6000); say('after VIEW BIG', await vr()); await shot('4-the-picture-big'); }
     await pg.evaluate(() => window.__xr.controllers.right.quaternion.set(0.38, 0, 0, 0.92)); await pg.waitForTimeout(1500); await trig();   // (the trigger at the ceiling: the big picture goes)
-    await trig();   // (and again: it goes back)
-    say('after two pulls at nothing', await vr());
+    say('after a pull at nothing', await vr());
+    await trig(); say('after another', await vr());   // (and again: it goes back)
   }
-  // the bitmap sign over the door ahead
-  const bm = await pg.evaluate(() => { const C = room.rooms[1]; if (!C.bmS) return null; HX.o.yaw += 0 - room.p.yaw; HX.o.x += 0 - room.p.x; HX.o.z += (C.z0 - C.L + 6) - room.p.z; return [0, BMS_Y, C.z0 - C.L + .03]; });
-  if (bm) { await pg.waitForTimeout(3000); await pg.evaluate(AIM, bm); await pg.waitForTimeout(3000); await trig(); await pg.waitForTimeout(2000); say('the bitmap sign', await vr()); await shot('4-the-bitmap-sign'); }
+  // the door's number sign ahead: its number pad
+  const C1 = await pg.evaluate(() => { const C = room.rooms[1]; HX.o.yaw += 0 - room.p.yaw; HX.o.x += 0 - room.p.x; HX.o.z += (C.z0 - C.L + 6) - room.p.z; return {z: C.z0 - C.L + .03, bmS: !!C.bmS}; });
+  await pg.waitForTimeout(3000);
+  await pg.evaluate(AIM, await pg.evaluate(z => [0, DOORH + .42, z], C1.z)); await pg.waitForTimeout(1500);
+  say('pointing at the door’s number', await pg.evaluate(() => HX.hov));
+  await trig(); await pg.waitForTimeout(1500);
+  say('its number pad', await pg.evaluate(() => ({kp: !!HX.kp, panels: HX.panels.map(p => p.kind)})));
+  await shot('5-the-door-number-pad');
+  await pg.evaluate(() => window.__xr.controllers.right.quaternion.set(-0.3, 0, 0, 0.95)); await pg.waitForTimeout(1500); await trig();   // (at the floor: the pad goes)
+  say('after a pull beside it', await pg.evaluate(() => ({kp: !!HX.kp, panels: HX.panels.map(p => p.kind)})));
+  // the bitmap sign: as the chain says (GitHub's machines are often turned away by ordinals.com: then, for this check alone, one made-up
+  // thing "built on it", so the trigger has something to show; never published)
+  if (C1.bmS) {
+    const real = await pg.evaluate(h => { const W = BW.get(h); return W ? {done: W.done, state: W.state, built: W.built.length, error: W.error || null} : null; }, H);
+    say('the bitmap, as read', real);
+    if (!real || !real.done || !real.built) { await pg.evaluate(h => { const W = BW.get(h) || {h, kids: 0, more: false, parcels: 0, models: 0}; Object.assign(W, {done: true, at: Date.now(), state: 'claimed', id: W.id || 'made-up-for-this-check', num: W.num || 1, made: W.made || h, built: [{id: 'made-up-for-this-check-i0', num: 2, h, how: 'child', ct: 'text/plain'}], kids: 1}); BW.set(h, W); }, H); say('made up for this check alone', true); }
+    await pg.evaluate(AIM, await pg.evaluate(z => [0, BMS_Y, z], C1.z)); await pg.waitForTimeout(1500);
+    say('pointing at the bitmap sign', await pg.evaluate(() => HX.hov));
+    await trig(); await pg.waitForTimeout(2000);
+    say('the bitmap sign', await vr()); await shot('6-the-bitmap-sign-card');
+  }
   await pg.evaluate(async () => { try { await HX.s.end(); } catch (e) {} }); await pg.waitForTimeout(3000);
   say('out of VR', await pg.evaluate(() => ({on: !!HX.s, scale: true, paused, held: !!room.held})));
   say('page errors, seconds', [errs.slice(0, 6), Math.round((Date.now() - t0) / 1000)]);
