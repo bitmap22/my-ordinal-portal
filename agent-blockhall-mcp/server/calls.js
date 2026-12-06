@@ -79,9 +79,9 @@
   const DATA = [['source-health', 'week.json', 'Source Health: the week of hourly checks'], ['source-health', 'latest.json', 'Source Health: the last hourly check'],
     ['shelves', 'btc/shelves.json', 'Agent Blockhall: the corridor shelves'], ['shelves', 'btc/art.json', 'Agent Blockhall: the art on the shelves'],
     ['daily-data', 'index.json', 'Daily Data: the list of days'], ['daily-data', 'space/index.json', 'Blockspace Share: the list of days'],
-    ['highlights', 'highlights.json', 'Highlights'], ['safety-scan', 'btc/index.json', 'the Safety Scan'],
-    ['truth-league', 'league.json', 'the Truth League'], ['truth-league', 'order.json', 'the Truth League: which site to ask first'],
-    ['bitmap-record', 'record.json', 'the Bitmap Record'], ['quantum-vaults', 'record.json', 'the Quantum Vault Record'],
+    ['highlights', 'highlights.json', 'Highlights'], ['safety-scan', 'btc/index.json', 'The Safety Scan'],
+    ['truth-league', 'league.json', 'The Truth League'], ['truth-league', 'order.json', 'The Truth League: which site to ask first'],
+    ['bitmap-record', 'record.json', 'The Bitmap Record'], ['quantum-vaults', 'record.json', 'The Quantum Vault Record'],
     ['hall-visits', 'index.json', 'Hall Visits'], ['reports', 'index.json', 'Reports: every dated report']];
   const CALLS = [
     E('tip', 'The newest block’s height', '/api/blocks/tip/height', height(840000)),
