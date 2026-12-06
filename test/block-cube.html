@@ -8358,9 +8358,9 @@ function hxCard() {
   const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', B = hxButtons(H), sig = T + '|' + JSON.stringify(F) + '|' + B.map(b => b.words).join();
   if (sig === H.sig) return; H.sig = sig;
   const C = ART.vr.factsCard(T || 'HOLDING', F.slice(0, 12), {hi: !!(S && S.line), btn: !!(S && S.btn), cvOnly: true}), w = .5, h = w * C.Hc / 1024; C.cv = C.tex.cv; C.tex = null;
-  const x = H.P[0] + H.r[0] * .46, z = H.P[2] + H.r[2] * .46, top = H.P[1] + .42;
-  hxPanel('card', C, [x, top - h / 2, z], w, (u, v) => { if (C.btn && S && S.id && u >= C.btn[0] && u <= C.btn[2] && v >= C.btn[1] && v <= C.btn[3]) { ART.vr.allow(S.id); hxModel(H.t, true); } });
-  hxButtonsPanel(B, [x, top - h - .025, z], w);
+  const x = H.P[0] + H.r[0] * .46, z = H.P[2] + H.r[2] * .46, bt = H.P[1] + .02;   // (the buttons stay where they are: the card grows up from just above them as it fills in)
+  hxPanel('card', C, [x, bt + .025 + h / 2, z], w, (u, v) => { if (C.btn && S && S.id && u >= C.btn[0] && u <= C.btn[2] && v >= C.btn[1] && v <= C.btn[3]) { ART.vr.allow(S.id); hxModel(H.t, true); } });
+  hxButtonsPanel(B, [x, bt, z], w);
 }
 function hxButtonsPanel(B, top, w) {
   const W = 1024, cols = 2, bw = (W - 88 - 20) / 2, bh = 78, gy = 16, Hc = 44 + Math.ceil(B.length / cols) * (bh + gy);
@@ -8405,16 +8405,42 @@ async function hxModel(t, force) {
     CUBEVR.model(o); set(o.big ? 'it moves by itself, but is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles)' : '');
   } catch (e) { set('its file could not be read just now'); }
 }
-// a file of moves alone: our model does them, life size, in front of you, a move about every 4 seconds (as the screen's demo)
+// a file of moves alone: our model does them, a move about every 4 seconds (as the screen's demo): small, where you hold it (as in
+// the screen card's picture); VIEW BIG: life size, on the open floor in front of you
 async function hxMoves(t, id, set, live) {
   set('reading its moves…');
   let clips = null; try { clips = await mvClips(id); } catch (e) {} if (!live()) return;
   if (!clips || !clips.length) return set('a file of moves our model could not play');
   let H = null; try { H = await mvPerson(); } catch (e) {} if (!live() || !H) return;
   CUBEVR.out(null);   // (the parcel steps aside: our model does its moves in its place)
-  const e = room.view.eye, f = HX.hold.f, n = performance.now();
-  HX.mv = {H, clips, i: 0, t0: n, last: n, at: [e[0] + f[0] * 1.9, room.p.y || 0, e[2] + f[2] * 1.9], lbl: ''};
+  const n = performance.now(); HX.mv = {H, clips, i: 0, t0: n, last: n, lbl: ''}; hxMvPlace();
   set('our model, doing this file’s moves (the file has no body)');
+}
+// where our model does them: small, where the parcel was held; VIEW BIG: life size, on open floor ahead of you
+function hxMvPlace() {
+  const M = HX.mv, H = HX.hold; if (!M || !H) return;
+  if (HX.big) { const v = room.view; M.k = 1; M.at = hxMvSpot(v.eye, nrm([v.dir[0], 0, v.dir[2]])); }
+  else { M.k = .22; M.at = [H.P[0], H.P[1] - .2, H.P[2]]; }
+  M.lbl = '';   // (its words go up again, over where it is now)
+}
+// open floor for our model, life size: where you could stand, with room round it for its arms (never in a shelf, a wall or a row of
+// cases): ahead of you, else a little to one side; its feet
+function hxMvSpot(e, f) {
+  const R = room.rooms[1], p = room.p, up = cmOn(R) && p.lv;
+  const can = (x, z) => { if (!up) return hxSpot(R, x, z) && hxClear(R, x, z); const [lx, ld] = cmL(R, x, z); return cmIn(CM_UP, lx, ld) && !CM_UPB.some(b => lx > b[0] - .3 && lx < b[1] + .3 && ld > b[2] - .3 && ld < b[3] + .3); };
+  const ok = (x, z) => [[0, 0], [.4, 0], [-.4, 0], [0, .4], [0, -.4]].every(([a, b]) => can(x + a, z + b));
+  const at = (x, z) => [x, cmOn(R) ? (([lx, ld]) => cmH(lx, ld, up ? 1 : 0))(cmL(R, x, z)) : 0, z];
+  if (R) for (const da of [0, .3, -.3, .6, -.6, .9, -.9]) { const c = Math.cos(da), s = Math.sin(da), g = [f[0] * c - f[2] * s, f[2] * c + f[0] * s];
+    for (let d = 2; d >= 1.25; d -= .125) { const x = e[0] + g[0] * d, z = e[2] + g[1] * d; if (ok(x, z)) return at(x, z); } }
+  return [e[0] + f[0] * 1.6, p.y || 0, e[2] + f[2] * 1.6];
+}
+// (the things in a block hall you walk round, as walking does: its miniatures, the genesis hall's tribute and lectern, inscription 0's stand)
+function hxClear(R, x, z) {
+  if (!R || cmOn(R) || R.gal) return true;
+  if (lifeWeights(heatS)[0] > .5) for (const [hz, hx0, r] of HALLX) for (const hx of [1, -1].map(m => m * (1.2 + (hx0 + 3.55) / 7.1 * .4))) { const zz = hz + Math.round((z - hz) / 32) * 32; if (Math.hypot(x - hx, z - zz) < r * .25 + .2) return false; }
+  if (R.h === 0) { if (Math.hypot(x, z - (R.z0 - R.L / 2)) < (trib && trib.gifts && trib.gifts.length ? 1.48 : .78)) return false;
+    if (typeof wpBlock === 'function') { const [qx, qz] = wpBlock(R, x, z); if (Math.hypot(qx - x, qz - z) > 1e-3) return false; } }
+  return !(R.ins0 && Math.hypot(x, z - R.ins0.w[2]) < .85);
 }
 function hxMovesTick() {
   const M = HX.mv, n = performance.now(), d = c => (BCH.clip(c.name) || {}).dur || 4;
@@ -8422,14 +8448,14 @@ function hxMovesTick() {
   const c = M.clips[M.i], e = room.view.eye;
   BCH.pose(M.H, Math.min(.1, (n - M.last) / 1000), {at: M.at, yaw: Math.atan2(e[0] - M.at[0], e[2] - M.at[2]), vel: [0, 0], still: true, emote: c.name, emoteN: 1, emoteT: el % d(c)}); M.last = n;
   const lbl = 'move ' + (M.i + 1) + ' of ' + M.clips.length + (c.title ? ': ' + c.title : '');
-  if (lbl !== M.lbl) { M.lbl = lbl; const ht = (M.H.meta && M.H.meta.heightM) || 1.75; hxLabel('mvl', ['RECONSTRUCTION DEMO', lbl], [M.at[0], M.at[1] + ht + .3, M.at[2]], .8); }
+  if (lbl !== M.lbl) { M.lbl = lbl; const ht = (M.H.meta && M.H.meta.heightM) || 1.75, k = M.k || 1; hxLabel('mvl', ['RECONSTRUCTION DEMO', lbl], [M.at[0], M.at[1] + ht * k + (k < 1 ? .07 : .3), M.at[2]], k < 1 ? .36 : .8); }
 }
 // VIEW BIG in a headset: a picture, big in front of you; a 3D model, bigger and further off; our model is already life size
 function hxBig(on) {
   const H = HX.hold; HX.big = !!on && !!H; hxDrop('big'); if (H) H.sig = '';
+  if (HX.mv) return hxMvPlace();   // (our model doing a file's moves: life size on the floor, or small again where you hold it)
   const md = CUBEVR.outInfo && (CUBEVR.outInfo() || {}).kind === 'model';
   if (!HX.big) { if (md && H) { CUBEVR.scale(.62); CUBEVR.moveTo(H.P); } return; }
-  if (HX.mv) return;
   const e = room.view.eye, f = H.f;
   if (md) { CUBEVR.scale(1.8); CUBEVR.moveTo([e[0] + f[0] * 1.5, e[1] - .3, e[2] + f[2] * 1.5]); return; }
   if (artPic(H.t)) hxBigPic(H.t, [e[0] + f[0] * 1.45, e[1] + .05, e[2] + f[2] * 1.45]);
@@ -8490,7 +8516,10 @@ function hxBmOpen() {
 // each eye: what came out (or our model doing moves), the panels over everything
 function hxShowHeld(E, S, tn) {
   CUBEVR.drawOut(E.VP, E.eye, tn);
-  if (HX.mv) try { BCH.draw([HX.mv.H], E.VP, E.eye, {rf: S.rf}); } catch (e) { HX.mv = null; }
+  if (HX.mv) try { const M = HX.mv, k = M.k || 1, a = M.at;
+    if (k === 1) BCH.draw([M.H], E.VP, E.eye, {rf: S.rf});
+    else BCH.draw([M.H], mul(E.VP, [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, a[0] * (1 - k), a[1] * (1 - k), a[2] * (1 - k), 1]), [0, 1, 2].map(i => a[i] + (E.eye[i] - a[i]) / k), {rf: S.rf, fog: .034 * k});   // (small: drawn scaled about its feet)
+  } catch (e) { HX.mv = null; }
   if (HX.panels.length) CUBEVR.quads(E.VP, HX.panels.filter(pn => pn.P).map(pn => ({P: pn.P, X: pn.X, Y: pn.Y, w: pn.w, h: pn.h, k: 3, col: [1, 1, 1, .97], tex: pn.tex, r: .012})));
 }
 // each eye: the ray from your hand, the ring round what it meets, a dot where it meets a panel
@@ -22952,8 +22981,8 @@ window.AgentKit = window.AgentKit || (() => {
         const A = gd.asked.find(x => !id || x.from === id), why = gdAnswer(!!yes, id); if (why) return {ok: false, error: why};
         return {ok: true, answered: yes ? 'yes' : 'no', to: {untrusted: A ? A.name : ''}, then: yes && A ? 'goTo({place: "' + gdAskGo()[A.g] + '"}) to play ' + gdAskG()[A.g] : 'nothing more'}; }},
     /* ---- the club's and the how-to's tools (from cl_kit.txt) ---- */
-    {name: 'vr', ro: true, does: 'The halls in a headset: whether this device can walk them in VR, whether a person is in a headset now, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there and what is floating in front of them. A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, on, moving, holding, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"on":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"showing":{"type":"array"}}},
-      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big'})[p.kind] || p.kind) : []})},
+    {name: 'vr', ro: true, does: 'The halls in a headset: whether this device can walk them in VR, whether a person is in a headset now, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there, whether it is VIEW BIG, and what is floating in front of them. A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, on, moving, holding, big, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"on":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"big":{"type":"boolean"},"showing":{"type":"array"}}},
+      run: () => ({ok: true, supported: !!HX.ok, on: !!HX.s, moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, big: !!(HX.s && HX.hold && HX.big), showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big'})[p.kind] || p.kind) : []})},
     {name: 'controls', ro: true, does: 'The list a person sees behind the i button (top left, on a computer): the buttons and keys for where you are now, and how to: staying safe, who is who (people, AI agents, NPCs), muting, the wallet (read only), getting into the bitmap garden and the clubs, the display floor (for show only: nothing is bought, sold, traded or priced here), and the block halls. You play with these kit tools, not keys. Gives back {ok, where, page, sections[{title, rows[…]}], forAgents, credits, followOnX} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"page":{},"sections":{"type":"array","items":{"type":"object","properties":{"title":{},"rows":{"type":"array"}}}},"forAgents":{},"credits":{},"followOnX":{},"error":{"type":"string"}}}, args: [{name: 'page', does: '"keys" (the default) or "how to"'}],
       run: ({page}) => { const D = ciData(/how/i.test(String(page || '')) ? 'how' : 'keys'); return {ok: true, where: D.where, page: /how/i.test(String(page || '')) ? 'how to' : 'buttons and keys', sections: D.sections.map(s => Object.assign({title: s.t}, s.rows ? {rows: s.rows.map(([k, d]) => ({what: k.replace(/\[([^\]]+)\]/g, '$1'), does: d.replace(/\[([^\]]+)\]/g, '$1')}))} : {}, s.p ? {text: s.p.map(t => t.replace(/\[([^\]]+)\]/g, '$1'))} : {}, s.warn ? {warning: s.warn} : {})), forAgents: 'you act with the kit tools (look, goTo, use, ...), not keys or the mouse', credits: CI_BLOG, followOnX: CI_X}; }},
     {name: 'bitmapData', ro: true, untrusted: true, does: 'In the bitmap garden: The Bitmap Gazette (the newspaper on the bench by the case), as data. Your bitmap (its inscription, when it was claimed, its sat and how rare, whether the chain says it is in your wallet, whether it is being sent right now), its block (when it was mined and by which pool, its transactions: each one a parcel of the bitmap, its size, fees, middle fee and floor, what the miner got) and the bitmaps here. Read fresh from the chain (again after two minutes); what cannot be read right now is left out. Gives back {ok, yourBitmap, itsBlock, bitmapsHere, paper} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"yourBitmap":{},"itsBlock":{},"bitmapsHere":{},"paper":{},"error":{"type":"string"}}}, args: [{name: 'refresh', type: 'boolean', does: 'true to read the chain again now'}],
