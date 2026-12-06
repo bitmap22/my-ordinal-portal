@@ -218,7 +218,7 @@
     // ordinals.com's robot check can stop the first ask from a new computer and then let the rest through
     const late = new Map(); for (const c of CALLS) for (const s of c.on) { const r = got.get(keyOf(c, s)); if (r.state === 'refused') { if (!late.has(s)) late.set(s, []); late.get(s).push(c); } }
     await Promise.all([...late.entries()].map(async ([site, cs]) => {
-      for (const c of cs) { await sleep(Math.max(SITES[site].gap || 1000, 5000)); const r = await one(c, site, opt, true); r.askedLater = true; r.words = words(r); got.set(keyOf(c, site), r); }
+      for (const c of cs) { await sleep(Math.max(SITES[site].gap || 1000, 5000)); const was = got.get(keyOf(c, site)), r = await one(c, site, opt, true); r.askedLater = was.note || 'refused'; r.words = words(r); got.set(keyOf(c, site), r); }
     }));
     const results = []; for (const c of CALLS) for (const s of c.on) results.push(got.get(keyOf(c, s)));
     return {at, from: opt.from || 'GitHub’s computers', counts: counts(results), results};
@@ -226,7 +226,8 @@
   function counts(results) { const x = {checks: results.length, works: 0, failed: 0, notAsked: 0}; for (const r of results) { if (r.state === 'works') x.works++; else if (r.state === 'not asked') x.notAsked++; else x.failed++; } return x; }
   const SAYS = {'no answer': 'no answer', refused: 'refused', error: 'answered with an error', 'wrong answer': 'answered, but not with what was asked', 'not asked': 'not asked'};
   function words(r) {
-    const again = r.askedLater ? 'asked again at the end, after a robot check or "slow down" stopped the first two asks' : r.askedTwice ? 'asked twice, 15 seconds or more apart' : '';
+    const why = {'a robot check stopped it': 'a robot check stopped the first two asks', 'asked us to slow down': 'it asked us to slow down at the first two asks', 'said no': 'it said no to the first two asks'};
+    const again = r.askedLater ? 'asked again at the end: ' + (why[r.askedLater] || 'the first two asks were refused') : r.askedTwice ? 'asked twice, 15 seconds or more apart' : '';
     if (r.state === 'works') return 'works (' + fmt(r.ms) + ' ms' + (again ? '; ' + again : '') + '): ' + r.says;
     return SAYS[r.state] + (r.note ? ': ' + r.note : '') + (again ? ' (' + again + ')' : '');
   }
