@@ -11063,7 +11063,6 @@ function cmGot(ev, id) {   // from your crew (or from before you joined): id is 
   if (ev.k === 'deal') dealGot(ev, id);
   if (ev.k === 'hi' && id !== crew.me) tradeHi();
   if (ev.k === 'music' && (ev.m === 'off' || (ev.m === 'tune' && CM_TUNES[ev.v | 0]))) { cm.music = {k: ev.m, v: ev.m === 'tune' ? ev.v | 0 : ev.v, t0: +ev.t0 || Date.now()}; cmMusic(); }
-  if (ev.k === 'music' && ev.m === 'ins' && cmIns(ev.v)) { cm.music = {k: 'ins', v: cmIns(ev.v), t0: +ev.t0 || Date.now()}; cmMusic(); }   // (7 Dec 2026: a sound a crewmate held to the music box)
 }
 // the page laid over the screen: an inscription's picture or film (24 Nov 2026: YouTube is gone from the big screen)
 const fgScreenOk = {};
@@ -11098,11 +11097,6 @@ function cmAsk(what) {
   if (scr) {
     btn('LIVE BLOCKS', () => { if (cmWait('screen', note)) return; cm.media = {k: 'live'}; cmScreen(); cmShare({k: 'screen', m: 'live', t0: Date.now()}); close(); }, true);
   } else {
-    // (7 Dec 2026) holding a parcel with a sound file: it plays for the room and your crew
-    const ht = room && room.held && !room.held.back && room.held.it && room.held.it.t, hid = sndOf(ht) ? sndId(ht) : null;
-    if (hid) btn('\u25b6 PLAY THE SOUND YOU HOLD', () => { if (cmWait('music', note)) return; cm.music = {k: 'ins', v: hid, t0: Date.now()}; cmA.ok[hid] = 1; cmMusic(); cmShare({k: 'music', m: 'ins', v: hid, t0: cm.music.t0}); close(); }, true);
-    // (Family mode: a sound a crewmate chose waits until you play it here)
-    if (cm.music.k === 'ins' && !cmA.ok[cm.music.v] && window.FamilyGuard && FamilyGuard.strict()) btn('\u25b6 PLAY IT HERE', () => { cmA.ok[cm.music.v] = 1; cmMusic(); close(); }, !hid);
     tunes.style.flexWrap = 'wrap';
     CM_TUNES.forEach((T, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = T.n; if (cm.music.k === 'tune' && cm.music.v === i) b.className = 'on'; b.onclick = () => { if (cmWait('music', note)) return; cm.music = {k: 'tune', v: i, t0: Date.now()}; cmMusic(); cmShare({k: 'music', m: 'tune', v: i, t0: cm.music.t0}); close(); }; tunes.appendChild(b); });
     btn('STOP', () => { if (cmWait('music', note)) return; cm.music = {k: 'off'}; cmMusic(); cmShare({k: 'music', m: 'off', t0: Date.now()}); close(); });
@@ -11114,7 +11108,7 @@ function cmAsk(what) {
 
 /* ---- the music box's own tunes: made as they play, the same for everyone from the moment one was chosen ---- */
 const CM_TUNES = [{n: 'BLOCK PARTY · CLUB MIX'}];
-const cmA = {gain: null, lp: null, next: -1, timer: 0, noise: null, crack: null, el: null, key: '', ok: {}};   // (ok: sounds you chose to hear, in Family mode)
+const cmA = {gain: null, lp: null, next: -1, timer: 0, noise: null, crack: null, el: null, key: ''};
 const cmHz = m => 440 * Math.pow(2, (m - 69) / 12);
 const cmRnd = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 function cmMusic() {
@@ -11128,13 +11122,11 @@ function cmMusic() {
     const c = a.createBuffer(1, n * 2, n), cq = c.getChannelData(0); for (let i = 0; i < n * 2; i++) cq[i] = (Math.random() < .0006 ? (Math.random() - .5) * 1.4 : 0) + (Math.random() - .5) * .02; cmA.crack = c;
   }
   if (m.k === 'ins') {
-    if (window.FamilyGuard && FamilyGuard.strict() && !cmA.ok[m.v]) { if (cmA.el) { cmA.el.remove(); cmA.el = null; cmA.key = ''; } return; }   // (Family mode: it waits for PLAY IT HERE)
-    if (!cmA.timer) cmA.timer = setInterval(cmTick, 200);   // (loud by the music box, quieter further off, as its own tunes)
     if (!cmA.el) {
       cmA.key = m.v;
       cmHead(m.v).then(([u, c]) => {
         if (cm.music.k !== 'ins' || cm.music.v !== m.v) return;
-        if (/^audio\//.test(c)) { const el = cmA.el = new Audio(u); el.loop = true; el.crossOrigin = 'anonymous'; el.volume = 0; el.addEventListener('loadedmetadata', () => { if (el.duration > 0) el.currentTime = ((Date.now() - m.t0) / 1000) % el.duration; }); el.play().catch(() => {}); }
+        if (/^audio\//.test(c)) { const el = cmA.el = new Audio(u); el.loop = true; el.crossOrigin = 'anonymous'; el.addEventListener('loadedmetadata', () => { if (el.duration > 0) el.currentTime = ((Date.now() - m.t0) / 1000) % el.duration; }); el.play().catch(() => {}); }
         // (SAFETY: not sound: never framed, so nothing plays)
       });
     }
@@ -11166,13 +11158,7 @@ function cmVoice(a, at, o) {
   src.connect(out || g); src.start(at); src.stop(at + (o.att || .005) + (o.hold || 0) + (o.dec || .2) * 6);
 }
 function cmTick() {
-  const a = au, m = cm.music;
-  if (m.k === 'ins') {   // (a sound inscribed on Bitcoin: as loud as the tunes are, where you are)
-    const C = room && room.at, inC = cmOn(C) && C.ready, nearC = room && room.rooms.some(R => cmOn(R) && R.ready); let inBar = false;
-    if (inC) { const [x] = cmL(C, room.p.x, room.p.z); inBar = x < -23.6; }
-    if (cmA.el) cmA.el.volume = inBar ? .9 : inC ? .3 : nearC ? .08 : 0; return;
-  }
-  if (!a || m.k !== 'tune' || !cmA.gain) { clearInterval(cmA.timer); cmA.timer = 0; if (cmSongS.src && m.k !== 'tune') { try { cmSongS.src.stop(); } catch (e) {} cmSongS.src = null; } return; }
+  const a = au, m = cm.music; if (!a || m.k !== 'tune' || !cmA.gain) { clearInterval(cmA.timer); cmA.timer = 0; if (cmSongS.src && m.k !== 'tune') { try { cmSongS.src.stop(); } catch (e) {} cmSongS.src = null; } return; }
   // loud in the bar where the jukebox stands, muffled through the walls in the other rooms, silent once you leave
   const C = room && room.at, inC = cmOn(C) && C.ready, nearC = room && room.rooms.some(R => cmOn(R) && R.ready); let inBar = false;
   if (inC) { const [x] = cmL(C, room.p.x, room.p.z); inBar = x < -23.6; }
@@ -13040,10 +13026,9 @@ function i0Bob(tn) {
 }
 /* (7 Dec 2026, bitmap22) SOUND PARCELS: a parcel holding a real sound file (audio: MP3, OGG, WAV, FLAC and the like) gives off music notes
    on its shelf, silent ones, so it is seen from across the hall. Picked up, it plays (in Family mode it waits for you to press play: the Family
-   Guard can check pictures and words, not sound); put back, it stops. Held at the common room's music box, it can be played for the room and
-   your crew. A sound file only plays: nothing in it runs. Music made as a web page (HTML) is a program, so it stays closed and has no notes. */
+   Guard can check pictures and words, not sound); put back, it stops. A sound file only plays: nothing in it runs. Music made as a web page
+   (HTML) is a program, so it stays closed and has no notes. */
 const sndOf = t => !!(t && t.ins && t.ins.some(e => /^audio\//i.test(e.ct || '') && !e.del));
-const sndId = t => { const e = t && t.ins && t.ins.find(e => /^audio\//i.test(e.ct || '') && !e.del); return e && t.id ? t.id + 'i' + e.i : null; };
 const $snd = document.createElement('canvas'); $snd.id = 'sndn'; $snd.setAttribute('aria-hidden', 'true'); $snd.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none';
 (document.getElementById('c') || document.body.firstChild).after($snd);   // (right over the hall, under the card, the buttons and the rest)
 let sndDrawn = false;
@@ -22975,8 +22960,7 @@ function ciData(tab) {
     ['safe', 'nothing of it runs: only its description is read, as text, and only the picture it names is loaded, once the Family Guard lets it be seen']]});
   // (7 Dec 2026, bitmap22) sound parcels, in plain words
   S.push({t: 'sound parcels', rows: [
-    ['\u266a \u266b over a parcel', 'it holds a sound file. Pick it up and it plays (in Family mode: press play); put it back and it stops'],
-    ['the music box', 'in the common room: hold a sound parcel there and PLAY THE SOUND YOU HOLD plays it for the room and your crew']]});
+    ['\u266a \u266b over a parcel', 'it holds a sound file. Pick it up and it plays (in Family mode: press play); put it back and it stops']]});
   // (7 Dec 2026, bitmap22) 360\u00b0 photos, in plain words
   S.push({t: 'looking round a 360\u00b0 photo', rows: [
     ['360\u00b0, in VIEW BIG', 'a 360\u00b0 photo fills the screen all round you. Offered only when a picture meets both standards: the 360\u00b0 tag is inside it, and it is twice as wide as tall with its left and right edges joining up'],
