@@ -8466,11 +8466,20 @@ function hxMsg() {
   let pn = HX.panels.find(p => p.kind === 'msg');
   if (!M || M.t !== t || !pn) {
     const L = []; for (const w of t.split(/\s+/)) { if (L.length && (L[L.length - 1] + ' ' + w).length <= 34) L[L.length - 1] += ' ' + w; else L.push(w); }
-    const W = 1024, Hc = 44 + L.length * 62, A = M && M.t === t ? M.A : front;
+    const mx = hxMX(); mx.font = '700 40px ' + HX_MONO; const W = Math.min(1024, Math.max(240, Math.ceil(Math.max(...L.map(l => mx.measureText(l).width))) + 90)), Hc = 44 + L.length * 62, A = M && M.t === t ? M.A : front;   // (as wide as its words)
     const cv = hxPaint(W, Hc, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; L.forEach((l, i) => { let fs = 40; x.font = '700 ' + fs + 'px ' + HX_MONO; while (x.measureText(l).width > W - 70 && fs > 18) x.font = '700 ' + --fs + 'px ' + HX_MONO; x.fillStyle = '#ffd29a'; x.fillText(l, W / 2, 53 + i * 62); }); });
-    pn = hxPanel('msg', {Hc, cv}, A, .46); pn.noHit = true; HX.msg = {t, A};
-  } else { const d = nrm(sub(M.A, e)); if (d[0] * f[0] + d[2] * f[2] < .8) { M.A = front; pn.A = front; } }
+    pn = hxPanel('msg', {Hc: Hc * 1024 / W, cv}, A, .46 * W / 1024); pn.noHit = true; HX.msg = {t, A};
+  } else { const d = nrm([M.A[0] - e[0], 0, M.A[2] - e[2]]); if (d[0] * f[0] + d[2] * f[2] < .8) { M.A = front; pn.A = front; } }   // (turned away from it: it comes back in front of you)
+  const pg = HX.panels.find(p => p.kind === 'pg');   // (a page open where it stands: it stands just over the page's top edge instead)
+  if (pg && pg.P && pn.P) { const a = hxViewRect(pn, e, f), b = hxViewRect(pg, e, f);
+    if (a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3]) { const hd = Math.hypot(M.A[0] - e[0], M.A[2] - e[2]); M.A = [M.A[0], e[1] + hd * Math.tan(b[3] + .03) + pn.h / 2, M.A[2]]; pn.A = M.A; } }
   if (HX.panels[HX.panels.length - 1] !== pn) { HX.panels.splice(HX.panels.indexOf(pn), 1); HX.panels.push(pn); }
+}
+// how much of your view a panel takes: [left, right, bottom, top], in radians from straight ahead (f) at your eyes (e)
+function hxViewRect(pn, e, f) {
+  const r = [-f[2], 0, f[0]], hs = [], vs = [];
+  for (const [a, b] of [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5]]) { const d = [0, 1, 2].map(i => pn.P[i] + pn.X[i] * a * pn.w + pn.Y[i] * b * pn.h - e[i]); hs.push(Math.atan2(d[0] * r[0] + d[2] * r[2], d[0] * f[0] + d[2] * f[2])); vs.push(Math.atan2(d[1], Math.hypot(d[0], d[2]))); }
+  return [Math.min(...hs), Math.max(...hs), Math.min(...vs), Math.max(...vs)];
 }
 // the tablet: the card the screen shows now, then its buttons
 function hxButtons(H) {
@@ -8492,6 +8501,10 @@ function hxCard() {
   const H = HX.hold; if (!H) return; const cn = document.getElementById('cn'), cr = document.getElementById('cr'), F = [];
   if (cr) for (const r of cr.children) { const q = [...r.children].map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean); if (q.length) F.push(q.length > 1 ? [q[0], q.slice(1).join(' ')] : ['', q[0]]); }
   const S = HX.mdlSt; if (S && S.line) F.unshift(['3D model', S.line]);
+  const tx = $cp.style.display === 'block' && $cp.querySelector('.tx');   // (7 Dec 2026: a text or JSON inscription read out, as the screen's tablet reads it out under its facts)
+  if (tx) { const cap = tx.querySelector('.th span'), body = tx.querySelector('.tb'); if (cap) F.push(['', cap.textContent.trim()]);
+    if (body && body.classList.contains('pl')) { for (let ln of body.textContent.split('\n')) { ln = ln.replace(/\s+/g, ' ').trim(); while (ln) { let n = ln.length <= 150 ? ln.length : ln.lastIndexOf(' ', 150); if (n < 60) n = Math.min(150, ln.length); F.push(['', ln.slice(0, n).trim()]); ln = ln.slice(n).trim(); } } }
+    else if (body) for (const r of body.children) { const a = r.querySelector('i'), b = r.querySelector('b'); if (a && b) F.push([a.textContent, b.textContent]); } }
   H.pages = Math.max(1, Math.ceil(F.length / HX_ROWS)); H.pgN = Math.min(H.pgN || 0, H.pages - 1);
   const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', B = hxButtons(H), sig = T + '|' + H.pgN + '|' + JSON.stringify(F) + '|' + B.map(b => b.words).join();
   if (sig === H.sig) return; H.sig = sig;
