@@ -11819,6 +11819,22 @@ function filmWait(v) {
   new MutationObserver(() => { const h = held(); if (h && !v.paused) v.pause(); if (was && !h && v._fgGo) v._fgGo(); was = h; }).observe(v, {attributes: true, attributeFilter: ['class']});
   return v;
 }
+// (7 Dec 2026, bitmap22 on an iPhone: a film "doesn't play", a play button with a line through it, on ordinals.com too) an iPhone
+// plays a sound or a film only from a site that hands a file out in pieces (Apple: servers of media for iOS must support byte-range
+// requests), and ordinals.com and ordiscan.com hand out the whole file every time (asked for a film's first 16 bytes, ordinals.com
+// sent all 213,119). So a sound or a film is fetched whole, once, and played from that copy kept in the page, which needs no pieces;
+// a film's 18+ check reads the same copy, so nothing is downloaded twice. One that can't be fetched plays from its address as before.
+const MEDIA_COPY = new Map();   // its address → a promise of the copy's blob: address (the last 4 kept)
+function mediaCopy(K) {
+  let c = MEDIA_COPY.get(K.url);
+  if (c) return c;
+  const t0 = String(K.ct || '').split(';')[0].trim().toLowerCase(), ty = /^(audio|video)\/[a-z0-9.+-]+$/.test(t0) ? t0 : 'application/octet-stream';   // (only a sound's or a film's own type, never a page's)
+  c = fetch(K.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.blob() : Promise.reject(new Error('http ' + r.status))).then(b => URL.createObjectURL(new Blob([b], {type: ty})));   // blob-ok: typed as a sound or a film only (else plain bytes), and given only to an audio or video element, which plays it and runs nothing
+  MEDIA_COPY.set(K.url, c); c.catch(() => { if (MEDIA_COPY.get(K.url) === c) MEDIA_COPY.delete(K.url); });
+  if (MEDIA_COPY.size > 4) { const [k0, c0] = MEDIA_COPY.entries().next().value; MEDIA_COPY.delete(k0); c0.then(u => setTimeout(() => URL.revokeObjectURL(u), 60000), () => {}); }
+  return c;
+}
+const mediaSrc = (el, K) => mediaCopy(K).then(u => { el.src = u; return u; }, () => { el.src = K.url; return K.url; });   // (the address it ends up playing from)
 function insSafeEl(K, id, cls) {   // the element that shows it, or null when it is not opened here
   if (K.kind === 'image' && /^image\/svg\+xml/i.test(K.ct || '')) {   // (28 Nov 2026: an SVG is read, the pictures it names filled in (svgFill), and shown as a picture from its own bytes: checked as it is shown)
     const im = new Image(); im.alt = ''; if (cls) im.className = cls; im.onload = () => im.classList.toggle('px', im.naturalWidth > 0 && im.naturalWidth < 320);
@@ -11827,8 +11843,8 @@ function insSafeEl(K, id, cls) {   // the element that shows it, or null when it
     return fgShowP(im, id, got.then(b => ({bytes: b, type: 'image/svg+xml'}), () => K.url), {below: cls === 'pa'});
   }
   if (K.kind === 'image') { const im = new Image(); im.alt = ''; if (cls) im.className = cls; im.referrerPolicy = 'no-referrer'; im.onload = () => im.classList.toggle('px', im.naturalWidth > 0 && im.naturalWidth < 320); im.src = K.url; return fgShow(im, id, K.url, {below: cls === 'pa'}); }
-  if (K.kind === 'audio') { const a = document.createElement('audio'); a.controls = true; a.preload = 'none'; a.src = K.url; return a; }
-  if (K.kind === 'video') { const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; v.src = K.url; return fgShow(filmWait(v), id, K.url, {below: cls === 'pa', kind: 'film', label: 'a film'}); }
+  if (K.kind === 'audio') { const a = document.createElement('audio'); a.controls = true; a.preload = 'none'; mediaSrc(a, K); return a; }
+  if (K.kind === 'video') { const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; return fgShowP(filmWait(v), id, mediaSrc(v, K), {below: cls === 'pa', kind: 'film', label: 'a film'}); }
   // (23 Nov 2026) words are read and shown as plain text by the game itself: no inscription file is opened inside the page, not even a sealed one
   if (K.kind === 'text') { const pre = document.createElement('pre'); pre.className = 'pvt'; pre.setAttribute('aria-label', 'the words of this inscription (plain text)'); pre.textContent = 'reading its words\u2026';
     const got = fetch(K.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.text() : Promise.reject(new Error('http ' + r.status)));
