@@ -51,7 +51,7 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   await limit(pg.evaluate(async h => { try { await window.agent.block({height: h}); } catch (e) {} }, H), 60000);
   say('walk in', await limit(pg.evaluate(async h => { try { const v = await window.agent.walkIn({height: h}); return v && v.ok; } catch (e) { return String(e); } }, H), 150000, 'walkIn'));
   say('the hall built', await ready(H));
-  await pg.click('#tvr');
+  await pg.click('#tvr', {timeout: 180000});
   for (let i = 0; i < 40; i++) { await pg.waitForTimeout(500); if (await pg.evaluate(() => !!HX.s && HX.o && HX.o.x != null)) break; }
   await pg.evaluate(() => { window.__xr.controllers.right.position.set(.2, 1.3, -.25); window.__xr.controllers.left.position.set(-.12, 1.28, -.32); });
   await pg.waitForTimeout(1500); await palmUp(); await pg.waitForTimeout(1500);
