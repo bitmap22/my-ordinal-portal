@@ -8436,7 +8436,50 @@ function hxTick(tn) {
     else if (G && (G.id === 'cmd' || G.id === 'clw' || G.id === 'ask') && tn - (G.domAt || 0) > .4) { G.domAt = tn; const el = G.id === 'cmd' ? $cmd : G.id === 'clw' ? $clw : $gdAsk; if (hxDomSig(el) !== G.dsig) hxPgDraw(); }
     else if (G && G.id === 'wp' && G.wpKey !== hxWpKey()) hxPgDraw(); }
   { const G = HX.pg; if (G && ((G.id === 'ch' && G.cn !== (crew.logN || 0)) || (G.id === 'em' && G.ec !== em.cur) || (G.id === 'pp' && tn - (G.pkAt || 0) > 1 && (G.pkAt = tn) && G.pk !== hxPeopleKey()))) hxPgDraw(); }
+  { const G = HX.pg, fk = hxFrontKey(); if (G && fk !== G.fk) { G.fk = fk; if (fk) { const A = hxPgSpot(G.id); if (Math.hypot(A[0] - G.A[0], A[2] - G.A[2]) > .05) { G.A = A; hxPgDraw(); } } } }   // (7 Dec 2026: something else came out in front of you: the page steps to its left)
+  hxMsg();
   if (HX.mv) hxMovesTick();
+}
+// (7 Dec 2026, the full test) where a page from the hand menu stands: in front of you or, when something else is out in front of you (what
+// you hold and its tablet, a door's number pad, the bitmap card), to their left, so that neither covers the other
+const hxFrontKey = () => (HX.hold ? 'hold,' : '') + HX.panels.filter(p => p.kind === 'card' || p.kind === 'kp' || p.kind === 'bm').map(p => p.kind).join();
+function hxPgSpot(id) {
+  const v = room.view, e = v.eye, f = nrm([v.dir[0], 0, v.dir[2]]), r = [-f[2], 0, f[0]], dd = id === 'wp' ? 1.1 : .85;
+  const th = hxClearLeft(e, f, Math.atan2((id === 'wp' ? 1 : PG_W) / 2, dd), true), c = Math.cos(th), s = Math.sin(th);
+  return [e[0] + (f[0] * c + r[0] * s) * dd, e[1] - .06, e[2] + (f[2] * c + r[2] * s) * dd];
+}
+// the turn (from straight ahead f, to the left) that puts a thing half an angle wide clear of what is out in front of you: the tablet
+// (and, with held, what you hold), a door's number pad, the bitmap card; 0 when straight ahead is already clear
+function hxClearLeft(e, f, half, held) {
+  const r = [-f[2], 0, f[0]], ang = (P, hw) => { const d = sub(P, e), fw = d[0] * f[0] + d[2] * f[2]; return fw > .05 ? Math.atan2(d[0] * r[0] + d[2] * r[2] - hw, fw) : Infinity; };
+  let left = held && HX.hold ? ang(HX.hold.P, .1) : Infinity;
+  for (const pn of HX.panels) if (pn.kind === 'card' || pn.kind === 'btns' || pn.kind === 'kp' || pn.kind === 'bm') left = Math.min(left, ang(pn.A, pn.w / 2));
+  return Math.min(0, left - .06 - half);
+}
+// (7 Dec 2026, the full test) the screen's short messages in the headset too (a game's score, who won, the photo's countdown, "you asked
+// … to play", "you can switch the lights again in …", "found it: …"): the same words for as long as the screen shows them, just above
+// your line of sight, over everything else; turn away and they come back in front of you
+function hxMsg() {
+  const t = ($emt.classList.contains('on') && $emt.textContent.trim()) || (noteMsg && now() < noteMsg.until ? noteMsg.text : ''), M = HX.msg;
+  if (!t) { if (M) { HX.msg = null; hxDrop('msg'); } return; }
+  const v = room.view, e = v.eye, f = nrm([v.dir[0], 0, v.dir[2]]), front = [e[0] + f[0] * .75, e[1] + .17, e[2] + f[2] * .75];
+  let pn = HX.panels.find(p => p.kind === 'msg');
+  if (!M || M.t !== t || !pn) {
+    const L = []; for (const w of t.split(/\s+/)) { if (L.length && (L[L.length - 1] + ' ' + w).length <= 34) L[L.length - 1] += ' ' + w; else L.push(w); }
+    const mx = hxMX(); mx.font = '700 40px ' + HX_MONO; const W = Math.min(1024, Math.max(240, Math.ceil(Math.max(...L.map(l => mx.measureText(l).width))) + 90)), Hc = 44 + L.length * 62, A = M && M.t === t ? M.A : front;   // (as wide as its words)
+    const cv = hxPaint(W, Hc, x => { x.textAlign = 'center'; x.textBaseline = 'middle'; L.forEach((l, i) => { let fs = 40; x.font = '700 ' + fs + 'px ' + HX_MONO; while (x.measureText(l).width > W - 70 && fs > 18) x.font = '700 ' + --fs + 'px ' + HX_MONO; x.fillStyle = '#ffd29a'; x.fillText(l, W / 2, 53 + i * 62); }); });
+    pn = hxPanel('msg', {Hc: Hc * 1024 / W, cv}, A, .46 * W / 1024); pn.noHit = true; HX.msg = {t, A};
+  } else { const d = nrm([M.A[0] - e[0], 0, M.A[2] - e[2]]); if (d[0] * f[0] + d[2] * f[2] < .8) { M.A = front; pn.A = front; } }   // (turned away from it: it comes back in front of you)
+  const pg = HX.panels.find(p => p.kind === 'pg');   // (a page open where it stands: it stands just over the page's top edge instead)
+  if (pg && pg.P && pn.P) { const a = hxViewRect(pn, e, f), b = hxViewRect(pg, e, f);
+    if (a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3]) { const hd = Math.hypot(M.A[0] - e[0], M.A[2] - e[2]); M.A = [M.A[0], e[1] + hd * Math.tan(b[3] + .03) + pn.h / 2, M.A[2]]; pn.A = M.A; } }
+  if (HX.panels[HX.panels.length - 1] !== pn) { HX.panels.splice(HX.panels.indexOf(pn), 1); HX.panels.push(pn); }
+}
+// how much of your view a panel takes: [left, right, bottom, top], in radians from straight ahead (f) at your eyes (e)
+function hxViewRect(pn, e, f) {
+  const r = [-f[2], 0, f[0]], hs = [], vs = [];
+  for (const [a, b] of [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5]]) { const d = [0, 1, 2].map(i => pn.P[i] + pn.X[i] * a * pn.w + pn.Y[i] * b * pn.h - e[i]); hs.push(Math.atan2(d[0] * r[0] + d[2] * r[2], d[0] * f[0] + d[2] * f[2])); vs.push(Math.atan2(d[1], Math.hypot(d[0], d[2]))); }
+  return [Math.min(...hs), Math.max(...hs), Math.min(...vs), Math.max(...vs)];
 }
 // the tablet: the card the screen shows now, then its buttons
 function hxButtons(H) {
@@ -8446,16 +8489,26 @@ function hxButtons(H) {
     if (id === 'cvw' && !(HX.mv || artPic(H.t) || (CUBEVR.outInfo && (CUBEVR.outInfo() || {}).kind === 'model'))) continue;   // (big in a headset: a picture or a 3D model)
     const words = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim(); if (words) L.push({id, words: id === 'cvw' && HX.big ? 'VIEW SMALL' : words});
   }
+  if (H.pages > 1) L.push({id: 'more', words: H.pgN + 1 < H.pages ? 'MORE ▾' : 'LESS ▴'});   // (7 Dec 2026: the card's every fact, as the screen's more ▾)
   L.push({id: 'put', words: 'PUT IT BACK'});
   return L;
 }
+// (7 Dec 2026, the full test) the card shows every fact the screen's card shows: past 12, the tablet's MORE ▾ turns to the next 12 (the
+// last ones: LESS ▴, back to the first), so the end of a long card (its last outputs, when it was mined, the check against a second
+// source) is never cut off
+const HX_ROWS = 12;
 function hxCard() {
   const H = HX.hold; if (!H) return; const cn = document.getElementById('cn'), cr = document.getElementById('cr'), F = [];
   if (cr) for (const r of cr.children) { const q = [...r.children].map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean); if (q.length) F.push(q.length > 1 ? [q[0], q.slice(1).join(' ')] : ['', q[0]]); }
   const S = HX.mdlSt; if (S && S.line) F.unshift(['3D model', S.line]);
-  const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', B = hxButtons(H), sig = T + '|' + JSON.stringify(F) + '|' + B.map(b => b.words).join();
+  const tx = $cp.style.display === 'block' && $cp.querySelector('.tx');   // (7 Dec 2026: a text or JSON inscription read out, as the screen's tablet reads it out under its facts)
+  if (tx) { const cap = tx.querySelector('.th span'), body = tx.querySelector('.tb'); if (cap) F.push(['', cap.textContent.trim()]);
+    if (body && body.classList.contains('pl')) { for (let ln of body.textContent.split('\n')) { ln = ln.replace(/\s+/g, ' ').trim(); while (ln) { let n = ln.length <= 150 ? ln.length : ln.lastIndexOf(' ', 150); if (n < 60) n = Math.min(150, ln.length); F.push(['', ln.slice(0, n).trim()]); ln = ln.slice(n).trim(); } } }
+    else if (body) for (const r of body.children) { const a = r.querySelector('i'), b = r.querySelector('b'); if (a && b) F.push([a.textContent, b.textContent]); } }
+  H.pages = Math.max(1, Math.ceil(F.length / HX_ROWS)); H.pgN = Math.min(H.pgN || 0, H.pages - 1);
+  const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', B = hxButtons(H), sig = T + '|' + H.pgN + '|' + JSON.stringify(F) + '|' + B.map(b => b.words).join();
   if (sig === H.sig) return; H.sig = sig;
-  const C = ART.vr.factsCard(T || 'HOLDING', F.slice(0, 12), {hi: !!(S && S.line), btn: !!(S && S.btn), cvOnly: true}), w = .5, h = w * C.Hc / 1024; C.cv = C.tex.cv; C.tex = null;
+  const C = ART.vr.factsCard(T || 'HOLDING', F.slice(H.pgN * HX_ROWS, (H.pgN + 1) * HX_ROWS), {hi: !!(S && S.line) && !H.pgN, btn: !!(S && S.btn), cvOnly: true}), w = .5, h = w * C.Hc / 1024; C.cv = C.tex.cv; C.tex = null;
   const x = H.P[0] + H.r[0] * .46, z = H.P[2] + H.r[2] * .46, bt = H.P[1] + .02;   // (the buttons stay where they are: the card grows up from just above them as it fills in)
   hxPanel('card', C, [x, bt + .025 + h / 2, z], w, (u, v) => { if (C.btn && S && S.id && u >= C.btn[0] && u <= C.btn[2] && v >= C.btn[1] && v <= C.btn[3]) { ART.vr.allow(S.id); hxModel(H.t, true); } });
   hxButtonsPanel(B, [x, bt, z], w);
@@ -8476,6 +8529,7 @@ function hxButtonsPanel(B, top, w, kind = 'btns', act = hxDo) {
 // a tablet button: the same as the screen's card button does (a person's own press: the club and the display stand ask for one)
 function hxDo(b) {
   if (b.id === 'put') return hxPutBack();
+  if (b.id === 'more') { const H = HX.hold; if (H) { H.pgN = H.pgN + 1 < H.pages ? H.pgN + 1 : 0; hxCard(); } return; }
   if (b.id === 'cvw') return hxBig(!HX.big);
   if (b.id === 'ccl') return clGo(true);
   if (b.id === 'cshw') return tradePut(true);
@@ -8567,12 +8621,13 @@ function hxBig(on) {
   const v = room.view, e = v.eye, f = nrm([v.dir[0], 0, v.dir[2]]);
   if (md) {   // (a 3D model: 1.8 times as big, in front of you, no shelf or wall cutting through what you see of it; with no room for it, close
               //  to a shelf: as near as is easy on the eyes, drawn over the hall)
-    const k = 1.8, r = .38 * k, a = hxAhead(e, f, .1, 1.5, r + .4, [0, .3, -.3], r), d = r + .4;
-    CUBEVR.scale(k); CUBEVR.top(!a); CUBEVR.moveTo(a ? [a.x, e[1] - .3, a.z] : [e[0] + f[0] * d, e[1] - .3, e[2] + f[2] * d]); return; }
+    const k = 1.8, r = .38 * k, d = r + .4, th = hxClearLeft(e, f, Math.atan2(r, d), false), g = [f[0] * Math.cos(th) - f[2] * Math.sin(th), 0, f[2] * Math.cos(th) + f[0] * Math.sin(th)], a = hxAhead(e, g, .1, 1.5, r + .4, [0, .3, -.3], r);   // (7 Dec 2026: clear of its tablet)
+    CUBEVR.scale(k); CUBEVR.top(!a); CUBEVR.moveTo(a ? [a.x, e[1] - .3, a.z] : [e[0] + g[0] * d, e[1] - .3, e[2] + g[2] * d]); return; }
   if (artPic(H.t)) {   // (a picture: 1.45 m off, or nearer and as big to the eye when a shelf or a wall is nearer)
-    const R = room.rooms[1], X = [-f[2], f[0]]; let d = 1.45;
-    for (; d > .7; d -= .05) { const x = e[0] + f[0] * d, z = e[2] + f[2] * d, hw = .575 * d / 1.45; if (R && [0, 1, -1].every(q => hxRoomFor(R, x + X[0] * hw * q, z + X[1] * hw * q, .06))) break; }
-    hxBigPic(H.t, [e[0] + f[0] * d, e[1] + .05, e[2] + f[2] * d], d / 1.45);
+    const th = hxClearLeft(e, f, Math.atan2(.575, 1.45), false), g = [f[0] * Math.cos(th) - f[2] * Math.sin(th), 0, f[2] * Math.cos(th) + f[0] * Math.sin(th)];   // (7 Dec 2026: clear of its tablet)
+    const R = room.rooms[1], X = [-g[2], g[0]]; let d = 1.45;
+    for (; d > .7; d -= .05) { const x = e[0] + g[0] * d, z = e[2] + g[2] * d, hw = .575 * d / 1.45; if (R && [0, 1, -1].every(q => hxRoomFor(R, x + X[0] * hw * q, z + X[1] * hw * q, .06))) break; }
+    hxBigPic(H.t, [e[0] + g[0] * d, e[1] + .05, e[2] + g[2] * d], d / 1.45);
   }
 }
 async function hxBigPic(t, A, sc = 1) {
@@ -8635,7 +8690,8 @@ function hxShowHeld(E, S, tn) {
     if (k === 1) BCH.draw([M.H], E.VP, E.eye, {rf: S.rf});
     else BCH.draw([M.H], mul(E.VP, [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, a[0] * (1 - k), a[1] * (1 - k), a[2] * (1 - k), 1]), [0, 1, 2].map(i => a[i] + (E.eye[i] - a[i]) / k), {rf: S.rf, fog: .034 * k});   // (small: drawn scaled about its feet)
   } catch (e) { HX.mv = null; }
-  if (HX.panels.length) CUBEVR.quads(E.VP, HX.panels.filter(pn => pn.P).map(pn => ({P: pn.P, X: pn.X, Y: pn.Y, w: pn.w, h: pn.h, k: 3, col: [1, 1, 1, .97], tex: pn.tex, r: .012})));
+  if (HX.panels.length) { const e = E.eye, L = HX.panels.filter(pn => pn.P).map(pn => [pn, pn.kind === 'msg' ? -1 : Math.hypot(pn.P[0] - e[0], pn.P[1] - e[1], pn.P[2] - e[2])]).sort((a, b) => b[1] - a[1]);   // (7 Dec 2026: the nearer drawn over the farther, as your pointer picks the nearer; a message over all)
+    CUBEVR.quads(E.VP, L.map(([pn]) => ({P: pn.P, X: pn.X, Y: pn.Y, w: pn.w, h: pn.h, k: 3, col: [1, 1, 1, .97], tex: pn.tex, r: .012}))); }
 }
 // each eye: the ray from your hand, the ring round what it meets, a dot where it meets a panel
 function hxShowPoint(E) {
@@ -8696,8 +8752,8 @@ function hxCube() {
 }
 // a page from the hand menu, in front of you; one at a time
 function hxPgOpen(id) {
-  const v = room.view, f = nrm([v.dir[0], 0, v.dir[2]]), e = v.eye, was = HX.pg;
-  const dd = id === 'wp' ? 1.1 : .85; HX.pg = {id, A: was && (id === 'wp') === (was.id === 'wp') ? was.A : [e[0] + f[0] * dd, e[1] - .06, e[2] + f[2] * dd], n: 0, q: '', up: false, tab: 'keys', res: null, busy: false, mp: null, hv: -1};
+  const was = HX.pg;
+  HX.pg = {id, A: was && (id === 'wp') === (was.id === 'wp') ? was.A : hxPgSpot(id), fk: hxFrontKey(), n: 0, q: '', up: false, tab: 'keys', res: null, busy: false, mp: null, hv: -1};
   hxDrop('mpl'); hxPgDraw();
 }
 function hxPgClose() { const G = HX.pg; HX.pg = null; hxDrop('pg'); hxDrop('mpl'); if (G && G.id === 'cmd') $cmd.classList.remove('on'); if (G && G.id === 'clw') clWinClose(); if (G && G.id === 'ask' && gd.pick) { gd.pick = null; gd.askKey = null; } }   // (an ask's page closed: as Esc on the screen, the game not picked; an ask to you waits for Y or N)
