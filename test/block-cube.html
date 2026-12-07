@@ -8084,7 +8084,7 @@ function roomTick(tn, dt, VP, W, H) {
   nearTick(tn); galArtTick(tn); tradeTick(tn, VP); i0Bob(tn);
   if (room.held && room.held.back && tn > room.held.back) { room.held.it.c = room.held.it.f = null; room.held.it.m = 1; room.held.it.t0 = -9; if (room.held.it.cp) room.held.it.gone = true; room.held = null; room.dirty = true; }
   rmHover();
-  const crewList = crew.on && crew.mates.size ? crewPose(tn, dt, VP, W, H) : (crew.hum = [], []); crewSend(tn); srArrow(VP); ownTick(VP); safeTick(VP);
+  const crewList = crew.on && crew.mates.size ? crewPose(tn, dt, VP, W, H) : (crew.hum = [], []); crewSend(tn); srArrow(VP); sndNotes(VP, tn); ownTick(VP); safeTick(VP);
   const fdt = Math.min(0.1, Math.max(0, tn - (lastFT || tn))); lastFT = tn;
   {   // the floor's season: as you walk up to a door it is already turning into the next room's, half way at the doorway, so stepping through never jumps
     const C = room.rooms[1], hC = C && blockHeat.get(C.h);
@@ -11063,6 +11063,7 @@ function cmGot(ev, id) {   // from your crew (or from before you joined): id is 
   if (ev.k === 'deal') dealGot(ev, id);
   if (ev.k === 'hi' && id !== crew.me) tradeHi();
   if (ev.k === 'music' && (ev.m === 'off' || (ev.m === 'tune' && CM_TUNES[ev.v | 0]))) { cm.music = {k: ev.m, v: ev.m === 'tune' ? ev.v | 0 : ev.v, t0: +ev.t0 || Date.now()}; cmMusic(); }
+  if (ev.k === 'music' && ev.m === 'ins' && cmIns(ev.v)) { cm.music = {k: 'ins', v: cmIns(ev.v), t0: +ev.t0 || Date.now()}; cmMusic(); }   // (7 Dec 2026: a sound a crewmate held to the music box)
 }
 // the page laid over the screen: an inscription's picture or film (24 Nov 2026: YouTube is gone from the big screen)
 const fgScreenOk = {};
@@ -11097,6 +11098,11 @@ function cmAsk(what) {
   if (scr) {
     btn('LIVE BLOCKS', () => { if (cmWait('screen', note)) return; cm.media = {k: 'live'}; cmScreen(); cmShare({k: 'screen', m: 'live', t0: Date.now()}); close(); }, true);
   } else {
+    // (7 Dec 2026) holding a parcel with a sound file: it plays for the room and your crew
+    const ht = room && room.held && !room.held.back && room.held.it && room.held.it.t, hid = sndOf(ht) ? sndId(ht) : null;
+    if (hid) btn('\u25b6 PLAY THE SOUND YOU HOLD', () => { if (cmWait('music', note)) return; cm.music = {k: 'ins', v: hid, t0: Date.now()}; cmA.ok[hid] = 1; cmMusic(); cmShare({k: 'music', m: 'ins', v: hid, t0: cm.music.t0}); close(); }, true);
+    // (Family mode: a sound a crewmate chose waits until you play it here)
+    if (cm.music.k === 'ins' && !cmA.ok[cm.music.v] && window.FamilyGuard && FamilyGuard.strict()) btn('\u25b6 PLAY IT HERE', () => { cmA.ok[cm.music.v] = 1; cmMusic(); close(); }, !hid);
     tunes.style.flexWrap = 'wrap';
     CM_TUNES.forEach((T, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = T.n; if (cm.music.k === 'tune' && cm.music.v === i) b.className = 'on'; b.onclick = () => { if (cmWait('music', note)) return; cm.music = {k: 'tune', v: i, t0: Date.now()}; cmMusic(); cmShare({k: 'music', m: 'tune', v: i, t0: cm.music.t0}); close(); }; tunes.appendChild(b); });
     btn('STOP', () => { if (cmWait('music', note)) return; cm.music = {k: 'off'}; cmMusic(); cmShare({k: 'music', m: 'off', t0: Date.now()}); close(); });
@@ -11108,7 +11114,7 @@ function cmAsk(what) {
 
 /* ---- the music box's own tunes: made as they play, the same for everyone from the moment one was chosen ---- */
 const CM_TUNES = [{n: 'BLOCK PARTY · CLUB MIX'}];
-const cmA = {gain: null, lp: null, next: -1, timer: 0, noise: null, crack: null, el: null, key: ''};
+const cmA = {gain: null, lp: null, next: -1, timer: 0, noise: null, crack: null, el: null, key: '', ok: {}};   // (ok: sounds you chose to hear, in Family mode)
 const cmHz = m => 440 * Math.pow(2, (m - 69) / 12);
 const cmRnd = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 function cmMusic() {
@@ -11122,11 +11128,13 @@ function cmMusic() {
     const c = a.createBuffer(1, n * 2, n), cq = c.getChannelData(0); for (let i = 0; i < n * 2; i++) cq[i] = (Math.random() < .0006 ? (Math.random() - .5) * 1.4 : 0) + (Math.random() - .5) * .02; cmA.crack = c;
   }
   if (m.k === 'ins') {
+    if (window.FamilyGuard && FamilyGuard.strict() && !cmA.ok[m.v]) { if (cmA.el) { cmA.el.remove(); cmA.el = null; cmA.key = ''; } return; }   // (Family mode: it waits for PLAY IT HERE)
+    if (!cmA.timer) cmA.timer = setInterval(cmTick, 200);   // (loud by the music box, quieter further off, as its own tunes)
     if (!cmA.el) {
       cmA.key = m.v;
       cmHead(m.v).then(([u, c]) => {
         if (cm.music.k !== 'ins' || cm.music.v !== m.v) return;
-        if (/^audio\//.test(c)) { const el = cmA.el = new Audio(u); el.loop = true; el.crossOrigin = 'anonymous'; el.addEventListener('loadedmetadata', () => { if (el.duration > 0) el.currentTime = ((Date.now() - m.t0) / 1000) % el.duration; }); el.play().catch(() => {}); }
+        if (/^audio\//.test(c)) { const el = cmA.el = new Audio(u); el.loop = true; el.crossOrigin = 'anonymous'; el.volume = 0; el.addEventListener('loadedmetadata', () => { if (el.duration > 0) el.currentTime = ((Date.now() - m.t0) / 1000) % el.duration; }); el.play().catch(() => {}); }
         // (SAFETY: not sound: never framed, so nothing plays)
       });
     }
@@ -11158,7 +11166,13 @@ function cmVoice(a, at, o) {
   src.connect(out || g); src.start(at); src.stop(at + (o.att || .005) + (o.hold || 0) + (o.dec || .2) * 6);
 }
 function cmTick() {
-  const a = au, m = cm.music; if (!a || m.k !== 'tune' || !cmA.gain) { clearInterval(cmA.timer); cmA.timer = 0; if (cmSongS.src && m.k !== 'tune') { try { cmSongS.src.stop(); } catch (e) {} cmSongS.src = null; } return; }
+  const a = au, m = cm.music;
+  if (m.k === 'ins') {   // (a sound inscribed on Bitcoin: as loud as the tunes are, where you are)
+    const C = room && room.at, inC = cmOn(C) && C.ready, nearC = room && room.rooms.some(R => cmOn(R) && R.ready); let inBar = false;
+    if (inC) { const [x] = cmL(C, room.p.x, room.p.z); inBar = x < -23.6; }
+    if (cmA.el) cmA.el.volume = inBar ? .9 : inC ? .3 : nearC ? .08 : 0; return;
+  }
+  if (!a || m.k !== 'tune' || !cmA.gain) { clearInterval(cmA.timer); cmA.timer = 0; if (cmSongS.src && m.k !== 'tune') { try { cmSongS.src.stop(); } catch (e) {} cmSongS.src = null; } return; }
   // loud in the bar where the jukebox stands, muffled through the walls in the other rooms, silent once you leave
   const C = room && room.at, inC = cmOn(C) && C.ready, nearC = room && room.rooms.some(R => cmOn(R) && R.ready); let inBar = false;
   if (inC) { const [x] = cmL(C, room.p.x, room.p.z); inBar = x < -23.6; }
@@ -11818,7 +11832,7 @@ function pvSafe(t, ids, k, id, base, row) {   // the card's preview of one inscr
     const b2 = (K.kind === 'closed' && /^text\/html/.test(K.ct)) || K.kind === 'text' ? WALK.known(id) : null;
     if (b2 === undefined) { const w = document.createElement('div'); w.className = 'pv0'; w.textContent = 'checking what it is\u2026'; $cp.append(w); WALK.read(id, K.base || base).then(() => { if (mine()) preview(t); }); }
     else if (b2 && b2.ok) { const cv = document.createElement('canvas'); cv.className = 'pa px'; cv.width = cv.height = 320; cv.setAttribute('aria-label', vwWalkWhat(b2) + ', standing still'); $cp.append(fgShowP(cv, b2.sheet, Promise.resolve({bytes: b2.bytes, type: b2.ct}), {below: true, label: 'a BRC-420 character'})); WALK.play(cv, b2); }
-    else $cp.append(insSafeEl(K, id, 'pa') || insClosedEl(K, id));
+    else { const el = insSafeEl(K, id, 'pa') || insClosedEl(K, id); $cp.append(el); sndAuto(el); }   // (a sound file: it plays, picked up)
   }
   if (row) $cp.append(row);
 }
@@ -13024,6 +13038,39 @@ function i0Bob(tn) {
     gl.bindBuffer(gl.ARRAY_BUFFER, rmParBuf); gl.bufferSubData(gl.ARRAY_BUFFER, o * 4, d, o, 1);
   }
 }
+/* (7 Dec 2026, bitmap22) SOUND PARCELS: a parcel holding a real sound file (audio: MP3, OGG, WAV, FLAC and the like) gives off music notes
+   on its shelf, silent ones, so it is seen from across the hall. Picked up, it plays (in Family mode it waits for you to press play: the Family
+   Guard can check pictures and words, not sound); put back, it stops. Held at the common room's music box, it can be played for the room and
+   your crew. A sound file only plays: nothing in it runs. Music made as a web page (HTML) is a program, so it stays closed and has no notes. */
+const sndOf = t => !!(t && t.ins && t.ins.some(e => /^audio\//i.test(e.ct || '') && !e.del));
+const sndId = t => { const e = t && t.ins && t.ins.find(e => /^audio\//i.test(e.ct || '') && !e.del); return e && t.id ? t.id + 'i' + e.i : null; };
+const $snd = document.createElement('canvas'); $snd.id = 'sndn'; $snd.setAttribute('aria-hidden', 'true'); $snd.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none';
+(document.getElementById('c') || document.body.firstChild).after($snd);   // (right over the hall, under the card, the buttons and the rest)
+let sndDrawn = false;
+function sndNotes(VP, tn) {
+  const R = room && room.at, e = room && room.view && room.view.eye;
+  const off = () => { if (sndDrawn) { $snd.getContext('2d').clearRect(0, 0, $snd.width, $snd.height); sndDrawn = false; } };
+  if (!R || !R.ready || !R.plan || !e || HX.s) return off();
+  if (!R._snd || R._snd.P !== R.plan || tn - R._snd.at > 2) R._snd = {P: R.plan, at: tn, L: R.plan.items.filter(it => sndOf(it.t))};   // (looked for again every 2 s: a block's kinds can come in after it opens)
+  const L = R._snd.L; if (!L.length) return off();
+  const dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  if ($snd.width !== Math.round(W * dpr) || $snd.height !== Math.round(H * dpr)) { $snd.width = Math.round(W * dpr); $snd.height = Math.round(H * dpr); }
+  const x = $snd.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H); sndDrawn = true; x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (const it of L) {
+    if (it.gone || (room.held && room.held.it === it)) continue;
+    const P = [it.w[0], it.w[1] + it.e / 2 + .05, it.w[2]], d = Math.hypot(P[0] - e[0], P[1] - e[1], P[2] - e[2]); if (d > 14) continue;   // (within 14 m: the notes fade out with distance)
+    const q = project(VP, P); if (q[2] < .05 || q[0] < -40 || q[0] > W + 40 || q[1] < -40 || q[1] > H + 40) continue;
+    const s = Math.max(10, Math.min(34, 260 / Math.max(1, d))), fade = Math.sqrt(1 - d / 14), seed = ((it.t.idx || 0) * .618034) % 1;
+    for (let k = 0; k < 2; k++) {   // (two notes each, rising and swaying, one after the other)
+      const ph = (tn * .45 + seed + k * .5) % 1; x.globalAlpha = Math.sin(ph * Math.PI) * fade;
+      x.font = '700 ' + Math.round(s) + 'px system-ui,sans-serif'; x.fillStyle = '#ffc2e6'; x.shadowColor = 'rgba(255,77,157,.9)'; x.shadowBlur = s * .5;
+      x.fillText(k ? '\u266b' : '\u266a', q[0] + Math.sin(ph * 6.2832 + seed * 9 + k) * s * .45, q[1] - ph * s * 3.2);
+    }
+  }
+  x.globalAlpha = 1; x.shadowBlur = 0;
+}
+// picked up (its card open): it plays, unless Family mode is on (then its play button waits for you)
+function sndAuto(a) { if (!a || a.tagName !== 'AUDIO' || (window.FamilyGuard && FamilyGuard.strict())) return; a.preload = 'auto'; a.autoplay = true; const p = a.play(); if (p && p.catch) p.catch(() => {}); }
 const $sraB = $sra.querySelector('b'), $sraS = $sra.querySelector('svg');
 const srHide = () => { if ($sra.style.display !== 'none') $sra.style.display = 'none'; };
 function srArrow(VP) {
@@ -22926,6 +22973,10 @@ function ciData(tab) {
     ['WALK, in VIEW BIG', 'a BRC-420 2D character (an avatar or a pet, as the BRC-420 site made them) walks about with its own moves, on a plain background'],
     ['moving', 'arrows or WASD (on a phone, the pad); BACK or Esc goes back to VIEW BIG'],
     ['safe', 'nothing of it runs: only its description is read, as text, and only the picture it names is loaded, once the Family Guard lets it be seen']]});
+  // (7 Dec 2026, bitmap22) sound parcels, in plain words
+  S.push({t: 'sound parcels', rows: [
+    ['\u266a \u266b over a parcel', 'it holds a sound file. Pick it up and it plays (in Family mode: press play); put it back and it stops'],
+    ['the music box', 'in the common room: hold a sound parcel there and PLAY THE SOUND YOU HOLD plays it for the room and your crew']]});
   // (7 Dec 2026, bitmap22) 360\u00b0 photos, in plain words
   S.push({t: 'looking round a 360\u00b0 photo', rows: [
     ['360\u00b0, in VIEW BIG', 'a 360\u00b0 photo fills the screen all round you. Offered only when a picture meets both standards: the 360\u00b0 tag is inside it, and it is twice as wide as tall with its left and right edges joining up'],
