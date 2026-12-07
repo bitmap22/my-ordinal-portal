@@ -11919,7 +11919,7 @@ if (!($vwd.requestFullscreen || $vwd.webkitRequestFullscreen)) document.getEleme
 
 // keys while the tablet is held up: Esc puts it down, arrows go through what is inside, F fills the screen (the room's keys wait)
 addEventListener('keydown', e => {
-  if (!vw) return;
+  if (!vw || (window.__holoOn && window.__holoOn())) return;   // (7 Dec 2026: the hologram open over it has the keys: Esc closes the hologram, not the tablet under it)
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   const k = e.key.toLowerCase();
   if (k === 'escape') { if ($vwa.classList.contains('on')) $vwa.classList.remove('on'); else vwClose(); }
@@ -15414,7 +15414,7 @@ const HOLO = (() => {
   const FAN_SIZES = [1280, 1024, 720, 512];   // (1280: the sharpest fans; 1024: what most fans ask for, the one picked to start)
   const SPH_SIZES = [[1536, 768, 'Holoball and other 1536-LED spheres'], [360, 180, 'other spheres'], [256, 128, 'Rotating LED Sphere'], [180, 90, 'ESP32 globes'], [100, 50, 'HoloGlobe'], [72, 36, 'Mercator']];
   const vend = f => (/(^|\.)github\.io$|(^|\.)ordportal\.com$/.test(location.hostname) ? (/\/test\//.test(location.pathname) ? '../' : '') : 'https://ordportal.com/') + 'vendor/' + f;
-  const H = {on: false, src: null, mode: 'fan', fan: 1, sph: 0, mirror: false, flip: false, P: null, pic: null, wrap: null, map: null, mapT: -1, busy: '', gen: 0, raf: 0, t0: 0, live: null, screens: null};
+  const H = {on: false, src: null, mode: 'fan', fan: 1, sph: 0, mirror: false, flip: false, P: null, pic: null, wrap: null, anim: null, calm: '', faceCv: null, map: null, mapV: 0, mapT: -1, busy: '', gen: 0, raf: 0, t0: 0, live: null, screens: null};
 
   const st = document.createElement('style');
   st.textContent =
@@ -15477,11 +15477,45 @@ const HOLO = (() => {
 
   /* ---- a fan's picture at time t (seconds): pure black, the piece inside the circle ---- */
   const mcv = document.createElement('canvas'); mcv.getContext('2d');
+  /* ---- (7 Dec 2026) a moving picture (GIF, WebP, PNG, AVIF) plays, frame by frame as it was made, read by the browser's own picture
+     reader (ImageDecoder): on the fan, on the cube's faces and wrapped round a sphere. One that may flash (the Family Guard counts its
+     flashes: more than 3 a second can set off seizures) is shown still, and says so. Where the browser cannot split a moving picture
+     into frames, it is shown still and says that too. Up to 1,000 frames (more: the first 1,000, said so). ---- */
+  const imW = im => im.displayWidth || im.width || im.naturalWidth || 1, imH = im => im.displayHeight || im.height || im.naturalHeight || 1;
+  const gifMany = b => { let n = 0; for (let i = 0, L = Math.min(b.length - 2, 8e6); i < L; i++) if (b[i] === 0x21 && b[i + 1] === 0xF9 && b[i + 2] === 0x04 && ++n > 1) return true; return false; };
+  async function animOf(bytes, ty, id) {
+    const many = /gif/.test(ty) && gifMany(bytes), cannot = 'A MOVING PICTURE: THIS BROWSER SHOWS ONLY ITS FIRST FRAME';
+    if (typeof ImageDecoder !== 'function' || /svg/.test(ty)) { if (many) H.calm = cannot; return null; }
+    let dec = null;
+    try {
+      if (!(await ImageDecoder.isTypeSupported(ty))) { if (many) H.calm = cannot; return null; }
+      dec = new ImageDecoder({data: bytes, type: ty}); await dec.tracks.ready; const tr = dec.tracks.selectedTrack;
+      if (!tr || !tr.animated) { dec.close(); return null; }
+      await dec.completed; const all = tr.frameCount || 1, n = Math.min(all, 1000); if (n < 2) { dec.close(); return null; }
+      const M = window.FamilyGuard && FamilyGuard.motion ? FamilyGuard.motion(id) : null;
+      if (M && M.flash > 3) { dec.close(); H.calm = 'SHOWN STILL: IT FLASHES ' + M.flash + ' TIMES A SECOND, WHICH CAN SET OFF SEIZURES'; return null; }
+      const st = []; let tot = 0;
+      for (let i = 0; i < n; i++) { const r = await dec.decode({frameIndex: i}); let d = (r.image.duration || 0) / 1000; r.image.close(); if (!(d > 10)) d = 100; st.push(tot); tot += d; }   // (as browsers play them: a frame of 10 ms or less is shown for 100)
+      if (all > n) H.calm = 'A MOVING PICTURE: ITS FIRST 1,000 OF ' + all.toLocaleString('en-GB') + ' FRAMES';
+      return {dec, n, st, tot, idx: -1, frame: null, ver: 0, busy: false};
+    } catch (e) { if (dec) { try { dec.close(); } catch (er) {} } return null; }
+  }
+  // the frame for time t (seconds), read when it changes; the cube's faces take it too
+  async function animAt(t) {
+    const A = H.anim; if (!A) return;
+    const ms = ((t * 1000) % A.tot + A.tot) % A.tot; let lo = 0, hi = A.n - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (A.st[m] <= ms) lo = m; else hi = m - 1; }
+    if (lo === A.idx) return;
+    const r = await A.dec.decode({frameIndex: lo}); if (H.anim !== A) { r.image.close(); return; }
+    if (A.frame) A.frame.close(); A.frame = r.image; A.idx = lo; A.ver++;
+    if (H.P && H.faceCv) faceDraw(H.faceCv, A.frame);
+  }
+  function animSoon(t) { const A = H.anim; if (!A || A.busy || H.busy) return; A.busy = true; animAt(t).catch(() => {}).finally(() => { A.busy = false; }); }   // (the preview: never waits; not while a file is being made, which reads its own frames in order)
+  const shown = () => (H.anim && H.anim.frame) || H.pic;
   function fanDraw(x, S, t) {
     x.fillStyle = '#000'; x.fillRect(0, 0, S, S);
     if (H.src.kind === 'pic' && H.pic) {
-      const w = H.pic.width || H.pic.naturalWidth || 1, h = H.pic.height || H.pic.naturalHeight || 1, k = FILL * S / Math.hypot(w, h);
-      x.imageSmoothingEnabled = !(w < 320 && h < 320 && !/svg/.test(H.src.ct || '')); x.imageSmoothingQuality = 'high'; x.drawImage(H.pic, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k); x.imageSmoothingEnabled = true;
+      const im = shown(), w = imW(im), h = imH(im), k = FILL * S / Math.hypot(w, h);
+      x.imageSmoothingEnabled = !(w < 320 && h < 320 && !/svg/.test(H.src.ct || '')); x.imageSmoothingQuality = 'high'; x.drawImage(im, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k); x.imageSmoothingEnabled = true;
     } else if (H.P) {
       const M = Math.min(2048, Math.ceil(S * FILL)); mShot(H.P, 2 * Math.PI * ((t % SPIN) / SPIN), 0, M, mcv);   // (drawn at the size it is shown: never enlarged)
       const d = S * FILL; x.drawImage(mcv, (S - d) / 2, (S - d) / 2, d, d);
@@ -15497,10 +15531,16 @@ const HOLO = (() => {
   const SEE = .92, CUBE_A = .5;   // (SEE: the picture of the piece spans this much of the ball; CUBE_A: the cube's half-size, its corners 0.87 of the way out)
   // the cube, as a 3D model of our own: six faces, each with the picture on it the right way round from outside, a soft sheen
   // (a small picture keeps its pixels sharp)
+  // a face of the cube: the picture (or a moving picture's frame) square on black, a small one with its pixels kept sharp; when it is the
+  // cube's own face, the cube shows it from the next drawing on
+  function faceDraw(c, im) {
+    const F = c.width, w = imW(im), h = imH(im), px = w < 320 && h < 320, k = F / Math.max(w, h), x = c.getContext('2d');
+    x.fillStyle = '#000'; x.fillRect(0, 0, F, F); x.imageSmoothingEnabled = !px; x.imageSmoothingQuality = 'high'; x.drawImage(im, (F - w * k) / 2, (F - h * k) / 2, w * k, h * k);
+    if (H.P && c === H.faceCv) { const old = H.P.imgs.get('0|1'); if (old && old !== c && old.close) old.close(); H.P.imgs.set('0|1', c); const t = H.P.cache.get('0|1'); if (t && !H.P.X.g.isContextLost()) H.P.X.g.deleteTexture(t); H.P.cache.delete('0|1'); }
+  }
   async function cubeGlb(im) {
-    const w = im.width || im.naturalWidth || 1, h = im.height || im.naturalHeight || 1, px = w < 320 && h < 320, F = px ? Math.max(w, h) * Math.max(1, Math.floor(1024 / Math.max(w, h))) : 1024;
-    const c = document.createElement('canvas'); c.width = c.height = F; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, F, F);
-    const k = F / Math.max(w, h); x.imageSmoothingEnabled = !px; x.imageSmoothingQuality = 'high'; x.drawImage(im, (F - w * k) / 2, (F - h * k) / 2, w * k, h * k);
+    const w = imW(im), h = imH(im), px = w < 320 && h < 320, F = px ? Math.max(w, h) * Math.max(1, Math.floor(1024 / Math.max(w, h))) : 1024;
+    const c = document.createElement('canvas'); c.width = c.height = F; faceDraw(c, im); H.faceCv = c;
     const pb = await new Promise(r => c.toBlob(r, 'image/png')); if (!pb) return null; const png = new Uint8Array(await pb.arrayBuffer());
     const P = [], N = [], U = [], A = CUBE_A;
     for (const n of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
@@ -15558,12 +15598,13 @@ const HOLO = (() => {
   function sphereAt(W, Hh, th) {
     const X = sgl(); if (!X) return null; const {c, g, L} = X;
     if (H.wrap) {   // (a picture made for a sphere: sized once to the map, its dots kept sharp, then turned)
-      if (wrapCv.width !== W || wrapCv.height !== Hh || wrapCv._p !== H.wrap) { wrapCv.width = W; wrapCv.height = Hh; const x = wrapCv.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(H.wrap, 0, 0, W, Hh); wrapCv._p = H.wrap; SG.wrapOk = false; }
+      const src = (H.anim && H.anim.frame) || H.wrap;
+      if (wrapCv.width !== W || wrapCv.height !== Hh || wrapCv._p !== src) { wrapCv.width = W; wrapCv.height = Hh; const x = wrapCv.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, W, Hh); wrapCv._p = src; SG.wrapOk = false; }
       if (!SG.wrapOk) { sgTex(0, wrapCv, false); SG.wrapOk = true; SG.vkey = null; }
       g.uniform1i(L.mode, 1); g.uniform1f(L.shift, Math.round(th / (2 * Math.PI) * W) / W);   // (it turns the way the Earth does)
     } else {
       const S = Math.min(2048, Math.max(256, Math.ceil(W * .7)));   // (each view with twice the detail the map holds at its middle)
-      const key = th + '|' + S; if (SG.vkey !== key || SG.vP !== H.P) { mShot(H.P, th, 0, S, mvF); mShot(H.P, th + Math.PI, 0, S, mvB); sgTex(0, mvF, true); sgTex(1, mvB, true); SG.vkey = key; SG.vP = H.P; } SG.wrapOk = false;   // (the two views drawn once for each turn and size)
+      const key = th + '|' + S + '|' + (H.anim ? H.anim.ver : 0); if (SG.vkey !== key || SG.vP !== H.P) { mShot(H.P, th, 0, S, mvF); mShot(H.P, th + Math.PI, 0, S, mvB); sgTex(0, mvF, true); sgTex(1, mvB, true); SG.vkey = key; SG.vP = H.P; } SG.wrapOk = false;   // (the two views drawn once for each turn and size)
       g.uniform1i(L.mode, 0); g.uniform1f(L.lod, Math.max(0, Math.log2((S * SEE / 2) / (W / (2 * Math.PI)))));
     }
     if (c.width !== W || c.height !== Hh) { c.width = W; c.height = Hh; }
@@ -15601,10 +15642,10 @@ const HOLO = (() => {
   /* ---- the preview, live ---- */
   function frame() {
     H.raf = 0; if (!H.on) return;
-    const t = (performance.now() - H.t0) / 1000, S = $c.width, x = $c.getContext('2d');
+    const t = (performance.now() - H.t0) / 1000, S = $c.width, x = $c.getContext('2d'); animSoon(t);
     if (!H.busy) {
       if (H.mode === 'fan') fanDraw(x, S, t);
-      else if (H.P || H.wrap) { if (t - H.mapT >= 1 / 30 || t < H.mapT) { H.mapT = t; const th = 2 * Math.PI * ((t % SPIN) / SPIN), I = previewMap(th); if (I) { H.map = I; const c = sphereAt(I.width, I.height, th); if (c) { if ($m.width !== c.width) $m.width = c.width; if ($m.height !== c.height) $m.height = c.height; $m.getContext('2d').drawImage(c, 0, 0); } } }
+      else if (H.P || H.wrap) { if (t - H.mapT >= 1 / 30 || t < H.mapT || (H.anim && H.anim.ver !== H.mapV)) { H.mapV = H.anim ? H.anim.ver : 0; H.mapT = t; const th = 2 * Math.PI * ((t % SPIN) / SPIN), I = previewMap(th); if (I) { H.map = I; const c = sphereAt(I.width, I.height, th); if (c) { if ($m.width !== c.width) $m.width = c.width; if ($m.height !== c.height) $m.height = c.height; $m.getContext('2d').drawImage(c, 0, 0); } } }
         if (H.map) ballDraw(x, S, Math.PI); }   // (the ball seen from the front: the map's middle; beside it, the map as it will be saved)
     }
     H.raf = requestAnimationFrame(frame);
@@ -15653,22 +15694,25 @@ const HOLO = (() => {
         const G = window.FamilyGuard, ty = String(src.ct || '').split(';')[0];
         if (G && !src.chosen) { const v = await G.check({bytes: src.bytes, type: ty}, src.id, {soon: true, label: 'a picture for a hologram'}); if (v !== 'ok' || G.strict()) { say(v === 'adult' ? 'NOT MADE: IT MAY BE ADULT (18+)' : 'NOT MADE: IT COULD NOT BE CHECKED'); H.busy = 'no'; bar(); return false; } }
         H.pic = await picOf(src); if (!H.pic) throw new Error('no picture');
+        say('READING THE PICTURE'); H.anim = await animOf(src.bytes, ty, src.id); if (my !== H.gen) { if (H.anim) H.anim.dec.close(); return false; }
         const pw = H.pic.width || H.pic.naturalWidth || 0, ph = H.pic.height || H.pic.naturalHeight || 0;
         if (ph > 0 && Math.abs(pw - 2 * ph) <= 1) H.wrap = H.pic; else { const g = await cubeGlb(H.pic); H.P = g && await mPrep(g); if (!H.P) throw new Error('no cube'); }
       } else { H.P = await mPrep(src.bytes); if (!H.P) throw new Error('no model'); }
       H.map = null; H.mapT = -1;
     } catch (e) { if (my === H.gen) { say('IT COULD NOT BE READ'); H.busy = 'no'; bar(); } return false; }
     if (my !== H.gen) return false;
-    H.busy = ''; say(''); H.t0 = performance.now(); bar();
+    H.busy = ''; say(H.calm || ''); H.t0 = performance.now(); bar();
     if (!H.raf) H.raf = requestAnimationFrame(frame);
     return true;
   }
   function close() {
     H.gen++; H.on = false; box.classList.remove('on'); liveOff();
     if (H.raf) cancelAnimationFrame(H.raf); H.raf = 0;
+    if (H.anim) { try { H.anim.dec.close(); } catch (e) {} if (H.anim.frame) H.anim.frame.close(); } H.anim = null; H.calm = ''; H.faceCv = null;
     mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.src = null; H.busy = ''; say('');
   }
   addEventListener('resize', () => { if (H.on) fit(); });
+  window.__holoOn = () => H.on;
   addEventListener('keydown', e => { if (!H.on) return; e.stopImmediatePropagation(); if (e.key !== 'Escape') return; e.preventDefault(); if (lv.classList.contains('on')) liveOff(); else close(); }, true);
   addEventListener('keyup', e => { if (H.on) e.stopImmediatePropagation(); }, true);
 
@@ -15681,14 +15725,14 @@ const HOLO = (() => {
     }
     const scr = which != null && which >= 0 && H.screens ? H.screens.screens.filter(s => s !== H.screens.currentScreen)[which] : null;
     lv.classList.add('on'); bar(); say('');
-    try { await lv.requestFullscreen(scr ? {screen: scr, navigationUI: 'hide'} : {navigationUI: 'hide'}); } catch (e) {}
     const tick = () => {
       if (!lv.classList.contains('on') || !H.on) return;
       const S = Math.min(lv.clientWidth, lv.clientHeight) || 600, P = Math.round(S * Math.min(2, devicePixelRatio || 1));
       if ($lc.width !== P) { $lc.width = $lc.height = P; $lc.style.width = $lc.style.height = S + 'px'; }
-      fanDraw($lc.getContext('2d'), P, (performance.now() - H.t0) / 1000); H.live = requestAnimationFrame(tick);
+      const t = (performance.now() - H.t0) / 1000; animSoon(t); fanDraw($lc.getContext('2d'), P, t); H.live = requestAnimationFrame(tick);
     };
-    H.live = requestAnimationFrame(tick);
+    H.live = requestAnimationFrame(tick);   // (drawn at once: full screen is asked for beside it, never waited on: a browser that never answers still shows it, filling the window)
+    try { const f = lv.requestFullscreen && lv.requestFullscreen(scr ? {screen: scr, navigationUI: 'hide'} : {navigationUI: 'hide'}); if (f && f.catch) f.catch(() => {}); } catch (e) {}
   }
   function liveOff() { if (H.live) cancelAnimationFrame(H.live); H.live = null; lv.classList.remove('on'); if (document.fullscreenElement === lv) { try { document.exitFullscreen(); } catch (e) {} } }
   lv.addEventListener('click', liveOff);
@@ -15745,14 +15789,15 @@ const HOLO = (() => {
         if (sph) { const m = sphereAt(W, Hh, 0); if (!m) throw new Error('no graphics card drawing here'); cv.width = W; cv.height = Hh; cv.getContext('2d').drawImage(m, 0, 0); } else { cv.width = cv.height = W; fanDraw(cv.getContext('2d'), W, 0); }
         const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (!b) throw new Error('no picture'); saveBlob(b, name + '.png'); say('SAVED: ' + name + '.png'); return name + '.png';
       }
-      const still = !sph && H.src.kind === 'pic', N = still ? 10 * FPS : SPIN * FPS;   // (a still picture: 10 seconds, what fans like; anything turning: one full turn)
-      const draw = async (x, i, n) => { if (sph) { const m = sphereAt(W, Hh, 2 * Math.PI * i / (n || N)); if (!m) throw new Error('no graphics card drawing here'); x.drawImage(m, 0, 0); } else fanDraw(x, W, still ? 0 : i * SPIN / (n || N)); };
+      const A = H.anim, still = !sph && H.src.kind === 'pic' && !A, loop = A && !sph ? Math.min(30000, A.tot * Math.max(1, Math.round(10000 / A.tot))) / 1000 : 0;
+      const N = still ? 10 * FPS : loop ? Math.max(1, Math.round(loop * FPS)) : SPIN * FPS;   // (a still picture: 10 seconds, what fans like; a moving picture on a fan: whole times through it, about 10 seconds, at most 30; anything turning: one full turn)
+      const draw = async (x, i, n, fps) => { if (A) await animAt(i / (fps || FPS)); if (sph) { const m = sphereAt(W, Hh, 2 * Math.PI * i / (n || N)); if (!m) throw new Error('no graphics card drawing here'); x.drawImage(m, 0, 0); } else fanDraw(x, W, still ? 0 : i * SPIN / (n || N)); };
       const prog = p => { if (my === H.gen) say('MAKING THE VIDEO · ' + Math.round(p * 100) + '%'); };
-      let b = await mp4(W, Hh, N, (x, i) => draw(x, i, N), prog), ext = 'mp4';
+      let b = await mp4(W, Hh, N, (x, i) => draw(x, i, N, FPS), prog), ext = 'mp4';
       if (!b) {   // (no H.264 here: a GIF, 20 frames a second (a GIF counts time in hundredths: 5 each, so one turn is exactly 12 seconds), at most 1024 across)
-        const k = Math.min(1, 1024 / W), gw = Math.max(2, Math.round(W * k)), gh = Math.max(2, Math.round(Hh * k)), n = still ? 1 : SPIN * 20;
+        const k = Math.min(1, 1024 / W), gw = Math.max(2, Math.round(W * k)), gh = Math.max(2, Math.round(Hh * k)), n = still ? 1 : loop ? Math.max(1, Math.round(loop * 20)) : SPIN * 20;
         const big = document.createElement('canvas'); big.width = W; big.height = Hh; const bx = big.getContext('2d');
-        b = await gif(gw, gh, n, 20, async (x, i) => { await draw(bx, i, n); x.drawImage(big, 0, 0, gw, gh); }, prog); ext = 'gif';
+        b = await gif(gw, gh, n, 20, async (x, i) => { await draw(bx, i, n, 20); x.drawImage(big, 0, 0, gw, gh); }, prog); ext = 'gif';
       }
       if (my !== H.gen) return null;
       saveBlob(b, name + '.' + ext); say('SAVED: ' + name + '.' + ext + (ext === 'gif' ? ' (THIS BROWSER CANNOT MAKE AN MP4)' : '')); return name + '.' + ext;
@@ -15766,6 +15811,7 @@ const HOLO = (() => {
     const sph = H.mode === 'sphere', [W, Hh] = sph ? SPH_SIZES[H.sph] : [FAN_SIZES[H.fan], FAN_SIZES[H.fan]];
     return {open: true, device: H.mode, piece: H.src && {id: H.src.id, kind: H.src.kind === 'pic' ? 'picture' : '3D model', type: H.src.ct || null},
       size: W + '×' + Hh, mirror: sph ? H.mirror : undefined, flip: sph ? H.flip : undefined, busy: H.busy || null, status: $y.textContent || null,
+      moving: H.anim ? {frames: H.anim.n, seconds: Math.round(H.anim.tot) / 1000} : null, note: H.calm || null,
       shows: sph ? (H.src.kind === 'pic' && H.wrap ? 'the picture wrapped round the whole ball as it is (it is twice as wide as tall, the shape sphere pictures are made in), the ball turning once in 12 seconds' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)' : 'the 3D model drawn solid, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)')
         : (H.src.kind === 'pic' ? 'the picture on pure black, inside the circle the fan sweeps' : 'the 3D model turning once in 12 seconds, on pure black, inside the circle the fan sweeps')};
   }
@@ -22404,7 +22450,7 @@ function ciData(tab) {
     ['SETTINGS: HOLOGRAM DISPLAY', 'off, fan or sphere, for a device of your own. Off unless you turn it on. On, a picture or 3D model in the art view and in VIEW BIG has HOLOGRAM'],
     ['a hologram fan', 'a spinning bar of lights. It plays a square video on pure black (black is off, so the piece floats). SAVE VIDEO makes an MP4 (H.264, 30 frames a second; a GIF where the browser cannot), SAVE PICTURE a PNG: load it with the fan\u2019s own app. SHOW LIVE fills the screen, for a fan plugged in like a screen or mirroring this one. Sizes 1280 (the sharpest fans), 1024 (what most ask for), 720 or 512 square'],
     ['an LED sphere', 'a ball of spinning lights. It reads a world map, twice as wide as tall. The piece floats inside the ball, turning in place: a picture on all six faces of a cube, a 3D model drawn solid. The ball lights only its skin, so it is seen right from the front and from behind, and from the sides you see where the two views meet. A picture made for a sphere (twice as wide as tall) is wrapped round the whole ball as it is. Sizes: 1536 by 768 for a Holoball and other 1536-LED spheres, and smaller ones for the open designs; everything is drawn at the very size saved. MIRROR and FLIP if it shows back to front or upside down'],
-    ['what it does not do', 'a 3D model that moves by itself is shown still, turning. Nothing is uploaded: the files are made in your browser. A piece the Family Guard hides is never made into one'],
+    ['what it does not do', 'a 3D model that moves by itself is shown still, turning. A moving picture plays (one that may flash is shown still, and says so). Nothing is uploaded: the files are made in your browser. A piece the Family Guard hides is never made into one'],
     ['personal use only', 'showing someone else\u2019s art in public or for business needs their permission']]});
   S.push({t: 'why some files open elsewhere', p: ['Some inscriptions are programs: web pages (HTML) and other files that can run code. Agent Blockhall never runs another person’s code, because a page could try to fool you or reach your wallet.',
     'So when you pick one up, its card says NOT OPENED HERE and gives a link to its own page on ordinals.com (with ordiscan.com as a back-up), to open in a new tab if you choose.',
