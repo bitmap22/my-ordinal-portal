@@ -6741,20 +6741,22 @@ function picTick(ts) {
   if (P.tried && ts - P.tried > 10000) { P.tried = 0; P.up = 4000; }   // (it held up: the next try comes as soon as usual)
 }
 function frame(ts) {
-  if (document.hidden || cmPaintShown || crewAway || window.__feedOn || HX.s) { paused = true; return; }   // (hidden, or resting while you are in Block Paint, in the block feed, or in a headset: it draws the hall itself)
+  if (document.hidden || cmPaintShown || crewAway || window.__feedOn || HX.s || (window.__walkOn && window.__walkOn())) { paused = true; return; }   // (hidden, or resting while you are in Block Paint, in the block feed, in a headset (it draws the hall itself), or walking a 2D character round the garden (7 Dec 2026: it fills the screen))
   requestAnimationFrame(frame);   // (asked for first: an error while drawing one frame must never stop the game)
   if (!picBeat(ts)) return;   // (a fast screen kept busy: every other refresh)
   picTick(ts);
   const c0 = performance.now(); picGpuStart(); try { drawFrame(); } catch (e) { frameErr(e); } picGpuEnd(); PIC.cpu = performance.now() - c0;
 }
 // an error while drawing a frame: kept for agents and for finding it (window.__bcFrameErr), told once in the console; the game goes on
+// (7 Dec 2026) back from the garden (WALK): the hall, which rested while it filled the screen, draws again
+window.__walkWake = () => { if (paused && !document.hidden) { paused = false; lastFT = 0; requestAnimationFrame(frame); } };
 function frameErr(e) { const m = String(e && e.message || e).slice(0, 300), o = window.__bcFrameErr; window.__bcFrameErr = {at: new Date().toISOString(), error: m, times: (o && o.error === m ? o.times : 0) + 1}; if (frameErr.last !== m) { frameErr.last = m; console.error('frame:', e); } }
 // one whole frame, drawn now (the frame loop's own drawing; an agent's picture can ask for one when the browser gives no frames)
 let lastDrawn = 0;
 // (28 Nov 2026) an AI agent's browser may give the page no frames at all (a hidden or background tab, a pane put away, a browser
 // with no screen). While the agent kit is in use and no frame has come for a quarter of a second, the game steps itself on a timer,
 // about 15 times a second, so walking, picking up and halls being built go on. A person's hidden tab still rests.
-setInterval(() => { if (!window.__agentOn || cmPaintShown || window.__feedOn || HX.s || now() - lastDrawn < .25) return; try { drawFrame(); } catch (e) { frameErr(e); } }, 66);
+setInterval(() => { if (!window.__agentOn || cmPaintShown || window.__feedOn || HX.s || (window.__walkOn && window.__walkOn()) || now() - lastDrawn < .25) return; try { drawFrame(); } catch (e) { frameErr(e); } }, 66);
 setInterval(() => { try { if (now() - lastDrawn > 1) { if (crew.on) crewSend(now()); tradeKeep(); } } catch (e) {} }, 1000);
 function drawFrame() {
   lastDrawn = now();
@@ -11981,9 +11983,9 @@ document.getElementById('vwH').onclick = () => vwHoloGo();
 function vwWalkOf(it) { if (!it || it.k !== 'ins' || it.empty) return null; const C = WALK.known(it.id); return C && C.ok ? C : null; }
 function vwWalkEl(C) {   // the character standing still, played from its sprite sheet: -> what VIEW BIG says it is
   const cv = document.createElement('canvas'); cv.className = 'stl'; sharpCv(cv, 640, 640, true); cv.style.cursor = 'default'; cv.style.touchAction = 'auto';
-  cv.setAttribute('aria-label', 'a BRC-420 2D ' + C.type + ', ' + C.name + ', standing still');
+  cv.setAttribute('aria-label', 'a BRC-420 2D ' + C.type + (C.name ? ', ' + C.name : '') + ', standing still');
   $vwc.appendChild(fgShowP(cv, C.sheet, Promise.resolve({bytes: C.bytes, type: C.ct}), {label: 'a BRC-420 character'})); WALK.play(cv, C);
-  return ' \u00b7 ' + (C.ptr ? 'its words point to ' : '') + 'a BRC-420 2D ' + C.type + ': ' + C.name;
+  return ' \u00b7 ' + (C.ptr ? 'its words point to ' : '') + 'a BRC-420 2D ' + C.type + (C.name ? ': ' + C.name : ' (it has no name)');
 }
 async function vwWalkGo() {
   const it = vw && vw.items[vw.i], C = vwWalkOf(it); if (!C) return false;
@@ -15937,7 +15939,8 @@ function normaliseLayout(list){if(!Array.isArray(list))return[];return list.filt
                 const bytes = new Uint8Array(await r.arrayBuffer());
                 const img = await createImageBitmap(new Blob([bytes], {type: ct}));   /* blob-ok: decoded off-screen into a bitmap the walk draws, never put in the page, nor given an address */
                 const D = configuredAsset(doc, img, sm[1], 'avatar'), bg = String(doc.querySelector('metaversepreview') && doc.querySelector('metaversepreview').getAttribute('backgroundcolor') || '').trim().replace(/^(?!#)/, '#');
-                R = {ok: true, id: at, ptr, sheet: sm[1], ct, bytes, image: img, config: D.config, name: String(D.name || 'BRC-420 Sprite').slice(0, 60), type: /pet/.test(D.type) ? 'pet' : 'avatar', speed: D.speed, bg: /^#[0-9a-f]{3,8}$/i.test(bg) ? bg : ''};
+                R = {ok: true, id: at, ptr, sheet: sm[1], ct, bytes, image: img, config: D.config, name: String(meta.getAttribute('name') || '').trim().slice(0, 60),   // (its own name, or none: no name is made up)
+                   type: /pet/.test(D.type) ? 'pet' : 'avatar', speed: D.speed, bg: /^#[0-9a-f]{3,8}$/i.test(bg) ? bg : ''};
               }
             }
           }
@@ -15972,9 +15975,9 @@ function normaliseLayout(list){if(!Array.isArray(list))return[];return list.filt
     + '#wlk .wlkp{position:relative;width:min(34vw,158px);height:min(34vw,158px);border:1px solid rgba(82,77,119,.18);border-radius:28px;background:rgba(255,255,255,.45);box-shadow:0 14px 36px rgba(69,75,104,.16);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}'
     + '#wlk .wlkp button{position:absolute;width:34%;height:34%;border:0;border-radius:18px;background:rgba(255,255,255,.75);box-shadow:inset 0 1px #fff,0 5px 14px rgba(73,76,114,.08);font:900 18px system-ui,sans-serif;color:#4e4a63;cursor:pointer;touch-action:none}'
     + '#wlk .wlkp .u{left:33%;top:3%}#wlk .wlkp .d{left:33%;bottom:3%}#wlk .wlkp .l{left:3%;top:33%}#wlk .wlkp .r{right:3%;top:33%}'
-    + '#wlk .wlka{display:flex;gap:10px}#wlk .wlka button{width:58px;height:58px;border:0;border-radius:50%;background:rgba(255,255,255,.78);box-shadow:0 14px 36px rgba(69,75,104,.16),inset 0 1px #fff;font:900 20px system-ui,sans-serif;color:#4e4a63;cursor:pointer}'
+    + '#wlk .wlka{display:grid;grid-template-columns:1fr 1fr;place-items:center;width:min(34vw,158px);height:min(34vw,158px)}#wlk .wlka button{width:min(15vw,66px);height:min(15vw,66px);border:0;border-radius:50%;background:rgba(255,255,255,.78);box-shadow:0 14px 36px rgba(69,75,104,.16),inset 0 1px #fff;font:900 20px system-ui,sans-serif;color:#4e4a63;cursor:pointer}'
     + '#wlk button:active{transform:scale(.97)}#wlk button:focus-visible{outline:3px solid #2a9f87;outline-offset:2px}'
-    + '@media(pointer:fine) and (min-width:900px){#wlk .wlkp{display:none}#wlk .wlkt{justify-content:center}}';
+    + '@media(pointer:fine) and (min-width:900px){#wlk .wlkp{display:none}#wlk .wlkt{justify-content:center}#wlk .wlka{display:flex;gap:10px;width:auto;height:auto}#wlk .wlka button{width:58px;height:58px}}';   // (a phone: the pad on the left, the four buttons in a square of the same size on the right)
   function make() {
     if (box) return;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -16002,7 +16005,7 @@ function normaliseLayout(list){if(!Array.isArray(list))return[];return list.filt
   // open the garden with a character read by read() (the caller has asked the Family Guard first)
   function open(C) {
     if (!C || !C.ok) return false;
-    make(); A = {image: C.image, config: C.config, type: C.type}; A.name = C.name; A.id = C.id;
+    make(); A = {image: C.image, config: C.config, type: C.type, name: C.name || null, id: C.id};
     state.player.speed = C.speed || 210; reset(); clearKeys(); setZoom(1); state.zoom = 1;
     const p = state.player; state.cam.x = p.x - innerWidth / 2; state.cam.y = p.y - innerHeight / 2 + 20;
     try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
@@ -16016,6 +16019,7 @@ function normaliseLayout(list){if(!Array.isArray(list))return[];return list.filt
     box.classList.remove('on'); clearKeys(); if (raf) cancelAnimationFrame(raf); raf = 0;
     window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKey, true); window.removeEventListener('resize', resize); window.removeEventListener('blur', clearKeys);
     try { if (document.fullscreenElement === box) document.exitFullscreen(); } catch (e) {}
+    try { if (window.__walkWake) window.__walkWake(); } catch (e) {}
     const b = document.getElementById('vwW'); if (b && b.offsetParent) try { b.focus(); } catch (e) {}
   }
   const on = () => !!box && box.classList.contains('on');
@@ -16028,7 +16032,7 @@ function normaliseLayout(list){if(!Array.isArray(list))return[];return list.filt
     if (!on() || !['up', 'down', 'left', 'right'].includes(dir)) return info();
     held = dir; const until = performance.now() + Math.max(.1, Math.min(10, +sec || 1)) * 1000;
     while (on() && held === dir && performance.now() < until) await new Promise(r => setTimeout(r, 50));
-    if (held === dir) held = null; return info();
+    if (held === dir) held = null; await new Promise(r => setTimeout(r, 120)); return info();   // (a frame later: it has stopped)
   }
   return {read, known, play, open, close, on, info, walk, zoom: z => { setZoom(z); return info(); }};
 })();
@@ -23093,6 +23097,11 @@ function ciData(tab) {
     ['an LED sphere', 'a ball of spinning lights. It reads a world map, twice as wide as tall. The piece floats inside the ball, turning in place: a picture on all six faces of a cube, a 3D model drawn solid. The ball lights only its skin, so it is seen right from the front and from behind, and from the sides you see where the two views meet. A picture made for a sphere (twice as wide as tall) is wrapped round the whole ball as it is. Sizes: 1536 by 768 for a Holoball and other 1536-LED spheres, and smaller ones for the open designs; everything is drawn at the very size saved. MIRROR and FLIP if it shows back to front or upside down'],
     ['what it does not do', 'a 3D model that moves by itself is shown still, turning. A moving picture plays (one that may flash is shown still, and says so). Nothing is uploaded: the files are made in your browser. A piece the Family Guard hides is never made into one'],
     ['personal use only', 'showing someone else\u2019s art in public or for business needs their permission']]});
+  // (7 Dec 2026, bitmap22) WALK, in plain words
+  S.push({t: 'walking a 2D character', rows: [
+    ['WALK, in VIEW BIG', 'a BRC-420 2D character (an avatar or a pet, as the BRC-420 site made them) walks round bitmap22\u2019s garden, with its own moves'],
+    ['moving', 'arrows or WASD (on a phone, the pad); \u2212 and + zoom; \u25ce goes back to the start; Esc or \u00d7 closes'],
+    ['safe', 'nothing of it runs: only its description is read, as text, and only the picture it names is loaded, once the Family Guard lets it be seen']]});
   S.push({t: 'why some files open elsewhere', p: ['Some inscriptions are programs: web pages (HTML) and other files that can run code. Agent Blockhall never runs another person’s code, because a page could try to fool you or reach your wallet.',
     'So when you pick one up, its card says NOT OPENED HERE and gives a link to its own page on ordinals.com (with ordiscan.com as a back-up), to open in a new tab if you choose.',
     'Pictures, sound, films and plain text are shown here, because nothing in them runs. A 3D model is drawn from its shape alone.']});
@@ -24815,6 +24824,16 @@ window.AgentKit = window.AgentKit || (() => {
         if (device || size || mirror != null || flip != null) { HOLO.set({device: device === 'sphere' || device === 'fan' ? device : null, size, mirror: tf(mirror), flip: tf(flip)}); await wait(100); }
         await until(() => { const b = HOLO.info().busy; return b !== 'read' && b !== 'map'; }, 90000);
         return HOLO.info(); }},
+    {name: 'walk', does: 'WALK (7 Dec 2026): walk a BRC-420 2D character (an avatar or a pet, a sprite sheet with its own moves, as the BRC-420 site made them) round bitmap22\'s garden, as the WALK button in VIEW BIG does. Hold a parcel whose inscription is one (or whose words only point to one, as a mint\'s do), then viewBig(): VIEW BIG shows it standing still and says what it is. open: "big" (the character VIEW BIG shows; one the Family Guard hides never walks) or false (close the garden). go: "up", "down", "left" or "right", walked for seconds (0.1 to 10), as holding an arrow key does: benches, corner posts and the garden\'s edge stop it. zoom: 1 to 2.4. Nothing of the character runs: only its description is read, as text, and only the picture it names is loaded. Gives back {open, name (its own, or null), type, inscription, at{x, y} (in tiles), garden{width, height, start}, facing, moving, zoom} (or {ok: false, error} if it could not).',
+      out: {"type":"object","properties":{"open":{"type":"boolean"},"name":{},"type":{},"inscription":{},"at":{"type":"object"},"garden":{"type":"object"},"facing":{},"moving":{},"zoom":{},"ok":{"type":"boolean"},"error":{"type":"string"}}},
+      args: [{name: 'open', type: 'string', does: '"big": the character VIEW BIG shows; false: close the garden'}, {name: 'go', type: 'string', does: '"up", "down", "left" or "right"'}, {name: 'seconds', type: 'number', does: 'how long to walk that way: 0.1 to 10 (1 if not given)'}, {name: 'zoom', type: 'number', does: '1 to 2.4'}],
+      run: async ({open, go, seconds, zoom}) => {
+        if (open === false || open === 'false') { WALK.close(); return WALK.info(); }
+        if (open === 'big') { if (!WALK.on() && !(await vwWalkGo())) return {ok: false, error: 'VIEW BIG is not showing a BRC-420 2D character that can walk: hold one, then viewBig() (one the Family Guard hides never walks)'}; await wait(200); }
+        else if (!WALK.on()) return {ok: false, error: 'give open: "big"'};
+        if (zoom != null && zoom !== '') WALK.zoom(+zoom);
+        if (go) { if (!['up', 'down', 'left', 'right'].includes(String(go))) return {ok: false, error: 'go: "up", "down", "left" or "right"'}; return await WALK.walk(String(go), seconds == null || seconds === '' ? 1 : +seconds); }
+        return WALK.info(); }},
     {name: 'turnBig', does: 'Turn the 3D model in the big view (VIEW BIG), as a player drags it: right and up, in degrees (a model shown there from its file turns slowly by itself as well). Then look({picture: true}) shows it turned. Gives back {ok, turnedFromStart, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"turnedFromStart":{},"seen":{},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (minus: to the left)'}, {name: 'up', type: 'number', does: 'degrees to tip it, as dragging up does (minus: as dragging down)'}],
       run: async ({right, up}) => { const it = typeof vw !== 'undefined' && vw && vw.items[vw.i]; if (!it || !it.draw) return {ok: false, error: 'the big view is not showing a 3D model that can be turned here: hold one, then viewBig()'};
         it.turn.yaw -= (+right || 0) * Math.PI / 180; it.turn.pitch = Math.max(-1.6, Math.min(1.6, it.turn.pitch - (+up || 0) * Math.PI / 180)); it.draw(); await wait(60); await until(() => !it.busy, 8000);
@@ -25015,7 +25034,8 @@ window.AgentKit = window.AgentKit || (() => {
   const keepTick = () => {
     if (!keepN) return;
     try {
-      if (!room && !cmPaintShown && !crewAway && now() - lastDrawn > .15) drawFrame();   // (outside the cube: where the camera is, so look() and clickAt() see what a player sees)
+      if (window.__walkOn && window.__walkOn()) {}   // (7 Dec 2026: the garden (WALK) fills the screen and walks by itself: the hall under it rests)
+      else if (!room && !cmPaintShown && !crewAway && now() - lastDrawn > .15) drawFrame();   // (outside the cube: where the camera is, so look() and clickAt() see what a player sees)
       else if (room && !cmPaintShown && !crewAway) {
         const tn = now(), gap = tn - (rmLast || 0);   // (no frame yet at all: rmLast is still 0)
         if (gap > .15) {
