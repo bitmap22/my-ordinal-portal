@@ -109,7 +109,7 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   { const hm = await pg.evaluate(() => { const L = ['sr', 'map'].concat(crew.on ? ['pp', 'ch', 'em'] : [], ['snd'], window.FamilyGuard ? ['fam'] : [], ['set', 'ci', 'cube'], $gub.classList.contains('on') ? ['gu'] : []); return [L.indexOf('sr'), L.length]; });
     const uv = await pg.evaluate(HMB, hm), at = await pg.evaluate(ON, ['hm', uv[0], uv[1]]), k = await pg.evaluate(AIM, at); await pg.waitForTimeout(600); await trig(); await pg.waitForTimeout(2000); }
   await pg.evaluate(() => window.__xr.controllers.left.quaternion.set(0, 0, 0, 1)); await straight(); await pg.waitForTimeout(1200);
-  await pg.evaluate(() => note('found it: transaction 768 in block 978,965', 6)); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => note('found it: transaction 768 in block 978,965', 25)); await pg.waitForTimeout(6000);   // (held 25 seconds here so the slow test can look at it)
   say('a message with the search page open', await pg.evaluate(VIEWS));
   await shot('3-a-message-over-the-search-page');
   try { await pg.evaluate(() => HX.s && HX.s.end()); } catch (e) {}

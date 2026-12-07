@@ -101,7 +101,10 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   await shot('3-settings-beside-the-tablet');
   // 3. put it back, pick up another with the page still open: the page steps aside again
   await tabPress(/^PUT IT BACK/, 'PUT IT BACK'); await pg.waitForTimeout(1500);
-  const it2 = await pg.evaluate(() => { const C = room.rooms[1], e = room.view.eye; const L = C.plan.items.filter(x => !x.gone && x.t && Math.hypot(x.w[0] - e[0], x.w[2] - e[2]) < 2.2 && x.w[1] < 2.2).sort((a, b) => Math.hypot(a.w[0] - e[0], a.w[2] - e[2]) - Math.hypot(b.w[0] - e[0], b.w[2] - e[2])); return L[1] ? L[1].w : L[0] ? L[0].w : null; });
+  const it2 = await pg.evaluate(() => { const C = room.rooms[1], v = room.view, e = v.eye, f = nrm([v.dir[0], 0, v.dir[2]]), r = [-f[2], 0, f[0]];   // (one ahead of you and to your right: the page is on your left)
+    const L = C.plan.items.filter(x => { if (x.gone || !x.t || x.w[1] > 2.2) return false; const d = sub(x.w, e), fw = d[0] * f[0] + d[2] * f[2], sd = d[0] * r[0] + d[2] * r[2]; return fw > .4 && fw < 2.4 && sd > -.05 && sd < .6; })
+      .sort((a, b) => Math.hypot(a.w[0] - e[0], a.w[2] - e[2]) - Math.hypot(b.w[0] - e[0], b.w[2] - e[2])); return L[0] ? L[0].w : null; });
+  say('another parcel, ahead and to the right', it2);
   if (it2) { const k = await pg.evaluate(AIM, it2); await pg.waitForTimeout(600); await trig(); await pg.waitForTimeout(5000);
     say('holding another, the page still open', await pg.evaluate(() => ({holding: !!HX.hold, page: !!HX.pg})));
     say('their places now', await pg.evaluate(VIEWS)); await shot('4-another-held-page-still-open'); }
@@ -115,12 +118,15 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
     const k = await pg.evaluate(AIM, pic); await pg.waitForTimeout(600); await trig(); await pg.waitForTimeout(6000);
     if (await tabPress(/^VIEW BIG/, 'VIEW BIG')) { await pg.waitForTimeout(6000); say('VIEW BIG beside the tablet', await pg.evaluate(VIEWS)); await straight(); await pg.waitForTimeout(1500); await shot('5-the-picture-big-beside-the-tablet'); } }
   // 5. the screen's short messages, in the headset: the page's own note and the garden and club's message box, as the page shows them
-  await pg.evaluate(() => note('found it: transaction 768 in block 978,965', 6)); await pg.waitForTimeout(1500);
+  if (await pg.evaluate(() => HX.big)) { await tabPress(/^VIEW SMALL/, 'VIEW SMALL'); await pg.waitForTimeout(1500); }
+  if (await pg.evaluate(() => !!HX.hold)) { await tabPress(/^PUT IT BACK/, 'PUT IT BACK'); await pg.waitForTimeout(1500); }
+  await pg.evaluate(() => note('found it: transaction 768 in block 978,965', 25)); await pg.waitForTimeout(1500);   // (the page's own message, held 25 seconds here so the slow test can look at it)
   say('a note in the headset', await pg.evaluate(() => ({msg: HX.msg && HX.msg.t, panel: HX.panels.some(p => p.kind === 'msg'), last: HX.panels.length && HX.panels[HX.panels.length - 1].kind})));
-  await shot('6-a-message-in-the-headset');
-  await pg.evaluate(() => window.__xr.quaternion.set(0, Math.sin(-.6), 0, Math.cos(-.6))); await pg.waitForTimeout(1500);
-  say('turned away: it comes back in front', await pg.evaluate(() => { const M = HX.msg, e = room.view.eye, v = room.view, f = nrm([v.dir[0], 0, v.dir[2]]); if (!M) return null; const d = nrm(sub(M.A, e)); return +(d[0] * f[0] + d[2] * f[2]).toFixed(2); }));
-  await pg.waitForTimeout(6000);
+  await pg.waitForTimeout(5000); await shot('6-a-message-in-the-headset');
+  await pg.evaluate(() => window.__xr.quaternion.set(0, Math.sin(-.6), 0, Math.cos(-.6))); await pg.waitForTimeout(2500);
+  say('turned away: it comes back in front', await pg.evaluate(() => { const M = HX.msg, e = room.view.eye, v = room.view, f = nrm([v.dir[0], 0, v.dir[2]]); if (!M) return null; const d = nrm([M.A[0] - e[0], 0, M.A[2] - e[2]]); return +(d[0] * f[0] + d[2] * f[2]).toFixed(2); }));
+  await pg.waitForTimeout(4000); await shot('7-turned-away-the-message-came-along'); await straight();
+  await pg.evaluate(() => { noteMsg = null; }); await pg.waitForTimeout(2500);
   say('gone after its time', await pg.evaluate(() => ({msg: HX.msg && HX.msg.t, panel: HX.panels.some(p => p.kind === 'msg')})));
   try { await pg.evaluate(() => HX.s && HX.s.end()); } catch (e) {}
   await pg.waitForTimeout(2000);
