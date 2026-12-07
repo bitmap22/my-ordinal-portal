@@ -2668,6 +2668,27 @@ function mdlGlTex(X, j, cache, imgs, ti, srgb) {
 }
 // draw the model's parts (D: {key, n, b: {p, n, u, k}} with their buffers filled) into the canvas `to` (S square)
 // cam: {VP, eye, s, up, bk}; lo, hi: how far it reaches; o.shade: false for no shadow (a moving model reuses its last shadow between)
+// (7 Dec 2026, bitmap22: "not all models look good against a black background") THE BACKDROP behind a 3D model, as SETTINGS picks it
+// (3D MODEL BACKDROP): auto (the first choice: a soft glow only behind a model too dark to see well on the dark, worked out once from
+// the model's own drawing, its solid parts only, not its shadow), dark (nothing behind it, as before), grey or light (a soft round
+// glow behind every model, fading out before the edge). Everywhere a model is drawn as a picture: VIEW BIG, the block feed, the art
+// view, the hall's shelves, in a headset too. Never on a hologram (there, black is the device's "off") nor in a shadow.
+const MDL_BG = {grey: [128, 128, 132, .9], light: [236, 232, 224, .95], glow: [170, 168, 164, .72]}, MDL_DARK = new WeakMap(), MDL_DK = document.createElement('canvas'); MDL_DK.width = MDL_DK.height = 32;
+function mdlIsDark(c) {
+  try { const x = MDL_DK.getContext('2d', {willReadFrequently: true}); x.clearRect(0, 0, 32, 32); x.drawImage(c, 0, 0, c.width, c.height, 0, 0, 32, 32);
+    const d = x.getImageData(0, 0, 32, 32).data; let L = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 230) continue; L += (.2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]) / 255; n++; }   // (only its solid parts: a shadow or a soft edge is not the model)
+    return n > 0 && L / n < .22;
+  } catch (e) { return false; }
+}
+function mdlBack(x, c, S, D, o) {
+  if (o.bg === 'none') return; const m = (typeof SET === 'object' && SET.mdlBg) || 'auto'; if (m === 'dark') return;
+  let k = m;
+  if (m === 'auto') { let v = MDL_DARK.get(D); if (v === undefined) { v = mdlIsDark(c); MDL_DARK.set(D, v); } if (!v) return; k = 'glow'; }   // (D, the model's own buffers: a model that moves keeps them, so it is worked out once)
+  const [r, g, b, a] = MDL_BG[k] || MDL_BG.glow, G = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2), C = f => 'rgba(' + r + ',' + g + ',' + b + ',' + (a * f).toFixed(3) + ')';
+  G.addColorStop(0, C(1)); G.addColorStop(.55, C(.62)); G.addColorStop(.85, C(.18)); G.addColorStop(1, C(0));
+  x.save(); x.fillStyle = G; x.fillRect(0, 0, S, S); x.restore();
+}
 function mdlRender2(X, j, gltf, D, imgs, cache, cam, lo, hi, S, to, o = {}) {
   const {c, g, L} = X; S = Math.max(16, S | 0); if (c.width !== S || c.height !== S) c.width = c.height = S;
   const mats = (j && j.materials) || [], M = new Map(); for (const d of D) if (!M.has(d.key)) M.set(d.key, mdlMat(mats[d.key], gltf));
@@ -2713,7 +2734,7 @@ function mdlRender2(X, j, gltf, D, imgs, cache, cam, lo, hi, S, to, o = {}) {
     g.drawArrays(g.TRIANGLES, 0, d.n);
   }
   g.depthMask(true); g.disable(g.BLEND);
-  const x = to.getContext('2d'); if (to.width !== S || to.height !== S) to.width = to.height = S; x.clearRect(0, 0, S, S); x.drawImage(c, 0, 0);
+  const x = to.getContext('2d'); if (to.width !== S || to.height !== S) to.width = to.height = S; x.clearRect(0, 0, S, S); mdlBack(x, c, S, D, o); x.drawImage(c, 0, 0);
   // glow: what shines, drawn again on its own (hidden parts stay hidden), softened, and added on top
   const glow = blur && [...M.values()].some(m => Math.max(...m.em) > .02);
   if (glow) {
@@ -5694,7 +5715,7 @@ $fs.innerHTML = '<span class="fl2">FEE sat/vB</span>' + [['<1', 0.5], ['1', 1], 
 // (22 Nov 2026) settings (where the camera was): the calm carpet floor. The floor becomes a still woven carpet whose colour
 // still shows how much the block paid (the same bands as the moving floors), with no animation, so it is calmer and lighter on
 // the device. Kept in this browser only.
-const SET = {calm: false, pat: 0, sky: 0, neon: 0, wood: 0, deco: true, specks: true, vrMove: 'both', holo: 'off'};   // (vrMove, 6 Dec 2026: how you move in a headset; holo, 6 Dec 2026: a hologram fan or LED sphere of your own, off unless turned on)
+const SET = {calm: false, pat: 0, sky: 0, neon: 0, wood: 0, deco: true, specks: true, vrMove: 'both', holo: 'off', mdlBg: 'auto'};   // (vrMove, 6 Dec 2026: how you move in a headset; holo, 6 Dec 2026: a hologram fan or LED sphere of your own, off unless turned on)
 const SKIES = ['moving lights', 'still stars', 'dusk', 'plain dark'];
 // the neon round the doors and along the shelves, and the shelves' wood: the hall's own first (block 0 keeps its gold)
 const NEONS = [['orange (the hall\'s own)', '#ff8a1e'], ['ice blue', '#4cc9f0'], ['pink', '#ff4fa3'], ['green', '#3ddc84'], ['purple', '#b06bff'], ['red', '#ff4646'], ['white', '#f2efe6'], ['gold', '#e3b341']];
@@ -5702,6 +5723,7 @@ const WOODS = [['walnut (the hall\'s own)', '#3b2313', '#1e120a'], ['oak', '#6b4
 const PATS = ['plain', 'stripes', 'checks', 'diamonds', 'herringbone', 'waves', '₿ symbols', 'Ð symbols', 'paw prints'];   // (all drawn here, by this page's own code)
 try { const vm = localStorage.getItem('blockhall.vrmove'); if (vm === 'walk' || vm === 'teleport' || vm === 'both') SET.vrMove = vm; } catch (e) {}
 try { const ho = localStorage.getItem('blockhall.holo'); if (ho === 'fan' || ho === 'sphere') SET.holo = ho; } catch (e) {}
+try { const mb = localStorage.getItem('blockhall.mdlbg'); if (mb === 'dark' || mb === 'grey' || mb === 'light') SET.mdlBg = mb; } catch (e) {}
 try { SET.calm = localStorage.getItem('blockhall.calm') === '1'; SET.deco = localStorage.getItem('blockhall.deco') !== '0'; SET.specks = localStorage.getItem('blockhall.specks') !== '0'; const n = +localStorage.getItem('blockhall.carpet'); if (n >= 0 && n < PATS.length) SET.pat = n; const k = +localStorage.getItem('blockhall.sky'); if (k >= 0 && k < SKIES.length) SET.sky = k;
   const ne = +localStorage.getItem('blockhall.neon'), wo = +localStorage.getItem('blockhall.wood'); if (ne >= 0 && ne < NEONS.length) SET.neon = ne; if (wo >= 0 && wo < WOODS.length) SET.wood = wo; } catch (e) {}
 const CARPETS = [['ice', '#193872'], ['water', '#0a4c55'], ['grass', '#165532'], ['desert', '#905e16'], ['fire', '#9c330f'], ['lava storm', '#660c1a'], ['plasma', '#3b1967']];   // (sapphire, teal, emerald, amber, flame, crimson, violet: the carpets' own colours)
@@ -5719,10 +5741,14 @@ function setDraw() {
     + '<p class="sm">The moving lights and the dusk glow are the colour of the block\'s fees too; with the carpet laid they take the carpet\'s colour. Only the moving lights move.</p>'
     + '<p class="sm">1 sat/vB and under is ice; then 1-2 water, 2-5 grass, 5-20 desert, 20-100 fire, 100-500 lava, 500 and up plasma.</p>'
     + (HX.ok ? '<b class="b2">VR MOVING</b><div class="pats" role="group" aria-label="VR moving">' + [['both', 'both'], ['walk', 'the stick'], ['teleport', 'teleport']].map(([k, n]) => '<button type="button" data-vrm="' + k + '" aria-pressed="' + (SET.vrMove === k) + '">' + n + '</button>').join('') + '</div>' : '')
+    + '<b class="b2">3D MODEL BACKDROP</b><div class="pats" role="group" aria-label="3D model backdrop">' + [['auto', 'auto'], ['dark', 'dark'], ['grey', 'grey'], ['light', 'light']].map(([k, n]) => '<button type="button" data-mbg="' + k + '" aria-pressed="' + (SET.mdlBg === k) + '">' + n + '</button>').join('') + '</div>'
+    + '<p class="sm">Behind 3D models. Auto puts a soft glow only behind a model too dark to see.</p>'
     + '<b class="b2">HOLOGRAM DISPLAY</b><div class="pats" role="group" aria-label="Hologram display">' + [['off', 'off'], ['fan', 'fan'], ['sphere', 'sphere']].map(([k, n]) => '<button type="button" data-holo="' + k + '" aria-pressed="' + (SET.holo === k) + '">' + n + '</button>').join('') + '</div>'
     + '<p class="sm">For a hologram fan or an LED sphere of your own. On, a picture or 3D model in the art view and in VIEW BIG has HOLOGRAM: what the device will play, saved as the file it reads. Personal use only: showing someone else\'s art in public or for business needs their permission.</p>'
     + '<button type="button" id="tsetClose" class="tsc">Close</button>';
   $tset.querySelector('#tsetClose').onclick = () => setOpen(false);
+  for (const b of $tset.querySelectorAll('[data-mbg]')) b.onclick = () => { SET.mdlBg = b.dataset.mbg; try { SET.mdlBg === 'auto' ? localStorage.removeItem('blockhall.mdlbg') : localStorage.setItem('blockhall.mdlbg', SET.mdlBg); } catch (e) {}
+    for (const x of $tset.querySelectorAll('[data-mbg]')) x.setAttribute('aria-pressed', String(x === b)); if (typeof vw !== 'undefined' && vw) vwRender(); };   // (a model turning on screen changes at once; VIEW BIG is drawn again; the rest as each is next drawn)
   for (const b of $tset.querySelectorAll('[data-holo]')) b.onclick = () => { SET.holo = b.dataset.holo; try { SET.holo === 'off' ? localStorage.removeItem('blockhall.holo') : localStorage.setItem('blockhall.holo', SET.holo); } catch (e) {}
     for (const x of $tset.querySelectorAll('[data-holo]')) x.setAttribute('aria-pressed', String(x === b)); if (SET.holo === 'off' && HOLO.on()) HOLO.close(); ART.repick(); vwHoloBtn(); };
   for (const b of $tset.querySelectorAll('[data-vrm]')) b.onclick = () => { SET.vrMove = b.dataset.vrm; try { localStorage.setItem('blockhall.vrmove', SET.vrMove); } catch (e) {}
@@ -7022,7 +7048,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     if (!m.D2 || m.D2.g !== g) m.D2 = {g, D: m.D.map(d => { const b = {}; for (const [a, arr] of [['p', d.G.p], ['n', m.A ? d.G.nm : d.G.n], ['u', d.G.u], ['k', d.G.k]]) { b[a] = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b[a]); g.bufferData(g.ARRAY_BUFFER, arr instanceof Float32Array ? arr : new Float32Array(arr), g.DYNAMIC_DRAW); } return {key: d.key, n: d.n, b, G: d.G}; })};
     else if (m.A) for (const d of m.D2.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }
     const I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); X2.sOk = false;
-    try { mdlRender2(X2, m.j, m.gltf, m.D2.D, new Map(), new Map(), {VP: I, eye: [0, 0, 3], s: [1, 0, 0], up: [0, 1, 0], bk: [0, 0, 1]}, m.lo, m.hi, 256, m.shC || (m.shC = document.createElement('canvas')), {}); } catch (e) { return; }
+    try { mdlRender2(X2, m.j, m.gltf, m.D2.D, new Map(), new Map(), {VP: I, eye: [0, 0, 3], s: [1, 0, 0], up: [0, 1, 0], bk: [0, 0, 1]}, m.lo, m.hi, 256, m.shC || (m.shC = document.createElement('canvas')), {bg: 'none'}); } catch (e) { return; }
     if (!X2.sOk) return; const P = mInit();
     gl.activeTexture(gl.TEXTURE0 + MU + 5); gl.bindTexture(gl.TEXTURE_2D, P.sT); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, X2.sc); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
@@ -15441,7 +15467,7 @@ const HOLO = (() => {
   // one view of the model into canvas `to` (S×S, on clear): yaw and pitch from the camera's own starting angles (see mdlDir)
   function mShot(P, yaw, pitch, S, to) {
     const Rm = mdlCam(P.T.lo, P.T.hi, {yaw, pitch, round: true});
-    mdlRender2(P.X, P.M.j, P.gltf, P.D, P.imgs, P.cache, {VP: Rm, eye: Rm.eye, s: Rm.s, up: Rm.up, bk: Rm.bk}, P.T.lo, P.T.hi, S, to, {shade: false});   // (no floor shadow: on a hologram, black is nothing)
+    mdlRender2(P.X, P.M.j, P.gltf, P.D, P.imgs, P.cache, {VP: Rm, eye: Rm.eye, s: Rm.s, up: Rm.up, bk: Rm.bk}, P.T.lo, P.T.hi, S, to, {shade: false, bg: 'none'});   // (no floor shadow, no backdrop: on a hologram, black is nothing)
   }
   function mFree(P) {
     if (!P) return; const g = P.X.g; if (g.isContextLost()) return;
