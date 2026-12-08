@@ -2071,7 +2071,8 @@ async function scanBytes(X, h) {
             if (r.word && r.word.k !== 'text') r.wj = true;   // (a transaction with many inscriptions: its tile tells of the first, the same one its tablet reads out)
           }
           if (/^image\//.test(ty) && !enc && !del && bl > 0 && bl <= 400000 && !r.art && artN < 2048 && artB < 64e6) { r.art = {ct, bytes: catB(body)}; artN++; artB += bl; }
-          else if (MDL_RE.test(ty) && !enc && !del && bl > 0 && bl <= 1500000 && !r.art && !r.mdl && artN < 2048 && artB < 64e6) { r.mdl = catB(body); artN++; artB += bl; }   // (a 3D model: drawn into a picture after)
+          else if (MDL_RE.test(ty) && !enc && !del && bl > 0 && bl <= 1500000 && !r.art && !r.mdl && artN < 2048 && artB < 64e6) { r.mdl = catB(body); r.mdlI = ei - 1; artN++; artB += bl; }
+          else if (SPL_RE.test(ty) && !enc && !del && bl > 16 && bl <= 4200000 && !r.art && !r.mdl && !r.spl && artN < 2048 && artB < 64e6 && body[0] && body[0].length >= 4 && (body[0][0] === 0x4e && body[0][1] === 0x47 && body[0][2] === 0x53 && body[0][3] === 0x50 || body[0][0] === 0x1f && body[0][1] === 0x8b && body[0][2] === 8)) { r.spl = catB(body); r.splI = ei - 1; artN++; artB += bl; }   // (8 Dec 2026: perhaps a 3D splat, an SPZ file, by its first bytes: checked after, see splBlock)   // (a 3D model: drawn into a picture after)
         }
         continue;
       }
@@ -2322,7 +2323,7 @@ async function scanBlock(B) {
       if (r.art) t.art = r.art; if (r.word) t.word = r.word;
       if (r.txt) { t.txt = r.txt; t.txtT = r.txtT; }
       if (t.id && r.ins.length && !t.ordIds) t.ordIds = r.ins.map(e => t.id + 'i' + e.i);
-      if (r.labitbu) t.labitbu = true; if (r.cat21) { t.cat21 = true; t.catW = r.w; } if (r.mdl) t.mdl = r.mdl; if (r.lnc) t.lnc = true;
+      if (r.labitbu) t.labitbu = true; if (r.cat21) { t.cat21 = true; t.catW = r.w; } if (r.mdl) { if (SPL.sig(r.mdl)) { t.spl = r.mdl; t.splI = r.mdlI; } else t.mdl = r.mdl; } if (r.spl) { t.spl = r.spl; t.splI = r.splI; } if (r.lnc) t.lnc = true;
     });
     overpays(B);
     // each CAT-21 cat, drawn by the CAT-21 reference code from its transaction id, its block's hash and its fee rate (as Ordpool draws it)
@@ -2337,7 +2338,7 @@ async function scanBlock(B) {
     Promise.all([loadEtch(B), bmMark(B)]).then(() => { if (cur === B && !room) { rebuild(); head(); } });
   } catch (e) { B.scan = {failed: true}; }
   if (cur === B) { rebuild(); head(); if (sel) select(sel); if (B.scan.ok) loadArt(B); }
-  if (B.scan && B.scan.ok) mdlBlock(B).catch(() => {});
+  if (B.scan && B.scan.ok) { mdlBlock(B).catch(() => {}); splBlock(B).catch(() => {}); }
   if (B.scan && B.scan.ok) { s721Block(B).catch(() => {}); s101Block(B).catch(() => {}); }   // (SRC-721 pictures stacked, SRC-101 name endings read)
 }
 /* ---------- quantum vaults (5 Dec 2026): locks built from hashes and one-time secrets, not a wallet key ---------- */
@@ -3478,6 +3479,553 @@ async function mdlBlock(B) {
   if (cur === B) loadArt(B);
   if (room) { for (const R of room.rooms) if (R) R.nl = null; near.rk = ''; room.dirty = true; }
   if (sel && sel.mdl && sel.art && room && room.held && room.held.it.t === sel) preview(sel);
+}
+// ---------------------------------------------------------------- 3D Gaussian splats (8 Dec 2026)
+// (8 Dec 2026, bitmap22, of 3D scans made of soft blobs: "sounds good - we will support - make sure you are up to date by doing a deep
+// amount of research before you go ahead"; then "we better test on unisat to see if they are accepted": UniSat's inscribe page took a
+// .spz, a .glb and a .bin, any file under 373,760 bytes, and labels a .spz or .bin application/octet-stream and a .glb model/gltf-binary)
+// A Gaussian splat is a 3D scan made of many soft, see-through coloured blobs (the "splats"), drawn from the back to the front, so that
+// together they look like the real thing from every side. Three ways of storing one are read here, each found by its own bytes (never
+// by its type alone) and each checked twice before it is drawn:
+//  1. glTF with KHR_gaussian_splatting (Khronos's ratified standard): a GLB or glTF file whose points are splats, read as the standard
+//     says (POSITION, and KHR_gaussian_splatting:ROTATION, :SCALE, :OPACITY and :SH_DEGREE_0_COEF_0, its colour), placed by the file's
+//     own nodes. Check 1: the file says it uses the extension. Check 2: a set of points says it is splats (points, the "ellipse"
+//     kernel) and has all of those numbers, as many of each, inside the file.
+//  2. the same, its numbers packed as SPZ (KHR_gaussian_splatting_compression_spz_2, still a Khronos draft): read from its SPZ, in
+//     glTF's directions (left, up, front: LUF), as the draft says.
+//  3. an SPZ file on its own (Niantic's format, MIT licence), any of its 4 versions: 1 to 3 are packed with gzip (unpacked by the
+//     browser), 4 with zstd (unpacked by fzstd, MIT licence, in vendor/fzstd, loaded only when one is met). Its directions are its
+//     own (right, up, back: RUB, the way three.js and Spark show it), or the ones it names (SPZ_ADOBE_coordinate_system). Check 1: its
+//     header (its mark, a version there is, how many splats). Check 2: unpacked, it holds exactly the bytes its header says.
+// Each splat's own colour is drawn. The colour that changes as you turn some scans (their higher "spherical harmonics", which the
+// standard lets a viewer leave out) is not. Not drawn at all, and said so: a kernel other than the ellipse, numbers kept in another file
+// and more than 1,000,000 splats. Only numbers are read from a file: nothing in it runs.
+const SPL = (() => {
+  const C0 = .28209479177387814, MAXN = 1e6, SHD = [0, 3, 8, 15, 24];
+  const u32 = (u, p) => (u[p] | u[p + 1] << 8 | u[p + 2] << 16 | u[p + 3] << 24) >>> 0;
+  const KHR = Array.from('KHR_gaussian_splatting', c => c.charCodeAt(0));
+  function has(u, a, b) { for (let i = u.indexOf(75, a); i >= 0 && i + KHR.length <= b; i = u.indexOf(75, i + 1)) { let k = 1; while (k < KHR.length && u[i + k] === KHR[k]) k++; if (k === KHR.length) return true; } return false; }
+  // a first look at the bytes: which kind of splat file this could be ('spz', 'gz', 'glb' or 'gltf'), or null. Nothing is unpacked.
+  function sig(u) {
+    if (!(u && u.length >= 16)) return null;
+    if (u32(u, 0) === 0x5053474e) return 'spz';   // "NGSP": an SPZ 4 (its header is not packed)
+    if (u[0] === 0x1f && u[1] === 0x8b && u[2] === 8) return 'gz';   // gzip: an SPZ 1 to 3 may be inside
+    if (u32(u, 0) === 0x46546c67) { const L = u32(u, 12); return u.length >= 20 + L && u32(u, 16) === 0x4e4f534a && has(u, 20, 20 + L) ? 'glb' : null; }
+    let i = u[0] === 0xef && u[1] === 0xbb && u[2] === 0xbf ? 3 : 0; while (i < 64 && (u[i] === 32 || u[i] === 9 || u[i] === 10 || u[i] === 13)) i++;
+    return u[i] === 123 && has(u, i, u.length) ? 'gltf' : null;
+  }
+  // an SPZ header: 16 bytes inside the gzip (versions 1 to 3, and 4 there too, as Niantic's reader allows), or 32 unpacked (version 4)
+  function head(h, plain) {
+    if (u32(h, 0) !== 0x5053474e) return null;
+    const v = u32(h, 4), n = u32(h, 8), sh = h[12], fb = h[13], fl = h[14];
+    if (!(plain ? v === 4 : v >= 1 && v <= 4) || !(n > 0) || sh > 4 || fb > 24) return null;
+    const q = v >= 3 ? 4 : 3, parts = [n * (v === 1 ? 6 : 9), n, 3 * n, 3 * n, q * n];
+    return {v, n, sh, fb, aa: !!(fl & 1), ext: !!(fl & 2), q, parts, core: parts.reduce((a, b) => a + b, 0), shB: n * SHD[sh] * 3};
+  }
+  // SPZ's own extra records ([type][length][what it holds], one after another): the directions its numbers are kept in is the one
+  // read (SPZ_ADOBE_coordinate_system, 0xADBE0003); the rest are kept by type only. null when they do not end exactly where they should
+  function recs(u) {
+    const out = {cs: 0, types: []}; let p = 0;
+    while (p < u.length) { if (p + 8 > u.length) return null; const ty = u32(u, p), L = u32(u, p + 4); if (L > u.length - p - 8) return null; if (ty === 0xadbe0003 && L >= 4) { const c = u32(u, p + 8); if (c >= 1 && c <= 16) out.cs = c; } out.types.push(ty); p += 8 + L; }
+    return out;
+  }
+  // versions 1 to 3 (and a 4 kept the old way): unpacked by the browser as they stream in, the splats' own numbers kept, the colour
+  // that changes as you turn counted past (never kept), and what follows (its extra records) read. More or less than the header says: null
+  async function gz(u) {
+    if (typeof DecompressionStream !== 'function') throw new Error('this browser cannot unpack gzip');
+    const r = new ReadableStream({start(c) { c.enqueue(u); c.close(); }}).pipeThrough(new DecompressionStream('gzip')).getReader();
+    const h = new Uint8Array(16), tail = []; let hn = 0, H = null, core = null, cn = 0, skip = 0, tn = 0;
+    try {
+      for (;;) {
+        const {value: v, done} = await r.read(); if (done) break;
+        for (let p = 0; p < v.length;) {
+          if (!H) { const k = Math.min(16 - hn, v.length - p); h.set(v.subarray(p, p + k), hn); hn += k; p += k; if (hn === 16) { H = head(h, false); if (!H) return null; if (H.n > MAXN) return {H}; core = new Uint8Array(H.core); skip = H.shB; } }
+          else if (cn < core.length) { const k = Math.min(core.length - cn, v.length - p); core.set(v.subarray(p, p + k), cn); cn += k; p += k; }
+          else if (skip) { const k = Math.min(skip, v.length - p); skip -= k; p += k; }
+          else if (!H.ext) break;   // (what follows is not read, as Niantic's own reader does not read it)
+          else { const k = v.length - p; tn += k; if (tn > 65536) return null; tail.push(v.slice(p)); p += k; }
+        }
+        if (H && core && cn === core.length && !skip && !H.ext) break;
+      }
+    } catch (e) { return null; } finally { r.cancel().catch(() => {}); }
+    if (!H || cn < core.length || skip) return null;
+    let R = {cs: 0, types: []};
+    if (H.ext) { const t = new Uint8Array(tn); let o = 0; for (const x of tail) { t.set(x, o); o += x.length; } R = recs(t); if (!R) return null; }
+    return {H, core, R};
+  }
+  // version 4: its header and table of streams are plain; each of its first 5 streams (the splats' own numbers) is unpacked by fzstd
+  // into exactly the room its table says, and stops at once on more; the 6th (colour that changes as you turn) is only measured
+  let fzP = null;
+  function fzLoad() {
+    if (window.fzstd) return Promise.resolve(window.fzstd);
+    if (fzP) return fzP;
+    const onSite = /(^|\.)github\.io$|(^|\.)ordportal\.com$/.test(location.hostname), base = new URL((onSite ? (/\/test\//.test(location.pathname) ? '../' : '/') : 'https://ordportal.com/') + 'vendor/fzstd/', location.href).href;   // (as the Family Guard finds its files)
+    return fzP = new Promise((ok, no) => { const s = document.createElement('script'); s.src = base + 'fzstd.js'; s.onload = () => window.fzstd ? ok(window.fzstd) : no(new Error('the zstd unpacker did not start')); s.onerror = () => no(new Error('the zstd unpacker could not be loaded')); document.head.append(s); }).catch(e => { fzP = null; throw e; });
+  }
+  function zst(Z, src, out) {
+    if (src.length < 6 || u32(src, 0) !== 0xfd2fb528) return false;
+    const f = src[4], ss = f >> 5 & 1, df = f & 3, fcf = f >> 6; if (f & 8) return false;
+    let bt = 6 - ss; bt += df === 3 ? 4 : df; const fsb = fcf ? 1 << fcf : ss;
+    let fss = 0; for (let i = 0; i < fsb && i < 6; i++) fss += src[bt + i] * 2 ** (8 * i); if (fcf === 1) fss += 256;
+    const ws = ss ? fss : (1 << 10 + (src[5] >> 3)) + ((1 << 10 + (src[5] >> 3)) >> 3) * (src[5] & 7);
+    if (ws > Math.max(2 * out.length, 1 << 23) || (fsb && fss > out.length)) return false;   // (no room set aside beyond what it should hold)
+    let at = 0; const D = new Z.Decompress(c => { if (at + c.length > out.length) throw new Error('more than its table says'); out.set(c, at); at += c.length; });
+    try { D.push(src, true); } catch (e) { return false; }
+    return at === out.length;
+  }
+  async function ngsp(u) {
+    if (u.length < 32) return null;
+    const H = head(u.subarray(0, 32), true); if (!H) return null;
+    const ns = u[15], toc = u32(u, 16), want = H.sh ? H.parts.concat([H.shB]) : H.parts;
+    if (ns !== want.length || toc < 32 || toc + ns * 16 > u.length) return null;
+    const S = []; let off = toc + ns * 16;
+    for (let i = 0; i < ns; i++) { const e = toc + i * 16, cs = u32(u, e) + u32(u, e + 4) * 4294967296, us = u32(u, e + 8) + u32(u, e + 12) * 4294967296; if (us !== want[i] || cs > u.length - off) return null; S.push([off, cs]); off += cs; }
+    if (off !== u.length) return null;   // (the streams fill the rest of the file exactly, as Niantic's own reader checks)
+    const R = H.ext && toc > 32 ? recs(u.subarray(32, toc)) : {cs: 0, types: []}; if (!R) return null;
+    if (H.n > MAXN) return {H};
+    let Z; try { Z = await fzLoad(); } catch (e) { return {H, err: e.message}; }
+    const core = new Uint8Array(H.core); let at = 0;
+    for (let i = 0; i < 5; i++) { const [o, cs] = S[i]; if (!zst(Z, u.subarray(o, o + cs), core.subarray(at, at + H.parts[i]))) return null; at += H.parts[i]; }
+    return {H, core, R};
+  }
+  // directions: each letter of a system's name as a direction in RUB (right, up, back); CS[k] is the system SPZ numbers k
+  const AX = {R: [1, 0, 0], L: [-1, 0, 0], U: [0, 1, 0], D: [0, -1, 0], B: [0, 0, 1], F: [0, 0, -1]};
+  const CS = ['', 'LDB', 'RDB', 'LUB', 'RUB', 'LDF', 'RDF', 'LUF', 'RUF', 'LFD', 'RFD', 'LFU', 'RFU', 'LBD', 'RBD', 'LBU', 'RBU'];
+  function turnTo(from, to) {   // the 3x3 (column by column) that takes numbers kept in one system to another
+    const f = CS[from], t = CS[to], A = new Float64Array(9);
+    for (let c = 0; c < 3; c++) { const v = AX[f[c]]; for (let r = 0; r < 3; r++) { const w = AX[t[r]]; A[c * 3 + r] = v[0] * w[0] + v[1] * w[1] + v[2] * w[2]; } }
+    return A;
+  }
+  const h2f = h => { const e = h >> 10 & 31, m = h & 1023, s = h & 32768 ? -1 : 1; return e === 0 ? s * m * 2 ** -24 : e === 31 ? (m ? NaN : s * Infinity) : s * (1 + m / 1024) * 2 ** (e - 15); };
+  // one splat's spread (its 3x3 covariance, 6 numbers) from its turn (x, y, z, w) and its size on each of its own axes, then turned by
+  // A (a 3x3, column by column): Sigma = A R S S R^T A^T, as the standard writes it (M C C^T M^T)
+  function cov(V, o, x, y, z, w, sx, sy, sz, A) {
+    const l = Math.hypot(x, y, z, w) || 1; x /= l; y /= l; z /= l; w /= l;
+    const m00 = (1 - 2 * (y * y + z * z)) * sx, m01 = 2 * (x * y - w * z) * sy, m02 = 2 * (x * z + w * y) * sz,
+      m10 = 2 * (x * y + w * z) * sx, m11 = (1 - 2 * (x * x + z * z)) * sy, m12 = 2 * (y * z - w * x) * sz,
+      m20 = 2 * (x * z - w * y) * sx, m21 = 2 * (y * z + w * x) * sy, m22 = (1 - 2 * (x * x + y * y)) * sz;
+    let a0 = m00, a1 = m01, a2 = m02, b0 = m10, b1 = m11, b2 = m12, c0 = m20, c1 = m21, c2 = m22;
+    if (A) { a0 = A[0] * m00 + A[3] * m10 + A[6] * m20; a1 = A[0] * m01 + A[3] * m11 + A[6] * m21; a2 = A[0] * m02 + A[3] * m12 + A[6] * m22;
+      b0 = A[1] * m00 + A[4] * m10 + A[7] * m20; b1 = A[1] * m01 + A[4] * m11 + A[7] * m21; b2 = A[1] * m02 + A[4] * m12 + A[7] * m22;
+      c0 = A[2] * m00 + A[5] * m10 + A[8] * m20; c1 = A[2] * m01 + A[5] * m11 + A[8] * m21; c2 = A[2] * m02 + A[5] * m12 + A[8] * m22; }
+    V[o] = a0 * a0 + a1 * a1 + a2 * a2; V[o + 1] = a0 * b0 + a1 * b1 + a2 * b2; V[o + 2] = a0 * c0 + a1 * c1 + a2 * c2;
+    V[o + 3] = b0 * b0 + b1 * b1 + b2 * b2; V[o + 4] = b0 * c0 + b1 * c1 + b2 * c2; V[o + 5] = c0 * c0 + c1 * c1 + c2 * c2;
+  }
+  // an SPZ's numbers, made into splats: centres (P), spreads (V), colours and see-through-ness (K: red, green, blue, alpha, 0-255),
+  // turned from the system it is kept in to the one wanted (4: RUB, for an SPZ on its own; 7: LUF, inside glTF)
+  function spzSplats(X, to) {
+    const {H, core, R} = X, n = H.n, from = R.cs || 4, A = from === to ? null : turnTo(from, to);
+    const P = new Float32Array(3 * n), V = new Float32Array(6 * n), K = new Uint8Array(4 * n);
+    const oA = H.parts[0], oC = oA + n, oS = oC + 3 * n, oR = oS + 3 * n, f = 1 / (1 << H.fb), dv = new DataView(core.buffer, core.byteOffset, core.byteLength);
+    const CL = new Uint8Array(256), SL = new Float64Array(256);
+    for (let b = 0; b < 256; b++) { CL[b] = Math.round(255 * Math.min(1, Math.max(0, .5 + C0 * ((b / 255 - .5) / .15)))); SL[b] = Math.exp(b / 16 - 10); }
+    for (let i = 0; i < n; i++) {
+      let x, y, z;
+      if (H.v === 1) { x = h2f(dv.getUint16(6 * i, true)); y = h2f(dv.getUint16(6 * i + 2, true)); z = h2f(dv.getUint16(6 * i + 4, true)); }
+      else { const p = 9 * i; let q = core[p] | core[p + 1] << 8 | core[p + 2] << 16; x = (q & 0x800000 ? q - 0x1000000 : q) * f; q = core[p + 3] | core[p + 4] << 8 | core[p + 5] << 16; y = (q & 0x800000 ? q - 0x1000000 : q) * f; q = core[p + 6] | core[p + 7] << 8 | core[p + 8] << 16; z = (q & 0x800000 ? q - 0x1000000 : q) * f; }
+      if (A) { P[3 * i] = A[0] * x + A[3] * y + A[6] * z; P[3 * i + 1] = A[1] * x + A[4] * y + A[7] * z; P[3 * i + 2] = A[2] * x + A[5] * y + A[8] * z; } else { P[3 * i] = x; P[3 * i + 1] = y; P[3 * i + 2] = z; }
+      let qx, qy, qz, qw;
+      if (H.q === 3) { const p = oR + 3 * i; qx = core[p] / 127.5 - 1; qy = core[p + 1] / 127.5 - 1; qz = core[p + 2] / 127.5 - 1; qw = Math.sqrt(Math.max(0, 1 - qx * qx - qy * qy - qz * qz)); }
+      else { let c = u32(core, oR + 4 * i); const big = c >>> 30, q = [0, 0, 0, 0]; let ss = 0; for (let k = 3; k >= 0; k--) { if (k === big) continue; const m = c & 511, neg = c >>> 9 & 1; c >>>= 10; q[k] = Math.SQRT1_2 * m / 511 * (neg ? -1 : 1); ss += q[k] * q[k]; } q[big] = Math.sqrt(Math.max(0, 1 - ss)); [qx, qy, qz, qw] = q; }
+      const s = oS + 3 * i; cov(V, 6 * i, qx, qy, qz, qw, SL[core[s]], SL[core[s + 1]], SL[core[s + 2]], A);
+      const c = oC + 3 * i; K[4 * i] = CL[core[c]]; K[4 * i + 1] = CL[core[c + 1]]; K[4 * i + 2] = CL[core[c + 2]]; K[4 * i + 3] = core[oA + i];
+    }
+    return {n, P, V, K};
+  }
+  async function spz(u, to) {   // an SPZ file (either kind): its splats, {n, why} when it is one that cannot be drawn here, or null
+    const X = u32(u, 0) === 0x5053474e ? await ngsp(u) : await gz(u); if (!X) return null;
+    const H = X.H, fmt = {kind: 'spz', version: H.v, packed: u32(u, 0) === 0x5053474e ? 'zstd' : 'gzip', shDegree: H.sh, antialiased: H.aa};
+    if (X.err) return {n: H.n, fmt, why: X.err};
+    if (!X.core) return {n: H.n, fmt, why: 'more than ' + MAXN.toLocaleString('en-US') + ' splats'};
+    return Object.assign(spzSplats(X, to), {fmt: Object.assign(fmt, {system: CS[X.R.cs || 4], records: X.R.types.map(t => '0x' + t.toString(16))}), aa: H.aa, lin: false});
+  }
+  // ---- glTF: its points that are splats, through its own nodes ----
+  const SPZX = /^KHR_gaussian_splatting_compression_spz(_2)?$/;
+  function gltfParse(u) {   // as mdlParse, but a file that needs the splat extensions is read (a model drawn as triangles is not)
+    const dv = new DataView(u.buffer, u.byteOffset, u.byteLength), td = new TextDecoder(); let j = null; const bin = [];
+    if (u.length >= 20 && dv.getUint32(0, true) === 0x46546c67) { if (!glbOK(u)) return null; for (let p = 12; p + 8 <= u.length;) { const L = dv.getUint32(p, true), T = dv.getUint32(p + 4, true), d = u.subarray(p + 8, p + 8 + L); if (T === 0x4e4f534a) j = JSON.parse(td.decode(d)); else if (T === 0x004e4942 && !bin.glb) bin.glb = d; p += 8 + L; } }
+    else j = JSON.parse(td.decode(u));
+    if (!j || !j.asset || typeof j !== 'object') return null;
+    const used = j.extensionsUsed || []; if (!used.includes('KHR_gaussian_splatting')) return null;   // (check 1)
+    const ok = e => e === 'KHR_gaussian_splatting' || SPZX.test(e) || e === 'KHR_mesh_quantization' || e === 'EXT_meshopt_compression';
+    const need = (j.extensionsRequired || []).filter(e => !ok(e));
+    let far = false;
+    for (let i = 0; i < (j.buffers || []).length; i++) {
+      const B = j.buffers[i], m = typeof B.uri === 'string' && /^data:[^,]*;base64,(.*)$/.exec(B.uri);
+      if (m) bin[i] = mdlB64(m[1]); else if (B.uri == null && i === 0 && bin.glb) bin[i] = bin.glb;
+      else if (B.uri == null && used.includes('EXT_meshopt_compression')) bin[i] = null; else { bin[i] = null; far = true; }
+    }
+    return {j, bin, need, far, mo: used.includes('EXT_meshopt_compression')};
+  }
+  async function gltf(u) {
+    let M; try { M = gltfParse(u); } catch (e) { return null; } if (!M) return null;
+    const j = M.j, fmt = {kind: 'gltf'}, nodes = j.nodes || [], prims = [];
+    for (const [mi, me] of (j.meshes || []).entries()) for (const p of (me && me.primitives) || []) { const g = p && p.extensions && p.extensions.KHR_gaussian_splatting; if (g && (p.mode || 0) === 0) prims.push({mi, p, g}); }   // (check 2: points that say they are splats)
+    if (!prims.length) return null;
+    const why = w => ({n: 0, fmt, why: w});
+    if (M.need.length) return why('it needs ' + M.need.join(', ') + ', which is not read here');
+    if (M.far) return why('its numbers are kept in another file');
+    if (M.mo && !mdlUnmeshopt(M)) return why('its packed numbers (meshopt) could not be unpacked');
+    // every node that shows one of these meshes, with its place in the world (the scene's, or every node at the top)
+    const kids = new Set(); nodes.forEach(nd => (nd && nd.children || []).forEach(c => kids.add(c)));
+    const sc = j.scenes && j.scenes[j.scene || 0], roots = sc && Array.isArray(sc.nodes) ? sc.nodes : nodes.map((_, i) => i).filter(i => !kids.has(i));
+    const inst = [];
+    const walk = (i, W, d) => { const nd = nodes[i]; if (!nd || d > 64) return; const L = mdlMul(W, mdlLocal(nd)); if (Number.isInteger(nd.mesh)) inst.push({mi: nd.mesh, W: L}); for (const c of nd.children || []) walk(c, L, d + 1); };
+    const I4 = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    roots.forEach(i => walk(i, I4, 0));
+    const parts = []; let n = 0, lin = 0, srgb = 0, aa = false;
+    for (const {mi, p, g} of prims) for (const ins of inst) if (ins.mi === mi) {
+      if ((g.kernel || 'ellipse') !== 'ellipse') return why('its splats are drawn a way not read here (kernel "' + String(g.kernel).slice(0, 40) + '")');
+      if (g.colorSpace === 'lin_rec709_display') lin++; else srgb++;
+      const x = g.extensions && Object.keys(g.extensions).find(k => SPZX.test(k));
+      let S;
+      if (x) {   // SPZ inside glTF: read from its bufferView, in glTF's directions (LUF)
+        const v = j.bufferViews && j.bufferViews[g.extensions[x].bufferView], b = v && M.bin[v.buffer || 0];
+        if (!b || (v.byteOffset || 0) + v.byteLength > b.length) return null;
+        S = await spz(b.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength), 7); if (!S) return null; if (S.why) return S;
+        fmt.spz = S.fmt; aa = aa || S.aa;
+      } else S = await attrs(M, p.attributes || {});
+      if (!S) return null; if (S.why) return S;
+      n += S.n; if (n > MAXN) return why('more than ' + MAXN.toLocaleString('en-US') + ' splats');
+      parts.push(place(S, ins.W));
+    }
+    if (!parts.length) return null;
+    fmt.colorSpace = lin && !srgb ? 'lin_rec709_display' : 'srgb_rec709_display';
+    const out = parts.length === 1 ? parts[0] : join(parts, n);
+    return Object.assign(out, {fmt, aa, lin: lin > 0 && !srgb});
+  }
+  async function attrs(M, at) {   // the standard's numbers for one set of points: all of them there, as many of each (check 2)
+    const k = s => at['KHR_gaussian_splatting:' + s];
+    const ix = [at.POSITION, k('ROTATION'), k('SCALE'), k('OPACITY'), k('SH_DEGREE_0_COEF_0') != null ? k('SH_DEGREE_0_COEF_0') : at.COLOR_0];
+    if (ix.some(i => !Number.isInteger(i))) return null;
+    const acc = M.j.accessors || []; if (ix.some(i => !acc[i] || acc[i].bufferView == null)) return null;
+    if (acc[ix[0]].count > MAXN) return {n: acc[ix[0]].count, why: 'more than ' + MAXN.toLocaleString('en-US') + ' splats'};
+    const [Pa, Ra, Sa, Oa, Ca] = await Promise.all(ix.map(i => mdlAcc(M, i)));
+    if (![Pa, Ra, Sa, Oa, Ca].every(Boolean) || Pa.nc !== 3 || Ra.nc !== 4 || Sa.nc !== 3 || Oa.nc !== 1 || Ca.nc < 3) return null;
+    const n = Pa.n; if (!(n > 0) || [Ra, Sa, Oa, Ca].some(a => a.n !== n)) return null;
+    const sh = k('SH_DEGREE_0_COEF_0') != null, P = Pa.d, V = new Float32Array(6 * n), K = new Uint8Array(4 * n);
+    for (let i = 0; i < n; i++) {
+      const r = Ra.d, s = Sa.d; cov(V, 6 * i, r[4 * i], r[4 * i + 1], r[4 * i + 2], r[4 * i + 3], Math.abs(s[3 * i]), Math.abs(s[3 * i + 1]), Math.abs(s[3 * i + 2]), null);
+      for (let c = 0; c < 3; c++) { const v = Ca.d[Ca.nc * i + c]; K[4 * i + c] = Math.round(255 * Math.min(1, Math.max(0, sh ? .5 + C0 * v : v))); }
+      K[4 * i + 3] = Math.round(255 * Math.min(1, Math.max(0, Oa.d[i])));
+    }
+    return {n, P, V, K};
+  }
+  function place(S, W) {   // through a node: centres by its whole matrix, spreads by its 3x3 (Sigma = M Sigma M^T)
+    const {n, P, V} = S, A = [W[0], W[1], W[2], W[4], W[5], W[6], W[8], W[9], W[10]];
+    if (A.join() === '1,0,0,0,1,0,0,0,1' && !W[12] && !W[13] && !W[14]) return S;
+    const P2 = new Float32Array(3 * n), V2 = new Float32Array(6 * n);
+    for (let i = 0; i < n; i++) {
+      const x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+      P2[3 * i] = A[0] * x + A[3] * y + A[6] * z + W[12]; P2[3 * i + 1] = A[1] * x + A[4] * y + A[7] * z + W[13]; P2[3 * i + 2] = A[2] * x + A[5] * y + A[8] * z + W[14];
+      const o = 6 * i, s00 = V[o], s01 = V[o + 1], s02 = V[o + 2], s11 = V[o + 3], s12 = V[o + 4], s22 = V[o + 5];
+      const t = [[A[0], A[3], A[6]], [A[1], A[4], A[7]], [A[2], A[5], A[8]]], S3 = [[s00, s01, s02], [s01, s11, s12], [s02, s12, s22]], MS = [0, 1, 2].map(r => [0, 1, 2].map(c => t[r][0] * S3[0][c] + t[r][1] * S3[1][c] + t[r][2] * S3[2][c]));
+      const R = (r, c) => MS[r][0] * t[c][0] + MS[r][1] * t[c][1] + MS[r][2] * t[c][2];
+      V2[o] = R(0, 0); V2[o + 1] = R(0, 1); V2[o + 2] = R(0, 2); V2[o + 3] = R(1, 1); V2[o + 4] = R(1, 2); V2[o + 5] = R(2, 2);
+    }
+    return {n, P: P2, V: V2, K: S.K};
+  }
+  function join(L, n) { const P = new Float32Array(3 * n), V = new Float32Array(6 * n), K = new Uint8Array(4 * n); let o = 0; for (const S of L) { P.set(S.P, 3 * o); V.set(S.V, 6 * o); K.set(S.K, 4 * o); o += S.n; } return {n, P, V, K}; }
+  // read a file: its splats ({n, P, V, K, fmt, aa, lin}), {n, fmt, why} for a splat file that cannot be drawn here, or null for one
+  // that is not a splat file at all
+  async function read(u) {
+    const k = sig(u);
+    try { return k === 'spz' || k === 'gz' ? await spz(u, 4) : k === 'glb' || k === 'gltf' ? await gltf(u) : null; }
+    catch (e) { return null; }
+  }
+  // ---- drawing: a WebGL 2 drawer of its own, one for every splat picture and viewer on the page ----
+  // Each splat is drawn as the standard says: its spread seen from the camera (Sigma' = J W Sigma W^T J^T), a soft oval out to 3 of
+  // its spreads, its colour times how solid it is there (exp(-r^2/2) times its opacity), from the farthest splat to the nearest (by
+  // distance from the camera, the standard's "cameraDistance"), each over the ones behind it. As in the paper the standard comes from,
+  // each oval is made at least about half a pixel wide (+0.3 on its spread), so tiny splats do not flicker; a scan made for that
+  // ("antialiased" in its file) has its splats made that much more see-through, as it was trained. Colours kept as linear light
+  // (lin_rec709_display) are mixed as light and made screen colours after, as the standard asks.
+  const VS = `#version 300 es
+precision highp float;precision highp int;precision highp usampler2D;
+uniform usampler2D uT;uniform mat4 uV;uniform vec2 uF,uVP,uLim;uniform float uAA,uNear;
+in vec2 aQ;in uint aI;out vec4 vC;out vec2 vP;
+void main(){
+gl_Position=vec4(0.,0.,2.,1.);
+ivec2 t=ivec2(int(aI&1023u)<<1,int(aI>>10u));uvec4 A=texelFetch(uT,t,0),B=texelFetch(uT,t+ivec2(1,0),0);
+vec4 c=uV*vec4(uintBitsToFloat(A.xyz),1.);float d=-c.z;if(d<uNear)return;
+vec2 n=uF*c.xy/d*2./uVP;if(abs(n.x)>1.3||abs(n.y)>1.3)return;
+vec2 a=unpackHalf2x16(B.x),b=unpackHalf2x16(B.y),e=unpackHalf2x16(B.z);
+mat3 S=mat3(a.x,a.y,b.x,a.y,b.y,e.x,b.x,e.x,e.y)*uintBitsToFloat(B.w);
+vec2 q=clamp(c.xy/d,-uLim,uLim)*d;
+mat3 J=mat3(uF.x/d,0.,0.,0.,uF.y/d,0.,uF.x*q.x/(d*d),uF.y*q.y/(d*d),0.);
+mat3 T=J*mat3(uV);mat3 C=T*S*transpose(T);
+float x=C[0][0],y=C[0][1],z=C[1][1],x2=x+.3,z2=z+.3,D=x2*z2-y*y;if(D<=0.)return;
+float al=float(A.w>>24u)/255.;if(uAA>.5)al*=sqrt(max(x*z-y*y,0.)/D);if(al<1./255.)return;
+float m=.5*(x2+z2),r=length(vec2(.5*(x2-z2),y)),l1=m+r,l2=m-r;if(l2<=0.)return;
+vec2 u=abs(y)>1e-7*l1?normalize(vec2(y,l1-x2)):(x2>=z2?vec2(1.,0.):vec2(0.,1.));
+vec2 v1=min(3.*sqrt(l1),2048.)*u,v2=min(3.*sqrt(l2),2048.)*vec2(-u.y,u.x);
+vC=vec4(float(A.w&255u),float(A.w>>8u&255u),float(A.w>>16u&255u),255.*al)/255.;vP=aQ*3.;
+gl_Position=vec4(n+(aQ.x*v1+aQ.y*v2)*2./uVP,0.,1.);}`;
+  const FS = `#version 300 es
+precision highp float;in vec4 vC;in vec2 vP;out vec4 o;
+void main(){float r=dot(vP,vP);if(r>9.)discard;float a=vC.a*exp(-.5*r);if(a<1./255.)discard;o=vec4(vC.rgb*a,a);}`;
+  const VS2 = `#version 300 es
+out vec2 vU;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);vU=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
+  const FS2 = `#version 300 es
+precision highp float;uniform sampler2D uS;in vec2 vU;out vec4 o;
+void main(){vec4 c=texture(uS,vU);vec3 l=c.a>0.?clamp(c.rgb/c.a,0.,1.):vec3(0.);o=vec4(mix(12.92*l,1.055*pow(l,vec3(1./2.4))-.055,step(.0031308,l))*c.a,c.a);}`;
+  let GX = null; const LIVE = [];   // (LIVE: the splat sets whose numbers are on the graphics card now, newest last: at most 3)
+  function glx() {
+    if (GX && !GX.g.isContextLost()) return GX;
+    const c = document.createElement('canvas'); c.width = c.height = 4;
+    const g = c.getContext('webgl2', {antialias: false, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, depth: false, stencil: false});
+    if (!g) return null;
+    const sh = (t, s) => { const x = g.createShader(t); g.shaderSource(x, s); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x)); return x; };
+    const prog = (v, f) => { const p = g.createProgram(); g.attachShader(p, sh(g.VERTEX_SHADER, v)); g.attachShader(p, sh(g.FRAGMENT_SHADER, f)); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); return p; };
+    let P, P2; try { P = prog(VS, FS); P2 = prog(VS2, FS2); } catch (e) { return null; }
+    const vao = g.createVertexArray(); g.bindVertexArray(vao);
+    const qb = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, qb); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
+    const aQ = g.getAttribLocation(P, 'aQ'); g.enableVertexAttribArray(aQ); g.vertexAttribPointer(aQ, 2, g.FLOAT, false, 0, 0);
+    const ib = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, ib); const aI = g.getAttribLocation(P, 'aI'); g.enableVertexAttribArray(aI); g.vertexAttribIPointer(aI, 1, g.UNSIGNED_INT, 0, 0); g.vertexAttribDivisor(aI, 1);
+    g.bindVertexArray(null);
+    const U = {}; for (const k of ['uT', 'uV', 'uF', 'uVP', 'uLim', 'uAA', 'uNear']) U[k] = g.getUniformLocation(P, k);
+    const half = !!(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'));
+    c.addEventListener('webglcontextlost', e => { e.preventDefault(); LIVE.length = 0; GX = null; });
+    return GX = {c, g, P, P2, vao, ib, U, uS: g.getUniformLocation(P2, 'uS'), half, fb: null};
+  }
+  // a float as a 16-bit "half" float (what the drawer keeps each spread in), rounded to the nearest
+  const f1 = new Float32Array(1), i1 = new Uint32Array(f1.buffer);
+  function half(v) {
+    f1[0] = v; const x = i1[0], s = x >>> 16 & 0x8000, e = (x >>> 23 & 255) - 112, m = x & 0x7fffff;
+    if (e <= 0) { if (e < -10) return s; const mm = (m | 0x800000) >>> (1 - e); return s | (mm + 0x1000) >>> 13; }
+    const h = (e << 10) + ((m + 0x1000) >>> 13); return s | (h >= 0x7c00 ? 0x7bff : h);
+  }
+  // its numbers, packed for the graphics card: 2 places a splat. The first: its centre and its colour. The second: its spread, as 6
+  // half floats over its own biggest one (so each is 1 or under, the halves' best range), and that biggest one as a full float. (Kept
+  // over one size for the whole scan, a scan with splats from millimetres to metres across, as a scan of a room or a street can have,
+  // lost its biggest ones' size and showed them as dots.)
+  function pack(sp) {
+    const n = sp.n, rows = Math.ceil(n / 1024), D = new Uint32Array(2048 * rows * 4), F = new Float32Array(D.buffer), P = sp.P, V = sp.V, K = sp.K;
+    for (let i = 0; i < n; i++) {
+      const o = 8 * i, v = 6 * i, m = Math.max(V[v], V[v + 3], V[v + 5]), k = m > 0 && isFinite(m) ? 1 / m : 0;
+      F[o] = P[3 * i]; F[o + 1] = P[3 * i + 1]; F[o + 2] = P[3 * i + 2]; D[o + 3] = (K[4 * i] | K[4 * i + 1] << 8 | K[4 * i + 2] << 16 | K[4 * i + 3] << 24) >>> 0;
+      D[o + 4] = (half(V[v] * k) | half(V[v + 1] * k) << 16) >>> 0; D[o + 5] = (half(V[v + 2] * k) | half(V[v + 3] * k) << 16) >>> 0; D[o + 6] = (half(V[v + 4] * k) | half(V[v + 5] * k) << 16) >>> 0; F[o + 7] = k ? m : 0;
+    }
+    return {D, rows};
+  }
+  function onCard(X, sp) {
+    const g = X.g; let L = LIVE.find(x => x.sp === sp && x.X === X);
+    if (!L) {
+      const {D, rows} = pack(sp), tex = g.createTexture(); g.bindTexture(g.TEXTURE_2D, tex);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32UI, 2048, rows, 0, g.RGBA_INTEGER, g.UNSIGNED_INT, D);
+      L = {sp, X, tex}; LIVE.push(L); while (LIVE.length > 3) { const o = LIVE.shift(); if (o.X === X) g.deleteTexture(o.tex); }
+    } else { LIVE.splice(LIVE.indexOf(L), 1); LIVE.push(L); }
+    return L;
+  }
+  // where the camera looks: at the middle of the scan, from far enough that most of it fits. The middle is the middle of its splats
+  // one way at a time. "Most" is 96 in 100 of them, so a few stray splats far off (a scan often has some) do not make it tiny, and
+  // no more than 3 times as far out as half of them, so a scan of a thing with its whole street around it, far off (Niantic's own
+  // lizard has a ball of sky and buildings 200 times its size), shows the thing, with the street behind it
+  function frame(sp) {
+    if (sp._f) return sp._f;
+    const n = sp.n, P = sp.P, st = Math.max(1, Math.floor(n / 60000)), L = [[], [], []];
+    for (let i = 0; i < n; i += st) for (let a = 0; a < 3; a++) L[a].push(P[3 * i + a]);
+    const c = L.map(a => { a.sort((x, y) => x - y); return a[a.length >> 1]; });
+    const ds = []; for (let i = 0; i < n; i += st) ds.push(Math.hypot(P[3 * i] - c[0], P[3 * i + 1] - c[1], P[3 * i + 2] - c[2])); ds.sort((x, y) => x - y);
+    let R = Math.min(ds[Math.min(ds.length - 1, Math.floor(ds.length * .96))], 3 * ds[ds.length >> 1]); if (!(R > 0)) R = 1;
+    return sp._f = {c, R};
+  }
+  const FOV = 28 * Math.PI / 180;   // (as the hall's 3D models are drawn)
+  // the splats, farthest first, by their distance from the camera, in 65,536 steps across the scan's own depth (the 96 in 100 of
+  // it that the camera frames, and a little more): ones beyond go first or last
+  let CNT = null;
+  function order(sp, e, R, dist) {
+    const n = sp.n, P = sp.P, o = sp._o || (sp._o = new Uint32Array(n)), dd = sp._d || (sp._d = new Uint16Array(n)), C = CNT || (CNT = new Uint32Array(65536));
+    const lo = Math.max(0, dist - 4 * R), hi = dist + 4 * R, k = 65535 / (hi - lo); C.fill(0);
+    for (let i = 0; i < n; i++) { const dx = P[3 * i] - e[0], dy = P[3 * i + 1] - e[1], dz = P[3 * i + 2] - e[2], d = Math.sqrt(dx * dx + dy * dy + dz * dz); const b = d >= hi ? 0 : d <= lo ? 65535 : ((hi - d) * k) | 0; dd[i] = b; C[b]++; }
+    for (let i = 1; i < 65536; i++) C[i] += C[i - 1];
+    for (let i = n - 1; i >= 0; i--) o[--C[dd[i]]] = i;
+    return o;
+  }
+  // its camera for a view: v.dir (from the middle out to the camera), or v.yaw and v.pitch as a 3D model's are turned (mdlDir), and
+  // v.zoom (2: twice as close)
+  function cam(sp, w, h, v) {
+    const {c, R} = frame(sp);
+    let d = v.dir || mdlDir(v); const dl = Math.hypot(d[0], d[1], d[2]) || 1; d = d.map(x => x / dl);
+    const hf = 2 * Math.atan(Math.tan(FOV / 2) * w / h), dist = R / Math.sin(Math.min(FOV, hf) / 2) * 1.04 / Math.max(.25, Math.min(4, v.zoom || 1));
+    const e = [c[0] + d[0] * dist, c[1] + d[1] * dist, c[2] + d[2] * dist], f = d.map(x => -x);
+    const up = Math.abs(d[1]) > .999 ? [0, 0, d[1] > 0 ? -1 : 1] : [0, 1, 0];
+    let s = [f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]]; const sl = Math.hypot(...s); s = s.map(x => x / sl);
+    const u = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]];
+    const V = Float32Array.from([s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0, -(s[0] * e[0] + s[1] * e[1] + s[2] * e[2]), -(u[0] * e[0] + u[1] * e[1] + u[2] * e[2]), f[0] * e[0] + f[1] * e[1] + f[2] * e[2], 1]);
+    const fy = h / 2 / Math.tan(FOV / 2);
+    return {V, e, fy, dist, R};
+  }
+  // draw it onto a canvas (its own size, in pixels), from view v: true when drawn
+  function draw(sp, cv, v = {}) {
+    if (!sp || !sp.P || !(cv.width > 0 && cv.height > 0)) return false;
+    const X = glx(); if (!X) return false;
+    const g = X.g, w = cv.width, h = cv.height;
+    if (X.c.width !== w || X.c.height !== h) { X.c.width = w; X.c.height = h; }
+    let L; try { L = onCard(X, sp); } catch (e) { return false; }
+    const C = cam(sp, w, h, v), F = frame(sp), dx = C.e[0] - F.c[0], dy = C.e[1] - F.c[1], dz = C.e[2] - F.c[2], s0 = sp._se;
+    // put in order again once the camera has moved; a big scan (over 200,000 splats) only once it has turned 2 degrees or come 4 in 100 closer
+    if (!s0 || (sp.n <= 2e5 ? s0[0] !== dx || s0[1] !== dy || s0[2] !== dz : (dx * s0[0] + dy * s0[1] + dz * s0[2]) / (Math.hypot(dx, dy, dz) * Math.hypot(...s0) || 1) < .99939 || Math.abs(Math.hypot(dx, dy, dz) / Math.hypot(...s0) - 1) > .04)) { order(sp, C.e, C.R, C.dist); sp._se = [dx, dy, dz]; sp._up = 0; }
+    g.bindBuffer(g.ARRAY_BUFFER, X.ib); if (X.ibFor !== sp || sp._up !== 1) { g.bufferData(g.ARRAY_BUFFER, sp._o, g.DYNAMIC_DRAW); X.ibFor = sp; sp._up = 1; }
+    const lin = sp.lin && X.half;
+    if (lin) {   // linear light: mixed in a float picture first, then made screen colours
+      if (!X.fb || X.fbW !== w || X.fbH !== h) { if (X.fb) { g.deleteFramebuffer(X.fb); g.deleteTexture(X.ft); } X.ft = g.createTexture(); g.bindTexture(g.TEXTURE_2D, X.ft); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA16F, w, h, 0, g.RGBA, g.HALF_FLOAT, null); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST); X.fb = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, X.fb); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, X.ft, 0); X.fbW = w; X.fbH = h; }
+      g.bindFramebuffer(g.FRAMEBUFFER, X.fb);
+    } else g.bindFramebuffer(g.FRAMEBUFFER, null);
+    g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);
+    g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.disable(g.DEPTH_TEST); g.disable(g.CULL_FACE);
+    g.useProgram(X.P); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, L.tex); g.uniform1i(X.U.uT, 0);
+    g.uniformMatrix4fv(X.U.uV, false, C.V); g.uniform2f(X.U.uF, C.fy, C.fy); g.uniform2f(X.U.uVP, w, h); g.uniform2f(X.U.uLim, 1.3 * (w / 2) / C.fy, 1.3 * (h / 2) / C.fy);
+    g.uniform1f(X.U.uAA, sp.aa ? 1 : 0); g.uniform1f(X.U.uNear, C.dist * .02);
+    g.bindVertexArray(X.vao); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, sp.n); g.bindVertexArray(null);
+    if (lin) { g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, w, h); g.clear(g.COLOR_BUFFER_BIT); g.disable(g.BLEND); g.useProgram(X.P2); g.bindTexture(g.TEXTURE_2D, X.ft); g.uniform1i(X.uS, 0); g.drawArrays(g.TRIANGLES, 0, 3); }
+    const c2 = cv.getContext('2d'); c2.clearRect(0, 0, w, h); c2.drawImage(X.c, 0, 0);
+    return true;
+  }
+  // a still picture of it (PNG bytes, S pixels square), from view v
+  async function png(sp, S = 256, v = {}) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = S;
+    if (!draw(sp, cv, v)) return null;
+    const b = await new Promise(r => cv.toBlob(r, 'image/png')); return b ? new Uint8Array(await b.arrayBuffer()) : null;
+  }
+  // (Family Guard) a splat can be seen from any side, so 6 views of it are checked, as a picture is: from the front, both sides, the
+  // back, above and below. 'adult' when one may be adult; 'unchecked' when one could not be checked; else 'ok'. Kept for each one.
+  const VER = new Map(), SIDES = [['the front', [0, 0, 1]], ['its right', [1, 0, 0]], ['the back', [0, 0, -1]], ['its left', [-1, 0, 0]], ['above', [0, 1, 0]], ['below', [0, -1, 0]]];
+  function verdict(key, sp) {
+    const G = window.FamilyGuard; if (!G) return Promise.resolve('ok');
+    if (VER.has(key)) return VER.get(key);
+    const p = (async () => {
+      let v = 'ok';
+      for (let i = 0; i < SIDES.length; i++) {
+        const b = await png(sp, 320, {dir: SIDES[i][1]}); if (!b) { v = 'unchecked'; continue; }
+        const r = await G.check({bytes: b, type: 'image/png'}, key + '#seen from ' + SIDES[i][0], {soon: true, label: 'a 3D splat, seen from ' + SIDES[i][0]});
+        if (r === 'adult') return 'adult'; if (r !== 'ok') v = 'unchecked';
+      }
+      return v;
+    })().catch(() => 'unchecked');
+    VER.set(key, p); if (VER.size > 200) VER.delete(VER.keys().next().value);
+    p.then(v => { if (v === 'unchecked') setTimeout(() => { if (VER.get(key) === p) VER.delete(key); }, 30000); });
+    return p;
+  }
+  // a canvas that shows it and is turned by dragging (and brought closer by pinching or the mouse wheel, when o.zoom). With o.spin it
+  // turns slowly by itself, as a 3D model does, at the same speed (not with "reduce motion" on). o.turn: its turn ({yaw, pitch}, with
+  // its zoom and how far it has turned by itself kept there too), shared with whoever else turns it (turnBig). Nothing is drawn while
+  // o.held() (the Family Guard is checking it, or holds it) or o.hidden(). It stops once the canvas has left the page.
+  function view(cv, sp, o = {}) {
+    const st = o.turn || {yaw: 0, pitch: 0}, calm = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null, pts = new Map();
+    if (!(st.zoom > 0)) st.zoom = 1; st.spun = st.spun || 0; let drawn = false, dirty = true, seen = 0, on = false, raf = 0, pd = 0, wait = 0, was = '';
+    const step = now => {
+      raf = 0;
+      if (cv.isConnected) on = true; else if (on || ++wait > 600) return; else { raf = requestAnimationFrame(step); return; }   // (never shown in 10 seconds, or shown and gone: stopped)
+      const off = (o.hidden && o.hidden()) || (o.held && o.held());
+      if (off) seen = 0;
+      else { if (o.spin && seen && !pts.size && !(calm && calm.matches)) { st.spun += Math.min(.5, (now - seen) / 1000) * .4; dirty = true; } seen = now; }
+      const now2 = (st.yaw + st.spun) + ',' + st.pitch + ',' + st.zoom; if (now2 !== was) { was = now2; dirty = true; }   // (turned from outside, as turnBig() does)
+      if (dirty && !off) { dirty = false; if (draw(sp, cv, {yaw: st.yaw + st.spun, pitch: st.pitch, zoom: st.zoom})) { if (!drawn) { drawn = true; if (o.ready) o.ready(); } } }
+      raf = requestAnimationFrame(step);
+    };
+    cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    cv.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); try { cv.setPointerCapture(e.pointerId); } catch (er) {} cv.style.cursor = 'grabbing'; if (pts.size === 2) pd = dist(); if (o.moved) o.moved(); });
+    cv.addEventListener('pointermove', e => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      if (pts.size === 1) { st.yaw -= (e.clientX - p.x) * .01; st.pitch = Math.max(-1.45, Math.min(1.45, st.pitch + (e.clientY - p.y) * .01)); }
+      p.x = e.clientX; p.y = e.clientY;
+      if (pts.size === 2 && o.zoom) { const d = dist(); if (pd > 0 && d > 0) st.zoom = Math.max(.4, Math.min(4, st.zoom * d / pd)); pd = d; }
+      dirty = true;
+    });
+    const up = e => { pts.delete(e.pointerId); pd = pts.size === 2 ? dist() : 0; if (!pts.size) cv.style.cursor = 'grab'; };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    if (o.zoom) cv.addEventListener('wheel', e => { e.preventDefault(); st.zoom = Math.max(.4, Math.min(4, st.zoom * Math.exp(-e.deltaY * .0015))); dirty = true; }, {passive: false});
+    raf = requestAnimationFrame(step);
+    return {
+      st, get drawn() { return drawn; },
+      turn(right, upd) { st.yaw += (+right || 0) * Math.PI / 180; st.pitch = Math.max(-1.45, Math.min(1.45, st.pitch + (+upd || 0) * Math.PI / 180)); dirty = true; },
+      zoomBy(f) { if (f > 0) { st.zoom = Math.max(.4, Math.min(4, st.zoom * f)); dirty = true; } },
+      redraw() { dirty = true; }
+    };
+  }
+  // what it is, in a few plain words (for its card and VIEW BIG), and in full (for AI agents)
+  const fmtWords = f => !f ? '' : f.kind === 'gltf' ? (f.spz ? 'glTF with SPZ inside' : 'glTF') : 'SPZ ' + f.version;
+  function words(sp) { return '3D splat \u00b7 ' + (sp.n ? sp.n.toLocaleString('en-US') + ' splats \u00b7 ' : '') + fmtWords(sp.fmt); }
+  function info(sp) {
+    const f = sp.fmt || {}, o = {what: '3D Gaussian splat', splats: sp.n || 0, format: f.kind === 'gltf' ? (f.spz ? 'glTF with SPZ inside (KHR_gaussian_splatting_compression_spz_2, a Khronos draft)' : 'glTF (KHR_gaussian_splatting, Khronos standard)') : 'SPZ version ' + f.version + ', packed with ' + f.packed};
+    if (sp.why) { o.drawn = false; o.why = sp.why; return o; }
+    o.drawn = true; if (f.colorSpace) o.colourSpace = f.colorSpace; const z = f.spz || f; if (z.kind === 'spz') { o.directions = z.system; if (z.shDegree) o.colourThatChangesAsYouTurn = 'in the file (degree ' + z.shDegree + '), not drawn'; if (z.antialiased) o.antialiased = true; }
+    return o;
+  }
+  // splats already read, by inscription (or the box they came with): the last 4 kept
+  const KEEP = new Map();
+  const keep = (k, sp) => { KEEP.delete(k); KEEP.set(k, sp); while (KEEP.size > 4) KEEP.delete(KEEP.keys().next().value); return sp; };
+  const got = k => KEEP.get(k);
+  return {sig, read, draw, png, verdict, view, frame, words, info, keep, got, MAXN};
+})();
+// (8 Dec 2026) 3D splats in the hall (see SPL). SPLK keeps what each inscription was found to be ({sp}: a splat, read; {}: not one).
+// One read with its block is read from the block's own copy of its file; one picked up from elsewhere, from its file on ordinals.com,
+// through stlBytes, as a 3D model's is, so the copy it is drawn from is the one checked. The last 6 are kept.
+const SPLK = new Map(), SPLKP = new Map(), SPL_RE = /^(application\/(octet-stream|gzip|x-gzip|zstd|x-zstd)|unknown|)$|spz/i;
+const splKindOf = id => SPLK.get(id);
+function splKind(id, bytes) {
+  if (SPLK.has(id)) return Promise.resolve(SPLK.get(id));
+  if (SPLKP.has(id)) return SPLKP.get(id);
+  const p = (async () => {
+    let K = {};
+    try { const b = bytes || await stlBytes(id); if (b && SPL.sig(b)) { const sp = await SPL.read(b); if (sp) K = {sp}; } } catch (e) {}
+    SPLK.set(id, K); SPLKP.delete(id); while (SPLK.size > 6) SPLK.delete(SPLK.keys().next().value);
+    return K;
+  })();
+  SPLKP.set(id, p); return p;
+}
+// a 3D splat read with its block: read once, and drawn into a picture for its box, as a 3D model is (that picture is checked as any
+// picture on a box is). A file that only looked like one (a gzip file that is not an SPZ, say) is left as it was: a glTF file that
+// is not splats is a 3D model again.
+async function splBlock(B) {
+  const L = B.txs.filter(t => t.spl && !t.splTry); if (!L.length) return;
+  let n = 0, back = 0;
+  for (const t of L) {
+    t.splTry = 1; const id = t.id && t.splI != null ? t.id + 'i' + t.splI : null, K = id ? await splKind(id, t.spl) : {sp: await SPL.read(t.spl)};
+    if (!K.sp) { if (/^(glb|gltf)$/.test(SPL.sig(t.spl) || '')) { t.mdl = t.spl; back++; } t.spl = null; continue; }
+    if (K.sp.why || t.art) continue;
+    const png = await SPL.png(K.sp, 256); if (png) { t.art = {ct: 'image/png', bytes: png, spl: true}; t._k = null; n++; }
+    await new Promise(r => setTimeout(r));   // (a rest between splats)
+  }
+  if (back) mdlBlock(B).catch(() => {});
+  if (!n) return;
+  if (cur === B) loadArt(B);
+  if (room) { for (const R of room.rooms) if (R) R.nl = null; near.rk = ''; room.dirty = true; }
+  if (sel && sel.spl && sel.art && room && room.held && room.held.it.t === sel) preview(sel);
+}
+// holding a 3D splat: the splat itself on the tablet, turning slowly, turned by dragging, once the Family Guard has seen it from 6
+// sides (it is not drawn at all until then); a splat file that cannot be drawn here says what it is and why. false: not a splat.
+function splPv(t, ids, k, id, bytes) {
+  const K = splKindOf(id), again = () => { if (sel === t && (t._pi || 0) % ids.length === k) preview(t); };
+  if (K && !K.sp) return false;
+  $cp.style.display = 'block'; $cp.innerHTML = '';
+  if (!K) { $cp.innerHTML = '<div class="pv0">reading its 3D splat…</div>'; $cp.append(pvRow(ids, k, t)); splKind(id, bytes).then(again); return true; }
+  const sp = K.sp, d = document.createElement('div');
+  if (sp.why) { d.className = 'pvm'; d.innerHTML = '<b>A 3D SPLAT</b>'; d.append(SPL.words(sp) + ': not drawn here (' + sp.why + ')'); $cp.append(d, pvRow(ids, k, t)); return true; }
+  const cv = document.createElement('canvas'); d.className = 'pvm pvf'; sharpCv(cv, 360, 360); d.append(cv); $cp.append(d, pvRow(ids, k, t));
+  const G = window.FamilyGuard; if (G) G.guard(cv, SPL.verdict(id, sp), {key: id, kind: '3D model', below: true});
+  SPL.view(cv, sp, {spin: true, held: () => cv.classList.contains('fg-hold') || cv.classList.contains('fg-wait'), hidden: () => !!vw});
+  return true;
+}
+// VIEW BIG for a 3D splat: the splat itself, large, turning slowly; drag it to turn it, pinch it (or use the mouse wheel) to come
+// closer. Drawn only once the Family Guard has seen it from 6 sides. Gives back the words for the line under it.
+function vwSpl(it) {
+  const K = splKindOf(it.id);
+  if (!K) { $vwc.innerHTML = '<div class="wait">READING ITS 3D SPLAT…</div>'; splKind(it.id).then(() => { if (vw && vw.items[vw.i] === it) vwRender(); }); return ' · reading its 3D splat'; }
+  if (!K.sp) { it.spl = 0; setTimeout(() => { if (vw && vw.items[vw.i] === it) vwRender(); }); return ''; }
+  const sp = K.sp; it.mm = null; it.draw = null;
+  if (sp.why) { $vwc.innerHTML = '<div class="inf"><h3>A 3D SPLAT</h3><div><span>it holds</span><b>' + vwEsc(SPL.words(sp)) + '</b></div><div><span>not drawn here</span><b>' + vwEsc(sp.why) + '</b></div></div>'; return ' · ' + SPL.words(sp) + ' · not drawn here'; }
+  it.turn = it.turn || {yaw: 0, pitch: 0};
+  const cv = document.createElement('canvas'), hn = document.createElement('div'); cv.className = 'stl'; sharpCv(cv, 640, 640, true); hn.className = 'vh'; hn.textContent = 'Drag it to turn it';
+  $vwc.append(cv, hn);
+  const G = window.FamilyGuard; if (G) G.guard(cv, SPL.verdict(it.id, sp), {key: it.id, kind: '3D model'});
+  const V = SPL.view(cv, sp, {spin: true, zoom: true, turn: it.turn, held: () => cv.classList.contains('fg-hold') || cv.classList.contains('fg-wait'), moved: () => hn.remove()});
+  it.draw = () => V.redraw(); it.busy = false; it.zoomBy = f => V.zoomBy(f);
+  it.mm = {cv, how: 'splat', sp, get drawn() { return V.drawn; }, get spun() { return V.st.spun; }};
+  return ' · ' + SPL.words(sp) + ', drawn here from its file · drag it to turn it';
 }
 // (29 Nov 2026, bitmap22: "fix all" the low-res parts) a viewer's canvas drawn at the screen's own sharpness: up to 3 dots for every
 // screen pixel, as the main view is, within a budget of dots (px) so a phone keeps up; cap: shown no bigger than before (w x h)
@@ -4740,6 +5288,7 @@ function preview(t) {
     return;
   }
   $cp._mdl = null;
+  if (room && t.spl && t.splI != null && ids && ids.length) { const k = (t._pi || 0) % ids.length; if (ids[k] === t.id + 'i' + t.splI && splPv(t, ids, k, ids[k], t.spl)) return; }   // (8 Dec 2026: a 3D splat read with its block)
   if (room && t.art && t.art.mdl && t.mdl && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {   // (a 3D model read with its block: the model itself, from the page's own player, not a still picture: one that moves by itself plays its moves, and every one turns slowly. 20 Nov 2026: only once its picture is checked fine)
     const how = mdlShows(t); if (how) { mdlMvPv(t, ids, how); return; }
     mdlInWait(t, 'tablet', () => { if (sel === t && room && room.held && room.held.it.t === t && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) preview(t); });
@@ -4761,7 +5310,7 @@ function preview(t) {
   const k = (t._pi || 0) % ids.length, base = cur && cur.ordBase != null ? cur.ordBase : 'https://ordinals.com';
   const ck = t.ins && t.ins[k] ? t.ins[k].ct || '' : t.gal ? t.ct || '' : '';
   if (room && MDL_RE.test(ck)) { mdlPv(t, ids, k, base); return; }
-  if (room && OCT_RE.test(ck) && ids[k]) { const K = mdlKindOf(ids[k]); if (K && K.empty) { mdlPv(t, ids, k, base); return; } if (K === undefined) mdlKind(ids[k]).then(K => { if (K.empty && sel === t && (t._pi || 0) % ids.length === k) preview(t); }); }
+  if (room && (OCT_RE.test(ck) || SPL_RE.test(ck)) && ids[k]) { const K = mdlKindOf(ids[k]); if (K && (K.empty || K.spl)) { mdlPv(t, ids, k, base); return; } if (K === undefined) mdlKind(ids[k]).then(K => { if ((K.empty || K.spl) && sel === t && (t._pi || 0) % ids.length === k) preview(t); }); }   // (8 Dec 2026: K.spl, a 3D splat)
   $cp.style.display = 'block';
   pvSafe(t, ids, k, ids[k], base, pvRow(ids, k, t));
 }
@@ -4777,9 +5326,10 @@ function mdlKind(id) {
   const p = (async () => {
     let K = {};
     try {
-      const m = await galGet('/r/inscription/' + id), len = m && m.content_length || 0;
-      if (len > 0 && len <= 400000) {
-        const b = await galGet('/content/' + id, 'bytes'), pm = b.length <= 300 && /^\s*\/content\/([0-9a-f]{64}i\d+)\s*$/.exec(new TextDecoder().decode(b));
+      const m = await galGet('/r/inscription/' + id), len = m && m.content_length || 0, ct = String(m && m.content_type || '').split(';')[0].trim().toLowerCase();
+      if (len > 0 && len <= 4200000 && (GLTF_RE.test(ct) || SPL_RE.test(ct)) && (await splKind(id)).sp) K = {spl: true};   // (8 Dec 2026: a 3D splat, see SPL, read from the same copy of its file the player uses)
+      if (!K.spl && len > 0 && len <= 400000) {
+        const b = await stlBytes(id); if (!b) throw new Error('its file could not be read'); const pm = b.length <= 300 && /^\s*\/content\/([0-9a-f]{64}i\d+)\s*$/.exec(new TextDecoder().decode(b));
         if (pm) { const tm = await galGet('/r/inscription/' + pm[1]); K = {ptr: {id: pm[1], ct: tm && tm.content_type || '', n: tm ? tm.number : null}}; }
         else {
           let j = null; const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -5088,6 +5638,7 @@ function mdlPv(t, ids, k, base) {
   const K = mdlKindOf(ids[k]), again = () => { if (sel === t && (t._pi || 0) % ids.length === k) preview(t); };
   if (K === undefined) { $cp.style.display = 'block'; $cp.innerHTML = '<div class="pv0">reading its 3D model\u2026</div>'; $cp.append(pvRow(ids, k, t)); mdlKind(ids[k]).then(again); return; }
   const words = () => { $cp.style.display = 'block'; $cp.innerHTML = ''; const d = document.createElement('div'); d.className = 'pvm'; d.innerHTML = '<b>' + (K.moves ? 'A 3D ANIMATION' : 'NO SHAPE') + '</b>'; d.append(mdlEmptyWords(K)); $cp.append(d, pvRow(ids, k, t)); };
+  if (K.spl && splPv(t, ids, k, ids[k])) return;   // (8 Dec 2026: a 3D splat)
   if (K.empty && K.moves && (K.vrm || K.mix) && PP.st !== -1 && typeof DecompressionStream === 'function') {   // (a VRM move: one of Block Hall's people does it. 6 Dec 2026: a Mixamo file's moves too, as a RECONSTRUCTION DEMO)
     $cp.style.display = 'block'; $cp.innerHTML = ''; const d = document.createElement('div'); d.className = 'pvm pvf'; const cv = document.createElement('canvas'); sharpCv(cv, 300, 340); d.append(cv);
     const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'a VRM move (movements only): played here on one of Block Hall\u2019s people';
@@ -11910,11 +12461,14 @@ function vwRender() {
   $vwm.textContent = vw.live ? 'LIVE VIEW' : 'SAFE VIEW'; $vw.classList.toggle('live', vw.live);
   const lb = document.getElementById('vwl'); lb.textContent = vw.live ? 'BACK TO SAFE' : 'GO LIVE';
   let what = '', runs = false, quiet = false;
-  const oct = it.k === 'ins' && !MDL_RE.test(it.type || '') && OCT_RE.test(it.type || '') && !it.octSeen;   // (a file with no type of its own: is it a 3D file with no shape, like a VRM move?)
-  if (it.k === 'ins' && (MDL_RE.test(it.type || '') || oct) && !it.del && !it.ptrFrom && !it.empty) {   // (what this 3D model inscription really is: read once)
+  if (it.k === 'ins' && it.spl === undefined && splKindOf(it.id) && splKindOf(it.id).sp) it.spl = 1;   // (8 Dec 2026: a 3D splat already read)
+  const oct = it.k === 'ins' && !it.spl && !MDL_RE.test(it.type || '') && (OCT_RE.test(it.type || '') || SPL_RE.test(it.type || '')) && !it.octSeen;   // (a file with no type of its own: is it a 3D file with no shape, like a VRM move?)
+  if (it.k === 'ins' && !it.spl && (MDL_RE.test(it.type || '') || oct) && !it.del && !it.ptrFrom && !it.empty) {   // (what this 3D model inscription really is: read once)
     const K = mdlKindOf(it.id), wd = oct ? 'reading the file' : 'reading its 3D model';
     if (K === undefined) { $vwc.innerHTML = '<div class="wait">' + wd.toUpperCase() + '\u2026</div>'; lb.style.display = 'none'; $vwo.style.display = $vwv.style.display = 'none'; $vwn.textContent = (n > 1 ? (vw.i + 1) + ' of ' + n + ' \u00b7 ' : '') + wd; mdlKind(it.id).then(() => { if (vw && vw.items[vw.i] === it) vwRender(); }); return; }
-    if (oct) { it.octSeen = 1; if (K.empty) it.empty = K; }
+    if (oct) it.octSeen = 1;
+    if (K.spl) it.spl = 1;
+    else if (oct) { if (K.empty) it.empty = K; }
     else if (K.ptr) { it.ptrFrom = it.id; it.id = K.ptr.id; it.type = K.ptr.ct; it.num = K.ptr.n; }
     else if (K.empty) it.empty = K;
   }
@@ -11922,7 +12476,8 @@ function vwRender() {
     const url = 'https://ordinals.com/content/' + it.id, ty = it.type || '';
     what = 'inscription ' + (it.num != null ? '#' + fmt(it.num) : srShort ? srShort(it.id) : it.id.slice(0, 10)) + (ty ? ' · ' + ty.split(';')[0] : '') + (it.del ? ' · shows a delegate' : '');
     if (it.ptrFrom) what += ' \u00b7 the parcel\u2019s file only points to this one';
-    if (it.empty && it.empty.moves && (it.empty.vrm || it.empty.mix) && PP.st !== -1 && typeof DecompressionStream === 'function') {   // (a VRM move, played on a person: drag to turn them. 6 Dec 2026: a Mixamo file's moves too, as a RECONSTRUCTION DEMO)
+    if (it.spl && !it.del) what += vwSpl(it);   // (8 Dec 2026: a 3D splat)
+    else if (it.empty && it.empty.moves && (it.empty.vrm || it.empty.mix) && PP.st !== -1 && typeof DecompressionStream === 'function') {   // (a VRM move, played on a person: drag to turn them. 6 Dec 2026: a Mixamo file's moves too, as a RECONSTRUCTION DEMO)
       what += it.empty.vrm ? ' \u00b7 a VRM move, played on one of Block Hall\u2019s people \u00b7 drag to turn them' : ' \u00b7 RECONSTRUCTION DEMO \u00b7 our model, doing this file\u2019s moves: the file has no body \u00b7 drag to turn it';
       const cv = document.createElement('canvas'); cv.className = 'mvb'; sharpCv(cv, 560, 640, true); $vwc.append(cv); const o = it.mv = it.mv || {}; o.cv = cv;
       if (!it.empty.vrm) { $vwc.append(rdemoEl()); const mv = document.createElement('div'); mv.className = 'rdemo-n'; $vwc.append(mv); o.info = (title, i, N) => { mv.textContent = 'move ' + (i + 1) + ' of ' + N + (title ? ': ' + title : ''); }; if (o.move) o.info(o.move.title, o.move.i, o.move.n); }
@@ -14319,11 +14874,11 @@ function tradeAsk(k) {
     const s = sec((mine ? 'YOUR BLOCK' : String(nm(who)).toUpperCase() + '’S BLOCK') + ' · ON DISPLAY');
     if (t && t.art && t.art.bytes && /^image\//.test(t.art.ct || '')) { if (trade.picUrl) URL.revokeObjectURL(trade.picUrl); trade.picUrl = shownPic(t.art.bytes, t.art.ct); const im = el('img', 'pic'); im.alt = ''; im.src = trade.picUrl; s.append(im); if (typeof fgShow === 'function') fgShow(im, t.art, {bytes: t.art.bytes, type: t.art.ct}, {below: true, still: true}); }   // (a crewmate's stand: a moving picture waits for a tap)
     kv(s, [['inscription', r.n != null ? '#' + fmt(r.n) : b.n ? '#' + fmt(b.n) : ''], ['inscription id', X],
-      ['what it is', t && t.art && t.art.mdl ? '3D model (' + (r.ct || 'glTF') + '), drawn here from the model' : r.ct ? r.ct.split(';')[0] : ''], ['size', r.len ? fmt(r.len) + ' bytes' : ''],
+      ['what it is', t && t.art && t.art.mdl ? '3D model (' + (r.ct || 'glTF') + '), drawn here from the model' : t && t.art && t.art.spl ? '3D splat (' + (r.ct || 'no type') + '), drawn here from its file' : r.ct ? r.ct.split(';')[0] : ''], ['size', r.len ? fmt(r.len) + ' bytes' : ''],
       ['made', (r.ts ? new Date(r.ts * 1000).toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}) + ' UTC' + ' · ' : '') + (r.h != null ? 'block ' + fmt(r.h) : '')],
       ['sits on', c && c.v != null ? fmt(c.v) + ' sats (the sats this inscription sits on, as the chain says)' : ''], ['held by', mine ? 'your wallet: the chain says so' : 'their wallet: the chain says so']]);
     row(s, [I && !room.held ? btn('PICK IT UP TO LOOK CLOSER', () => { close(); rmHold(I.it); }) : null, X ? btn('OPEN ON ORDINALS.COM ↗', () => { try { window.open('https://ordinals.com/inscription/' + X, '_blank', 'noopener'); } catch (e) {} }) : null, X ? btn('RUN IT IN THE VIEWER ↗', () => { try { window.open(VIEWER + '#' + X, '_blank', 'noopener'); } catch (e) {} }) : null]);
-    s.append(el('p', 'fine', 'Picked up, it shows on your tablet; VIEW BIG shows it full size' + (t && t.art && t.art.mdl ? (mdlShows(t) ? ', where the 3D model itself turns slowly, and you turn it by dragging it.' : stlOf(t) ? ', where you turn the 3D model by dragging it.' : ', where ordinals.com\u2019s own viewer turns the 3D model.') : '.')));
+    s.append(el('p', 'fine', 'Picked up, it shows on your tablet; VIEW BIG shows it full size' + (t && t.art && t.art.spl ? ', where the 3D splat itself turns slowly, and you turn it by dragging it.' : t && t.art && t.art.mdl ? (mdlShows(t) ? ', where the 3D model itself turns slowly, and you turn it by dragging it.' : stlOf(t) ? ', where you turn the 3D model by dragging it.' : ', where ordinals.com\u2019s own viewer turns the 3D model.') : '.')));
   } else sec().append(el('p', '', (mine ? 'You' : nm(who)) + ' put a block here: the chain is being asked whether ' + (mine ? 'your' : 'their') + ' wallet holds it…'));
   // how it works
   const h = sec('HOW IT WORKS'), ol = el('ol');
@@ -14407,6 +14962,7 @@ function showCard(t) {
   if (X) rows.push(['inscription id', X]);
   if (r.ts && !t.gal) rows.push(['made', new Date(r.ts * 1000).toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}) + ' UTC']);
   if (!t.ct && r.ct) rows.push(['type', r.ct + (r.len ? ' · ' + fmt(r.len) + ' bytes' : '')]);
+  if (t.art && t.art.spl) rows.push(['picture', 'its 3D splat, drawn here from its file · held and in VIEW BIG, the splat itself turns slowly']);   // (8 Dec 2026)
   if (t.art && t.art.mdl) rows.push(['picture', mdlShows(t) ? 'its 3D model' + (shapeOf(t) ? ' (' + shapeOf(t) + ')' : '') + ', drawn here from the model · held and in VIEW BIG, the model itself turns slowly' : stlOf(t) ? 'its 3D model (' + shapeOf(t) + '), drawn here from the model · in VIEW BIG, drag it to turn it' : 'its 3D model, drawn here from the model · VIEW BIG turns the model (in ordinals.com\u2019s own viewer)']);
   { const c = tradeCost(t.gal ? t.gid : t.ordIds && t.ordIds[0]); if (c && c.v != null) rows.push(['sits on', fmt(c.v) + ' sats']); }
   if (t.ct) rows.push(['type', t.ct + (t.len ? ' · ' + fmt(t.len) + ' bytes' : '')]);
@@ -14611,7 +15167,7 @@ const FEED = (() => {
   const GAP = 16, INS_SHELF = new Set(SECT.concat([ETCHP])), bases = () => insBases('https://ordinals.com'), calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches, dpr = () => devicePixelRatio || 1;
   const rgb = h => { h = String(h || '').trim(); let m = /^#([0-9a-f]{3})$/i.exec(h); if (m) h = '#' + m[1].replace(/./g, '$&$&'); m = /^#([0-9a-f]{6})$/i.exec(h); const n = m ? parseInt(m[1], 16) : 0xf7931a; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const rgba = (h, a) => 'rgba(' + rgb(h).join(',') + ',' + a + ')';
-  const OWN_TEXT = new Set(['brc20', 'brc2', 'tap', 'bitmap', 'nat', 'b420', 'json', 'text', 'html', 'file', 'anim', 'noshape']), isPic = a => !!a && /^image\//.test(a.ct || '') && !a.mdl;   // (6 Dec 2026: 'anim', 'noshape': a 3D file with no shape's tile says what its own file is: its card alone, as before it had a tile)
+  const OWN_TEXT = new Set(['brc20', 'brc2', 'tap', 'bitmap', 'nat', 'b420', 'json', 'text', 'html', 'file', 'anim', 'noshape']), isPic = a => !!a && /^image\//.test(a.ct || '') && !a.mdl && !a.spl;   // (6 Dec 2026: 'anim', 'noshape': a 3D file with no shape's tile says what its own file is: its card alone, as before it had a tile)
   // the shelves of a block, in the hall's order; an inscription shelf has a card for each inscription, the others one for each transaction
   function shelves(B) {
     const by = new Map();
@@ -15129,7 +15685,7 @@ const FEED = (() => {
       : t.gift ? giftRows(it)
       : t.gal ? [['gallery', it.parent ? 'the parent of this collection' : 'piece ' + fmt(F.i) + ' of ' + count({items: {length: C.items.length - 1}, gal: true})]].concat(t.n != null ? [['number', '#' + fmt(t.n)]] : [], t.h != null ? [['made in block', fmt(t.h)]] : [])
       : [['block', fmt(F.h)], ['parcel', t.idx != null ? '#' + fmt(t.idx) : '?'], ['shelf', C.name]];
-    if (it.id) { rows.push(['inscription', it.id]); const K = insKindOf(it.id), ty = (K && K.ct) || (it.of === 1 && t.art && !t.art.mdl && t.art.ct) || ''; if (ty) rows.push(['type', ty.split(';')[0]]); if (it.of > 1) rows.push(['in this transaction', (it.j + 1) + ' of ' + it.of]); }
+    if (it.id) { rows.push(['inscription', it.id]); const K = insKindOf(it.id), ty = (K && K.ct) || (it.of === 1 && t.art && !t.art.mdl && !t.art.spl && t.art.ct) || ''; if (ty) rows.push(['type', ty.split(';')[0]]); if (it.of > 1) rows.push(['in this transaction', (it.j + 1) + ' of ' + it.of]); }
     if (t.word && (t.word.a || t.word.b)) rows.push(['says', [t.word.a, t.word.b].filter(Boolean).join(' · ')]);
     const many = it.of > 1, noTx = t.gal && !(t.fee >= 0);   // (28 Nov 2026: the fee of one of 4 inscriptions in one transaction read as its own; a gallery piece showed "fee -1")
     if (t.value != null && !noTx && !t.gift) rows.push(['moved', btc(t.value)]);   // (a gift's bitcoin is in its own row)
@@ -16446,7 +17002,7 @@ const ART = (() => {
     f = myTurn().then(() => ordFetch('/content/' + id, 20000)).then(r => r.arrayBuffer()).then(b => new Uint8Array(b));
     FLY.set(id, f); const done = () => FLY.delete(id); f.then(done, done); return f;
   }
-  const inBlock = p => p.kind === 'pic' && p.of === 1 && !p.dg && p.t.art && PIC.test(p.t.art.ct || '') && p.t.art.bytes && !p.t.art.mdl;   // (its file is in the block read here: nothing to ask for)
+  const inBlock = p => p.kind === 'pic' && p.of === 1 && !p.dg && p.t.art && PIC.test(p.t.art.ct || '') && p.t.art.bytes && !p.t.art.mdl && !p.t.art.spl;   // (its file is in the block read here: nothing to ask for)
   const bytesOf = p => {
     if (inBlock(p)) return Promise.resolve(p.t.art.bytes);
     if (p.dg) { const o = A.P.find(q => q.dg === p.dg && q.bytes && q.kind === 'pic'); if (o) return Promise.resolve(o.bytes); }   // (the same picture, already here)
@@ -23931,6 +24487,7 @@ window.AgentKit = window.AgentKit || (() => {
     const o = {n: t.idx, txid: t.id, feeRate: rf(t.rate), fee: t.fee, vsize: t.vsize, types: typesOf(t)};
     if (t.qv || t.qvWas) o.quantumVault = {events: t.qv || [], wasInAVault: t.qvWas || undefined, note: QV_NOTE};   // (5 Dec 2026)
     if (t.art && t.art.mdl && !t.cat21 && !t.labitbu) o.shows = mdlShows(t) ? 'its 3D model' + (shapeOf(t) ? ' (' + shapeOf(t) + ')' : '') + ', as a picture on its box drawn here from the model (hold it: the model itself is shown on the tablet from its file, ' + (mdlShows(t) === 'move' ? 'playing its own moves' + (mdlInside(t) === 'ok' ? ' and turning slowly' : '') : 'turning slowly') + '; then viewBig() shows it large, look({picture: true}) gives you a picture of it and turnBig() turns it)' : stlOf(t) ? 'its 3D model (' + shapeOf(t) + '), as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; turnBig() turns it)' : 'its 3D model, as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; VIEW BIG turns it in ordinals.com\'s own viewer, for the person at your screen: the kit cannot see inside that)';
+    else if (t.art && t.art.spl) o.shows = 'its 3D splat (a 3D scan made of many soft, see-through coloured blobs), as a picture on its box drawn here from its file (hold it: the splat itself is shown on the tablet, turning slowly, once the Family Guard has checked it from 6 sides; then viewBig() shows it larger, and turnBig() turns it or brings it closer)';   // (8 Dec 2026)
     else if (stlOf(t)) o.shows = 'its 3D model (' + shapeOf(t) + '): hold it and the model itself is shown on your tablet from its file, turning slowly; viewBig() and look({picture: true}) show it large, and turnBig() turns it';
     if ((t.cat21 || t.labitbu) && t.art) o.shows = (t.cat21 ? 'its CAT-21 cat' : 'its Labitbu') + ', a picture on its box: hold it, then viewBig() and look({picture: true}) to see it';
     if (t.word && (t.word.k === 'anim' || t.word.k === 'noshape')) o.shows = 'its 3D file, which has no shape of its own to show: ' + (t.word.k === 'anim' ? 'movements only (' + t.word.a.toLowerCase() + (/VRM/.test(t.word.b) ? ', a VRM animation' : '') + ')' : 'nothing in it to draw') + ', so its box says so in words (3D ' + (t.word.k === 'anim' ? 'ANIMATION' : 'FILE') + ')';   // (6 Dec 2026)
@@ -24011,7 +24568,7 @@ window.AgentKit = window.AgentKit || (() => {
     const qct = q.ct ? String(q.ct).split(';')[0].trim().toLowerCase() : '', ctOk = BW_MIME.test(qct);   // (29 Nov 2026: an odd file type, and words shown on the stand, only under untrusted)
     if (r && ((q.ct && !ctOk) || (t && !(t.art) && t.word && t.word.a))) r.untrusted = Object.assign({}, r.untrusted, q.ct && !ctOk ? {contentType: String(q.ct).slice(0, 80)} : {}, t && !t.art && t.word && t.word.a ? {words: String(t.word.a).slice(0, 60)} : {});
     if (r) Object.assign(r, {contentType: q.ct ? (ctOk ? qct : 'not a standard type') : undefined, sizeBytes: q.len || undefined, madeAt: q.ts ? iso(q.ts) : undefined,
-      shows: t ? (t.art && t.art.mdl ? 'its 3D model, as a picture drawn here from the model' : t.art ? 'its picture' : t.word && t.word.a ? 'words (under untrusted.words)' : undefined) : undefined,
+      shows: t ? (t.art && t.art.mdl ? 'its 3D model, as a picture drawn here from the model' : t.art && t.art.spl ? 'its 3D splat, as a picture drawn here from its file' : t.art ? 'its picture' : t.word && t.word.a ? 'words (under untrusted.words)' : undefined) : undefined,
       toLookCloser: 'inspectStand({stand: "' + (o ? o.who.p : 'P' + (k + 1)) + '"}) picks up a copy; then viewBig() and look({picture: true})'});
     if (r && c && c.v != null) r.sitsOnSats = c.v;
     return r; }
@@ -24192,6 +24749,9 @@ window.AgentKit = window.AgentKit || (() => {
     if (it.k === 'info') { o.words = text($('vwc')).slice(0, 1500); return o; }
     if (it.k === 'ins' && it.empty) { o.why = mdlEmptyWords(it.empty);
       if (it.mv && it.mv.drawn && it.mv.cv && it.mv.cv.isConnected) { const cv = it.mv.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; o.why += (it.empty.vrm ? '' : ' (a RECONSTRUCTION DEMO: our model, doing this file\u2019s moves; the file has no body' + (it.mv.move ? '; now move ' + (it.mv.move.i + 1) + ' of ' + it.mv.move.n + (it.mv.move.title ? ': ' + it.mv.move.title : '') : '') + ')') + ' (played here on one of Block Hall\u2019s people: look({picture: true}) again shows another moment of it; tryMove() does it yourself, in a crew)'; }
+      return o; }
+    if (it.spl && it.mm && it.mm.how === 'splat' && it.mm.cv && it.mm.cv.isConnected) { o.why = 'a 3D Gaussian splat (a 3D scan made of many soft, see-through coloured blobs), drawn here from its file and turning slowly by itself (nothing of it runs): turnBig({right, up}) turns it, as a player drags it, and turnBig({closer}) brings it closer, as pinching does; look({picture: true}) again shows it from further round'; o.splat = SPL.info(it.mm.sp);   // (8 Dec 2026)
+      if (it.mm.drawn) { const cv = it.mm.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; } else o.why += ' (it is not drawn yet: the Family Guard is checking it, or holds it)';
       return o; }
     if (it.mm && it.mm.cv && it.mm.cv.isConnected) { o.why = it.mm.how === 'move' ? 'a 3D model that moves by itself, played here from its file and turning slowly (nothing of it runs): turnBig({right, up}) turns it, as a player drags it; look({picture: true}) again shows another moment of its moves' : 'a 3D model, shown here from its file and turning slowly by itself (nothing of it runs' + (it.lite ? '; ' + it.lite : '') + '): turnBig({right, up}) turns it, as a player drags it; look({picture: true}) again shows it from further round';
       if (it.mm.drawn) { const cv = it.mm.cv, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, 0); o.picture = {type: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.toDataURL('image/jpeg', .85)}; }
@@ -24756,10 +25316,11 @@ window.AgentKit = window.AgentKit || (() => {
         else if (!PANO.on()) return {ok: false, error: 'give open: "big"'};
         if (right != null || up != null) return PANO.turn(right, up);
         return PANO.info(); }},
-    {name: 'turnBig', does: 'Turn the 3D model in the big view (VIEW BIG), as a player drags it: right and up, in degrees (a model shown there from its file turns slowly by itself as well). Then look({picture: true}) shows it turned. Gives back {ok, turnedFromStart, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"turnedFromStart":{},"seen":{},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (minus: to the left)'}, {name: 'up', type: 'number', does: 'degrees to tip it, as dragging up does (minus: as dragging down)'}],
-      run: async ({right, up}) => { const it = typeof vw !== 'undefined' && vw && vw.items[vw.i]; if (!it || !it.draw) return {ok: false, error: 'the big view is not showing a 3D model that can be turned here: hold one, then viewBig()'};
+    {name: 'turnBig', does: 'Turn the 3D model or 3D splat in the big view (VIEW BIG), as a player drags it: right and up, in degrees (one shown there from its file turns slowly by itself as well). A 3D splat can also be brought closer, as a player pinches it: closer. Then look({picture: true}) shows it turned. Gives back {ok, turnedFromStart, closer, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"turnedFromStart":{},"seen":{},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (minus: to the left)'}, {name: 'up', type: 'number', does: 'degrees to tip it, as dragging up does (minus: as dragging down)'}, {name: 'closer', type: 'number', does: 'a 3D splat only (8 Dec 2026): how many times closer to come, as pinching does: 2 is twice as close, 0.5 twice as far (from 0.4 to 4 times as close as it starts)'}],
+      run: async ({right, up, closer}) => { const it = typeof vw !== 'undefined' && vw && vw.items[vw.i]; if (!it || !it.draw) return {ok: false, error: 'the big view is not showing a 3D model that can be turned here: hold one, then viewBig()'};
+        if (closer != null && closer !== '') { if (!it.zoomBy) return {ok: false, error: 'only a 3D splat can be brought closer here'}; if (!(+closer > 0)) return {ok: false, error: 'closer: a number over 0 (2: twice as close)'}; it.zoomBy(+closer); }
         it.turn.yaw -= (+right || 0) * Math.PI / 180; it.turn.pitch = Math.max(-1.6, Math.min(1.6, it.turn.pitch - (+up || 0) * Math.PI / 180)); it.draw(); await wait(60); await until(() => !it.busy, 8000);
-        return {ok: true, turnedFromStart: {right: Math.round(-it.turn.yaw * 180 / Math.PI), up: Math.round(-it.turn.pitch * 180 / Math.PI)}, seen: 'look({picture: true}) shows it'}; }},
+        return {ok: true, turnedFromStart: {right: Math.round(-it.turn.yaw * 180 / Math.PI), up: Math.round(-it.turn.pitch * 180 / Math.PI)}, closer: it.zoomBy ? +(it.turn.zoom || 1).toFixed(2) : undefined, seen: 'look({picture: true}) shows it'}; }},
     {name: 'tryMove', does: 'Holding a parcel whose file is a VRM move (movements only), do the move yourself, as TRY THIS MOVE does: your crew sees it, until you move. In a crew only, as emotes are. Gives back {ok, doing, stop} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"doing":{},"stop":{},"error":{"type":"string"}}}, run: async () => { if (!inRoom() || !room.held) return {ok: false, error: 'hold a parcel first'}; if (!crew.on) return {ok: false, error: 'moves are seen by a crew: join or start one first (as emotes)'}; const t = room.held.it.t, ids = t.ordIds || (t.gid ? [t.gid] : []); for (const id of ids) { const K = await mdlKind(id); if (K && K.empty && K.vrm && K.moves) { const ok = await mvTry(id); return ok ? {ok: true, doing: 'a move from inscription ' + id, stop: 'move, or emote() something else'} : {ok: false, error: 'this move could not be played here'}; } } return {ok: false, error: 'the parcel you hold has no VRM move'}; }},
     {name: 'closeBig', does: 'Close only the big view (VIEW BIG), as its CLOSE button does: you keep holding the parcel. Gives back {ok, holding{…}} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"holding":{"type":"object"},"error":{"type":"string"}}}, run: async () => { if (typeof vw === 'undefined' || !vw) return {ok: true, note: 'the big view was not open'}; vwClose(); await wait(300); return {ok: true, holding: inRoom() && room.held && !room.held.back ? parcelInfo(room.held.it.t) : null}; }},
     {name: 'displayFloor', ro: true, untrusted: true, does: 'The display floor in the common room: six display stands on the Forum\'s sunken floor, one per crew player (P1 to P6). Each stand: its player, its colour, and the block on it (checked: the chain says that player\'s wallet holds it). For show only: nothing is bought, sold, traded or priced here. Gives back {about, you, yourStand{…}, wallet, stands[{stand, colour, player, mutedByYou, block, checking}]} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"about":{},"you":{},"yourStand":{"type":"object"},"wallet":{},"stands":{"type":"array","items":{"type":"object"}},"ok":{"type":"boolean"},"error":{"type":"string"}}}, run: () => tradeInfo()},
