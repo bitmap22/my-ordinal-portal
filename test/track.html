@@ -424,6 +424,8 @@
    test copies, the old github.io address and any other copy of the page are never counted. A few moments are counted as events:
    an AI agent using the page's agent kit (agent/...), walking into a hall (walked-in/...), and errors in the page's own code
    (error/..., at most 3 a visit, addresses and long numbers taken out; other sites' and browser add-ons' errors are left out).
+   (8 Dec 2026) A page that stopped while starting (Agent Blockhall: its 3D graphics would not start, say) is counted once, as
+   error/...: did not start: and the reason its start guard gives, and the errors that only follow from it are left out.
    To leave your own visits out, open any page with #toggle-goatcounter on the end of its address (again to count them again).
    window.__visitCounter says what this page counted, or why it counted nothing. */
 (function () {
@@ -460,13 +462,20 @@
   var agentSeen = function () { send('agent/' + page, 'An AI agent used ' + title, true); };
   function clean(m) { return String(m || 'unknown').replace(/(bc1|tb1)[a-z0-9]{8,}/gi, '...').replace(/[0-9a-f]{16,}/gi, '...').replace(/\d{5,}/g, '#').slice(0, 80); }
   var skipErr = /failed to fetch|networkerror|load failed|network request failed|abort|timed? ?out|ResizeObserver loop|^Script error\.?$/i;   // (a data site not answering, or the browser's own harmless notes)
-  function err(m) { if (errs >= 3 || !m || skipErr.test(m)) return; errs++; send('error/' + page + ': ' + clean(m), 'An error on ' + title, true); }
+  var addOn = /(chrome|moz|safari|safari-web|ms-browser)-extension:\/\/|webkit-masked-url:|metamask/i;   // (8 Dec 2026: a browser add-on's error, a wallet add-on's say ("Failed to connect to MetaMask"), is not the page's fault either)
+  function err(m, st) { if (broke || errs >= 3 || !m || skipErr.test(m) || addOn.test(m + ' ' + (st || ''))) return; errs++; send('error/' + page + ': ' + clean(m), 'An error on ' + title, true); }
   addEventListener('error', function (e) {
     if (!e || typeof e.message !== 'string') return;
     if (e.filename && e.filename.indexOf(location.origin) !== 0) return;   // (another site's script, or a browser add-on: not the page's fault)
-    err(e.message);
+    err(e.message, e.error && e.error.stack);
   });
-  addEventListener('unhandledrejection', function (e) { err(e && e.reason ? (e.reason.message || String(e.reason)) : ''); });
+  addEventListener('unhandledrejection', function (e) { var r = e && e.reason; err(r ? (r.message || String(r)) : '', r && r.stack); });
+  // (8 Dec 2026) a page that stopped while starting, as its start guard saw it (Agent Blockhall: its 3D graphics would not start, say), is
+  // counted once with the guard's own reason, on its first try (not again on the guard's own reloads); the errors after it are left out,
+  // since they only follow from it and would hide it
+  var broke = false;
+  try { if (typeof window.__bcStartWhy === 'function' && !window.__bcUp) { broke = true; var tr = JSON.parse(sessionStorage.getItem('bcStartTry') || '{}');
+    if (!(tr.n > 0 && Date.now() - (tr.t || 0) <= 180000)) send('error/' + page + ': did not start: ' + clean(window.__bcStartWhy()), 'An error on ' + title, true); } } catch (e) {}
   var tries = 0, iv = setInterval(function () {
     if (window.__agentOn) agentSeen();
     try { if (typeof room !== 'undefined' && room) send('walked-in/' + page, 'Walked into a hall or the common room of ' + title, true); } catch (e) {}
