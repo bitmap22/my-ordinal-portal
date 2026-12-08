@@ -3077,14 +3077,33 @@ const VOX = (() => {
   // a lighter copy, as other big models are, but one made the voxel way: every 2 x 2 x 2 cubes become one cube (its most used colour),
   // so it stays blocky and sharp, only coarser (shrunk: how many triangles it had and has)
   const AOF = [0.5, 0.66, 0.83, 1];
+  // the empty space round the model that is reached from outside it, moving 6 ways: a face toward a space closed in inside the model
+  // (a model saved hollow, as MagicaVoxel lets you, to keep its file small) is never seen, so it is not drawn. null when the model's box
+  // is too big to look through (every face that touches empty space is drawn then)
+  async function outside(occ) {
+    let lx = 1e9, ly = 1e9, lz = 1e9, hx = -1e9, hy = -1e9, hz = -1e9;
+    for (const k of occ.keys()) { const x = Math.floor(k / 67108864) - 4096, y = Math.floor(k / 8192) % 8192 - 4096, z = k % 8192 - 4096; if (x < lx) lx = x; if (x > hx) hx = x; if (y < ly) ly = y; if (y > hy) hy = y; if (z < lz) lz = z; if (z > hz) hz = z; }
+    const w = hx - lx + 3, h = hy - ly + 3, d = hz - lz + 3, hd = h * d; if (w * hd > 32e6) return null;
+    const S = new Uint8Array(w * hd), C = 1 << 22, Q = new Int32Array(C); let qh = 0, qt = 0, n = 0, steps = 0;
+    for (const k of occ.keys()) S[(Math.floor(k / 67108864) - 4096 - lx + 1) * hd + (Math.floor(k / 8192) % 8192 - 4096 - ly + 1) * d + (k % 8192 - 4096 - lz + 1)] = 1;
+    S[0] = 2; Q[qt++] = 0; n = 1;
+    const go = j => { if (S[j] !== 0) return true; if (n >= C) return false; S[j] = 2; Q[qt] = j; qt = (qt + 1) & (C - 1); n++; return true; };
+    while (n) {
+      if (++steps % 1000000 === 0) await new Promise(r => setTimeout(r));
+      const i = Q[qh]; qh = (qh + 1) & (C - 1); n--;
+      const x = Math.floor(i / hd), y = Math.floor((i - x * hd) / d), z = i - x * hd - y * d;
+      if ((x > 0 && !go(i - hd)) || (x < w - 1 && !go(i + hd)) || (y > 0 && !go(i - d)) || (y < h - 1 && !go(i + d)) || (z > 0 && !go(i - 1)) || (z < d - 1 && !go(i + 1))) return null;
+    }
+    return (x, y, z) => { const X = x - lx + 1, Y = y - ly + 1, Z = z - lz + 1; return X < 0 || Y < 0 || Z < 0 || X >= w || Y >= h || Z >= d || S[X * hd + Y * d + Z] === 2; };
+  }
   async function mesh(occ, pal, ao, sc) {
-    const has = (x, y, z) => occ.has(KEY(x, y, z)), groups = new Map(); let nf = 0;
+    const has = (x, y, z) => occ.has(KEY(x, y, z)), out = await outside(occ), groups = new Map(); let nf = 0;
     for (const [k, c] of occ) {   // each face that shows, grouped by which way it faces and its layer
       if (++nf % 50000 === 0) await new Promise(r => setTimeout(r));
       const v = [Math.floor(k / 67108864) - 4096, Math.floor(k / 8192) % 8192 - 4096, k % 8192 - 4096];
       for (let d = 0; d < 6; d++) {
         const a = d >> 1, s = d & 1 ? -1 : 1, b = (a + 1) % 3, cc = (a + 2) % 3, w = v.slice(); w[a] += s;
-        if (has(w[0], w[1], w[2])) continue;
+        if (has(w[0], w[1], w[2]) || (out && !out(w[0], w[1], w[2]))) continue;
         let sg = 255;   // (its four corners' darkness, 2 bits each: 3 is none)
         if (ao) { sg = 0; for (let q = 0; q < 4; q++) { const db = q & 1 ? 1 : -1, dc = q & 2 ? 1 : -1, e1 = w.slice(), e2 = w.slice(), e3 = w.slice(); e1[b] += db; e2[cc] += dc; e3[b] += db; e3[cc] += dc;
           const s1 = has(e1[0], e1[1], e1[2]) ? 1 : 0, s2 = has(e2[0], e2[1], e2[2]) ? 1 : 0, s3 = has(e3[0], e3[1], e3[2]) ? 1 : 0; sg |= (s1 && s2 ? 0 : 3 - s1 - s2 - s3) << (q * 2); } }
