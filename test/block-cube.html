@@ -3924,7 +3924,8 @@ void main(){vec4 c=texture(uS,vU);vec3 l=c.a>0.?clamp(c.rgb/c.a,0.,1.):vec3(0.);
   // a canvas that shows it and is turned by dragging (and brought closer by pinching or the mouse wheel, when o.zoom). With o.spin it
   // turns slowly by itself, as a 3D model does, at the same speed (not with "reduce motion" on). o.turn: its turn ({yaw, pitch}, with
   // its zoom and how far it has turned by itself kept there too), shared with whoever else turns it (turnBig). Nothing is drawn while
-  // o.held() (the Family Guard is checking it, or holds it) or o.hidden(). It stops once the canvas has left the page.
+  // o.held() (the Family Guard is checking it, or holds it) or o.hidden(). It stops once the canvas has left the page. o.noDrag: not
+  // turned by dragging (the block feed, where a swipe goes to the next card).
   function view(cv, sp, o = {}) {
     const st = o.turn || {yaw: 0, pitch: 0}, calm = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null, pts = new Map();
     if (!(st.zoom > 0)) st.zoom = 1; st.spun = st.spun || 0; let drawn = false, dirty = true, seen = 0, on = false, raf = 0, pd = 0, wait = 0, was = '';
@@ -3938,9 +3939,9 @@ void main(){vec4 c=texture(uS,vU);vec3 l=c.a>0.?clamp(c.rgb/c.a,0.,1.):vec3(0.);
       if (dirty && !off) { dirty = false; if (draw(sp, cv, {yaw: st.yaw + st.spun, pitch: st.pitch, zoom: st.zoom})) { if (!drawn) { drawn = true; if (o.ready) o.ready(); } } }
       raf = requestAnimationFrame(step);
     };
-    cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+    if (!o.noDrag) { cv.style.touchAction = 'none'; cv.style.cursor = 'grab'; }
     const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-    cv.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); try { cv.setPointerCapture(e.pointerId); } catch (er) {} cv.style.cursor = 'grabbing'; if (pts.size === 2) pd = dist(); if (o.moved) o.moved(); });
+    if (!o.noDrag) cv.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); try { cv.setPointerCapture(e.pointerId); } catch (er) {} cv.style.cursor = 'grabbing'; if (pts.size === 2) pd = dist(); if (o.moved) o.moved(); });
     cv.addEventListener('pointermove', e => {
       const p = pts.get(e.pointerId); if (!p) return;
       if (pts.size === 1) { st.yaw -= (e.clientX - p.x) * .01; st.pitch = Math.max(-1.45, Math.min(1.45, st.pitch + (e.clientY - p.y) * .01)); }
@@ -15457,6 +15458,17 @@ const FEED = (() => {
     if (hold3(K, id, ct, bytes)) ready(K);
     if (K.live) play(K);
   }
+  // (8 Dec 2026) a 3D splat read with its block (see SPL): turning slowly on its card, drawn by the page's own splat drawer, as a 3D
+  // model is shown here by the page's own player; nothing is drawn until the Family Guard has seen it from 6 sides
+  function spl3(K, id, sp) {
+    const m = mount(K, 'square', 'md'), cv = document.createElement('canvas'); fit(K);
+    const side = parseFloat(m.style.width) || 320; cv.width = cv.height = Math.max(256, Math.min(F.W < 720 ? 640 : 768, Math.round(side * dpr() / 64) * 64)); m.appendChild(cv);
+    K.says = 'its 3D splat (' + SPL.words(sp) + '), shown here from its file by the page\u2019s own splat drawer, turning slowly (nothing of it runs)';
+    const G = window.FamilyGuard, held = () => m.classList.contains('fg-hold') || m.classList.contains('fg-wait');
+    if (G) G.guard(m, SPL.verdict(id, sp), {key: id, kind: '3D model'});
+    SPL.view(cv, sp, {spin: true, noDrag: true, held, hidden: () => K.dead || !K.live || !F.on, ready: () => { if (!K.dead) ready(K); }});
+    if (held()) ready(K);   // (its card shows the Family Guard's note meanwhile)
+  }
   function drawn3(K, id) {   // an STL or OBJ model, drawn here
     const m = mount(K, 'square', 'md'), cv = document.createElement('canvas'); cv.width = cv.height = 2; m.appendChild(cv); fit(K);
     const D = K.d3 = {id, cv, b: null, yaw: 0, ms: 0, n: 0, slow: 0, ok: false, still: false, on: false, busy: false, fail: null};
@@ -15531,6 +15543,7 @@ const FEED = (() => {
     if (it.id) {
       if (!it.pair && it.of === 1 && t.word && t.word.k === 'bitmap' && !t.art) return tile(K, t.word);   // a bitmap: its tile, as on its shelf in the hall
       if (it.of === 1 && img(t.art)) return own(it.id);   // a picture already read from the block's own bytes: no download
+      if (t.spl && t.splI != null && it.id === t.id + 'i' + t.splI) return splKind(it.id, t.spl).then(S => { if (K.dead) return; if (S.sp && !S.sp.why) spl3(K, it.id, S.sp); else insKind(it.id, bases()).then(Kd => { if (!K.dead) kind(K, Kd); }); });   // (8 Dec 2026: a 3D splat, see spl3)
       if (it.of === 1 && t.mdl && t.art && t.art.mdl && t.mdl.length > 4 && (new DataView(t.mdl.buffer, t.mdl.byteOffset, 4).getUint32(0, true) === 0x46546c67 || t.mdl[0] === 123)) return turn3(K, it.id, 'model/gltf-binary', null, t.mdl);   // (5 Dec 2026: a glTF model already read from the block's own bytes, and drawn from them for its box: shown from those bytes by the page's own player, no download)
       insKind(it.id, bases()).then(Kd => { if (!K.dead) kind(K, Kd); });
       return;
