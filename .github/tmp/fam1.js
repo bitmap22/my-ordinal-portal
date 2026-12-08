@@ -53,10 +53,10 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   await pg.waitForTimeout(4000);
   await pg.evaluate(() => { room.p.x = -2.05; room.p.z = -1.89; room.p.yaw = Math.PI / 2; room.p.pitch = -.05; });
   await pg.waitForTimeout(3000);
-  const col = () => pg.evaluate(() => { const e = document.getElementById('tf'), cs = getComputedStyle(e); return {familyMode: FamilyGuard.strict(), colour: cs.color, edge: cs.borderColor, pressed: e.getAttribute('aria-pressed')}; });
+  const col = () => pg.evaluate(() => { const e = document.getElementById('tf'), cs = getComputedStyle(e); return {familyMode: FamilyGuard.strict(), green: e.classList.contains('on'), colour: cs.color, pressed: e.getAttribute('aria-pressed')}; });
   const tab = () => pg.evaluate(() => { const im = document.querySelector('#cp img'); return im ? {hidden: im.classList.contains('fg-hold') || im.classList.contains('fg-wait'), note: (im._fgNote && im._fgNote.textContent || '').replace(/\s+/g, ' ').slice(0, 70)} : 'no picture on the tablet'; });
   const onScreen = () => pg.evaluate(() => [...FG_ON_SCREEN.keys()].filter(e => e.isConnected).map(e => (e.id || e.className || e.tagName).toString().slice(0, 30) + ': ' + (e.classList.contains('fg-hold') || e.classList.contains('fg-wait') ? 'hidden' : 'shown')));
-  const shield = async (what) => { await pg.click('#tf', {timeout: 60000}); await pg.waitForTimeout(2500); say(what, await col()); };
+  const shield = async (what) => { const b = await pg.evaluate(() => { const r = document.getElementById('tf').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await pg.mouse.click(b[0], b[1]); await pg.waitForTimeout(6000); say(what, await col()); };   // (a person's own click where the button is: this machine draws too slowly for the usual wait)
   await pg.evaluate(() => { performance.setResourceTimingBufferSize(5000); performance.clearResourceTimings(); window.__calls = []; const f0 = window.fetch; window.fetch = function (u) { const s = String(u && u.url || u); window.__calls.push(s.replace(/^https?:\/\//, '').slice(0, 90) + ' <- ' + (new Error().stack || '').split('\n').slice(2, 4).map(l => l.trim().replace(/https:\/\/ordportal\.com\/test\/block-cube\.html[^:]*/, 'bc')).join(' | ').slice(0, 160)); return f0.apply(this, arguments); }; });
   say('the shield before', await col());
   // 1. bitmap22's case: the shield on, a picture picked up, the shield off
@@ -69,12 +69,12 @@ const PGB = (re) => { const G = HX.pg, pn = HX.panels.find(q => q.kind === 'pg')
   await shield('the shield, pressed on again'); say('its tablet picture now', await tab()); await shot2('4-the-shield-on-the-picture-hides');
   await shield('the shield, pressed off again'); say('its tablet picture now', await tab());
   // 3. VIEW BIG on the screen, switched
-  try { await pg.click('#cvw', {timeout: 20000}); await pg.waitForTimeout(4000); say('VIEW BIG open: what the Family Guard holds on screen', await onScreen()); await shot2('5-view-big-shield-off');
+  try { const vb = await pg.evaluate(() => { const e = document.getElementById('cvw'); if (!e || getComputedStyle(e).display === 'none') return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); if (!vb) throw new Error('no VIEW BIG button'); await pg.mouse.click(vb[0], vb[1]); await pg.waitForTimeout(4000); say('VIEW BIG open: what the Family Guard holds on screen', await onScreen()); await shot2('5-view-big-shield-off');
     try { await shield('the shield, pressed on with VIEW BIG open'); say('on screen now', await onScreen()); await shot2('6-view-big-shield-on'); await shield('the shield, pressed off with VIEW BIG open'); say('on screen now', await onScreen()); await shot2('7-view-big-shield-off-again'); }
     catch (e) { say('the shield could not be pressed with VIEW BIG open', String(e).slice(0, 200)); }
     await pg.keyboard.press('Escape'); await pg.waitForTimeout(1500); } catch (e) { say('VIEW BIG', String(e).slice(0, 200)); }
   // 4. six quick presses: shelves back after it, nothing fetched for it
-  for (let i = 0; i < 6; i++) { await pg.click('#tf'); await pg.waitForTimeout(700); }
+  for (let i = 0; i < 6; i++) { const b = await pg.evaluate(() => { const r = document.getElementById('tf').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await pg.mouse.click(b[0], b[1]); await pg.waitForTimeout(700); }
   await pg.waitForTimeout(4000); say('after six quick presses', await col()); say('its tablet picture', await tab()); await shot2('8-after-six-quick-presses');
   say('fetches while switching (all of them, with what asked)', await pg.evaluate(() => window.__calls));
   // 5. in a headset: a picture held, VIEW BIG, then the switch (the switch's own code there is the hand menu's, a person's own trigger)
