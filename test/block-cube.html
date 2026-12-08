@@ -2318,12 +2318,24 @@ async function scanBlock(B) {
     // make sure both lists are in the same order before joining them up (checks one transaction's id)
     const k = Math.min(1, S.txs.length - 1);
     if (B.txs[k].id && window.crypto && crypto.subtle && await rawTxid(X, S.txs[k]) !== B.txs[k].id) throw new Error('order');
+    // (8 Dec 2026, bitmap22: "will these sit on the modshelf?" "or new shelf?": the 3D models shelf) a 3D splat (see SPL): each file
+    // that may be one is read now, before its box gets its kind, so a real one goes on the 3D models shelf from the start, whatever its
+    // label says (an SPZ file has no type of its own: UniSat inscribes one as application/octet-stream), and nothing moves shelves once
+    // you are inside. A file that is not one keeps its label's shelf. One not read within 5 seconds keeps its label's shelf too.
+    for (let i = 0; i < S.txs.length; i++) {
+      const r = S.txs[i], b = r.spl || (r.mdl && SPL.sig(r.mdl) ? r.mdl : null); if (!b) continue;
+      const j = r.spl ? r.splI : r.mdlI, id = B.txs[i].id ? B.txs[i].id + 'i' + j : null;
+      const K = await Promise.race([id ? splKind(id, b) : SPL.read(b).then(sp => ({sp})), new Promise(ok => setTimeout(() => ok(null), 5000))]);
+      if (K && !K.sp) { r.spl = null; continue; }
+      r.splB = b; r.splJ = j; if (!K) continue;
+      r.sc |= 1 << TF.model; if (!r.ins.some(e => e.i !== j && !/^delegate/.test(e.ct) && !/^image\/|html|json|^text\/|^(audio|video)\/|^model\//.test(e.ct))) r.sc &= ~(1 << TF.other);
+    }
     B.txs.forEach((t, i) => {
       const r = S.txs[i]; runeCarry(t, r); t.sc = r.sc; t.msg = r.msg; t.ins = r.ins; t.rn = r.rn; t.tick = r.tick; t.op2 = r.op; t.mint = r.mint || null; t.nat = r.nat || false; t.dele = r.dele || false; t.b4 = r.b4 || null; t.src20 = r.src20 || false; t._k = null;
       if (r.art) t.art = r.art; if (r.word) t.word = r.word;
       if (r.txt) { t.txt = r.txt; t.txtT = r.txtT; }
       if (t.id && r.ins.length && !t.ordIds) t.ordIds = r.ins.map(e => t.id + 'i' + e.i);
-      if (r.labitbu) t.labitbu = true; if (r.cat21) { t.cat21 = true; t.catW = r.w; } if (r.mdl) { if (SPL.sig(r.mdl)) { t.spl = r.mdl; t.splI = r.mdlI; } else t.mdl = r.mdl; } if (r.spl) { t.spl = r.spl; t.splI = r.splI; } if (r.lnc) t.lnc = true;
+      if (r.labitbu) t.labitbu = true; if (r.cat21) { t.cat21 = true; t.catW = r.w; } if (r.splB) { t.spl = r.splB; t.splI = r.splJ; } else if (r.mdl) t.mdl = r.mdl; if (r.lnc) t.lnc = true;
     });
     overpays(B);
     // each CAT-21 cat, drawn by the CAT-21 reference code from its transaction id, its block's hash and its fee rate (as Ordpool draws it)
@@ -3932,17 +3944,17 @@ void main(){vec4 c=texture(uS,vU);vec3 l=c.a>0.?clamp(c.rgb/c.a,0.,1.):vec3(0.);
       const p = pts.get(e.pointerId); if (!p) return;
       if (pts.size === 1) { st.yaw -= (e.clientX - p.x) * .01; st.pitch = Math.max(-1.45, Math.min(1.45, st.pitch + (e.clientY - p.y) * .01)); }
       p.x = e.clientX; p.y = e.clientY;
-      if (pts.size === 2 && o.zoom) { const d = dist(); if (pd > 0 && d > 0) st.zoom = Math.max(.4, Math.min(4, st.zoom * d / pd)); pd = d; }
+      if (pts.size === 2 && o.zoom) { const d = dist(); if (pd > 0 && d > 0) st.zoom = Math.max(.5, Math.min(2.5, st.zoom * d / pd)); pd = d; }
       dirty = true;
     });
     const up = e => { pts.delete(e.pointerId); pd = pts.size === 2 ? dist() : 0; if (!pts.size) cv.style.cursor = 'grab'; };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-    if (o.zoom) cv.addEventListener('wheel', e => { e.preventDefault(); st.zoom = Math.max(.4, Math.min(4, st.zoom * Math.exp(-e.deltaY * .0015))); dirty = true; }, {passive: false});
+    if (o.zoom) cv.addEventListener('wheel', e => { e.preventDefault(); st.zoom = Math.max(.5, Math.min(2.5, st.zoom * Math.exp(-e.deltaY * .0015))); dirty = true; }, {passive: false});
     raf = requestAnimationFrame(step);
     return {
       st, get drawn() { return drawn; },
       turn(right, upd) { st.yaw += (+right || 0) * Math.PI / 180; st.pitch = Math.max(-1.45, Math.min(1.45, st.pitch + (+upd || 0) * Math.PI / 180)); dirty = true; },
-      zoomBy(f) { if (f > 0) { st.zoom = Math.max(.4, Math.min(4, st.zoom * f)); dirty = true; } },
+      zoomBy(f) { if (f > 0) { st.zoom = Math.max(.5, Math.min(2.5, st.zoom * f)); dirty = true; } },
       redraw() { dirty = true; }
     };
   }
@@ -24489,6 +24501,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (t.art && t.art.mdl && !t.cat21 && !t.labitbu) o.shows = mdlShows(t) ? 'its 3D model' + (shapeOf(t) ? ' (' + shapeOf(t) + ')' : '') + ', as a picture on its box drawn here from the model (hold it: the model itself is shown on the tablet from its file, ' + (mdlShows(t) === 'move' ? 'playing its own moves' + (mdlInside(t) === 'ok' ? ' and turning slowly' : '') : 'turning slowly') + '; then viewBig() shows it large, look({picture: true}) gives you a picture of it and turnBig() turns it)' : stlOf(t) ? 'its 3D model (' + shapeOf(t) + '), as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; turnBig() turns it)' : 'its 3D model, as a picture on its box drawn here from the model (hold it, then viewBig() and look({picture: true}) to see it; VIEW BIG turns it in ordinals.com\'s own viewer, for the person at your screen: the kit cannot see inside that)';
     else if (t.art && t.art.spl) o.shows = 'its 3D splat (a 3D scan made of many soft, see-through coloured blobs), as a picture on its box drawn here from its file (hold it: the splat itself is shown on the tablet, turning slowly, once the Family Guard has checked it from 6 sides; then viewBig() shows it larger, and turnBig() turns it or brings it closer)';   // (8 Dec 2026)
     else if (stlOf(t)) o.shows = 'its 3D model (' + shapeOf(t) + '): hold it and the model itself is shown on your tablet from its file, turning slowly; viewBig() and look({picture: true}) show it large, and turnBig() turns it';
+    if (t.spl && t.splI != null) { const K = splKindOf(t.id + 'i' + t.splI); if (K && K.sp) o.splat = SPL.info(K.sp); }   // (8 Dec 2026: what the 3D splat is: its format, how many splats)
     if ((t.cat21 || t.labitbu) && t.art) o.shows = (t.cat21 ? 'its CAT-21 cat' : 'its Labitbu') + ', a picture on its box: hold it, then viewBig() and look({picture: true}) to see it';
     if (t.word && (t.word.k === 'anim' || t.word.k === 'noshape')) o.shows = 'its 3D file, which has no shape of its own to show: ' + (t.word.k === 'anim' ? 'movements only (' + t.word.a.toLowerCase() + (/VRM/.test(t.word.b) ? ', a VRM animation' : '') + ')' : 'nothing in it to draw') + ', so its box says so in words (3D ' + (t.word.k === 'anim' ? 'ANIMATION' : 'FILE') + ')';   // (6 Dec 2026)
     { const K = (t.ordIds || []).map(mdlKindOf).find(x => x && (x.ptr || x.empty)); if (K) o.shows = K.empty ? 'its 3D file: ' + mdlEmptyWords(K) + (K.mix && !K.vrm && K.moves ? '; held, in VIEW BIG and in the block feed its moves are shown as a RECONSTRUCTION DEMO: our model, doing them (the file has no body)' : '') : 'its 3D model file only points to inscription ' + K.ptr.id + ': that model is shown on your tablet and in viewBig()'; }
@@ -25316,7 +25329,7 @@ window.AgentKit = window.AgentKit || (() => {
         else if (!PANO.on()) return {ok: false, error: 'give open: "big"'};
         if (right != null || up != null) return PANO.turn(right, up);
         return PANO.info(); }},
-    {name: 'turnBig', does: 'Turn the 3D model or 3D splat in the big view (VIEW BIG), as a player drags it: right and up, in degrees (one shown there from its file turns slowly by itself as well). A 3D splat can also be brought closer, as a player pinches it: closer. Then look({picture: true}) shows it turned. Gives back {ok, turnedFromStart, closer, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"turnedFromStart":{},"seen":{},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (minus: to the left)'}, {name: 'up', type: 'number', does: 'degrees to tip it, as dragging up does (minus: as dragging down)'}, {name: 'closer', type: 'number', does: 'a 3D splat only (8 Dec 2026): how many times closer to come, as pinching does: 2 is twice as close, 0.5 twice as far (from 0.4 to 4 times as close as it starts)'}],
+    {name: 'turnBig', does: 'Turn the 3D model or 3D splat in the big view (VIEW BIG), as a player drags it: right and up, in degrees (one shown there from its file turns slowly by itself as well). A 3D splat can also be brought closer, as a player pinches it: closer. Then look({picture: true}) shows it turned. Gives back {ok, turnedFromStart, closer, seen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"turnedFromStart":{},"seen":{},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (minus: to the left)'}, {name: 'up', type: 'number', does: 'degrees to tip it, as dragging up does (minus: as dragging down)'}, {name: 'closer', type: 'number', does: 'a 3D splat only (8 Dec 2026): how many times closer to come, as pinching does: 2 is twice as close, 0.5 twice as far (from half as close to 2.5 times as close as it starts)'}],
       run: async ({right, up, closer}) => { const it = typeof vw !== 'undefined' && vw && vw.items[vw.i]; if (!it || !it.draw) return {ok: false, error: 'the big view is not showing a 3D model that can be turned here: hold one, then viewBig()'};
         if (closer != null && closer !== '') { if (!it.zoomBy) return {ok: false, error: 'only a 3D splat can be brought closer here'}; if (!(+closer > 0)) return {ok: false, error: 'closer: a number over 0 (2: twice as close)'}; it.zoomBy(+closer); }
         it.turn.yaw -= (+right || 0) * Math.PI / 180; it.turn.pitch = Math.max(-1.6, Math.min(1.6, it.turn.pitch - (+up || 0) * Math.PI / 180)); it.draw(); await wait(60); await until(() => !it.busy, 8000);
