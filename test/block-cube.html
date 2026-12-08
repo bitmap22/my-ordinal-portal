@@ -3133,7 +3133,7 @@ const VOX = (() => {
     if (!M.nt) return null;
     const T = {groups: new Map([[-1, {p: Float32Array.from(M.P), n: Float32Array.from(M.N), u: new Float32Array(M.nt * 6), k: Float32Array.from(M.K)}]]), lo: M.lo, hi: M.hi};
     if (sc > 1) T.shrunk = {from, to: M.nt, cube: sc};
-    return T;
+    T.vox = true; return T;
   }
   return {sig, read, info, tris};
 })();
@@ -3151,14 +3151,18 @@ async function voxSides(key, u) {
   return v;
 }
 // a 3D model file that is not glTF: a voxel model, an OBJ or an STL, each read by its own reader
-const meshTris = u8 => VOX.sig(u8) ? VOX.tris(u8, MDL_MAXT) : objLike(u8) ? objTris(u8) : stlTris(u8);
+// (8 Dec 2026, Sun Wukong: a detailed voxel model needs more than the 20,000 triangles other models get) a voxel model's faces are flat
+// patches of one colour, with no pictures on them, cheap to draw: one is drawn from up to VOX_MAXT triangles, three times as many, so
+// its detail stays sharp; over that, from its blockier lighter copy (see VOX)
+const VOX_MAXT = 60000;
+const meshTris = u8 => VOX.sig(u8) ? VOX.tris(u8, VOX_MAXT) : objLike(u8) ? objTris(u8) : stlTris(u8);
 // every 3D model is drawn from at most MDL_MAXT triangles, so a big one never pauses the game. A bigger model is drawn from a lighter
 // copy: its corners that fall in the same small cube of space are joined into one, at their middle, and a triangle left with no
 // size goes. Its shape stays (only details smaller than one of those cubes are lost); each corner keeps its own normal, colour and
 // texture place. The cubes are made as small as they can be while the copy stays within MDL_MAXT.
 const MDL_MAXT = 20000;
 async function mdlShrink(T) {
-  if (!T) return T;
+  if (!T || T.vox) return T;   // (8 Dec 2026: a voxel model keeps its own limit, see VOX_MAXT)
   let tot = 0; for (const G of T.groups.values()) tot += G.p.length / 9; if (tot <= MDL_MAXT) return T;
   const ex = Math.max(T.hi[0] - T.lo[0], T.hi[1] - T.lo[1], T.hi[2] - T.lo[2]) || 1, rest = () => new Promise(r => setTimeout(r));
   const cluster = async (R, build) => {   // (each corner's cube; with build, the lighter copy itself)
