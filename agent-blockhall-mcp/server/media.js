@@ -80,6 +80,7 @@
     if (a.startsWith('ID3') || (u[0] === 0xff && (u[1] & 0xe0) === 0xe0 && (u[1] & 0x06) !== 0)) return {type: 'audio/mpeg', name: 'MP3'};
     if (u[0] === 0xff && (u[1] & 0xf6) === 0xf0) return {type: 'audio/aac', name: 'AAC'};
     if (a.startsWith('glTF')) return {type: 'model/gltf-binary', name: 'glTF (binary)'};
+    if (a.startsWith('VOX ') && a.slice(8, 12) === 'MAIN') return {type: 'model/x-vox', name: 'voxel model (MagicaVoxel .vox)'};   // (8 Dec 2026: named only, not read in detail; model/x-vox is a name for it here, not a label anyone inscribes with)
     if (a.startsWith('%PDF')) return {type: 'application/pdf', name: 'PDF'};
     if (a.startsWith('wOFF')) return {type: 'font/woff', name: 'WOFF'};
     if (a.startsWith('wOF2')) return {type: 'font/woff2', name: 'WOFF2'};
