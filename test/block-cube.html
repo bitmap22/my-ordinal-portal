@@ -2811,7 +2811,7 @@ function mdlAnimDraw2(A, cv, o, X, VP, B = A) {
   if (!A.still || !U.sent) for (const d of U.D) { g.bindBuffer(g.ARRAY_BUFFER, d.b.p); g.bufferData(g.ARRAY_BUFFER, d.G.p, g.DYNAMIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, d.b.n); g.bufferData(g.ARRAY_BUFFER, d.G.nm, g.DYNAMIC_DRAW); }   // (5 Dec 2026: one with no moves of its own sends its shapes once: only the view of it changes)
   U.sent = true;
   const shade = (A.still ? false : U.f++ % 4 === 0) || !X.sOk || X.sFor !== A ? true : false; X.sFor = A;   // (its shadow, seen from straight above, is the same however it is turned: made once for one with no moves)
-  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, A.gltf !== false, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, B.lo, B.hi, cv.width, cv, {shade});
+  mdlRender2(X, {materials: A.mats, textures: A.tj, samplers: A.sj}, A.gltf !== false, U.D, A.tx2, U.cache, {VP, eye: VP.eye, s: VP.s, up: VP.up, bk: VP.bk}, B.lo, B.hi, cv.width, cv, o && o.holo ? {shade: false, bg: 'none'} : {shade});   // (o.holo, 9 Dec 2026: the hologram's way, as its still models are drawn: no floor shadow, no backdrop, for on a hologram black is nothing)
 }
 function mdlAnimFree2(A) { const U = A && A.gpu2; if (!U) return; A.gpu2 = null; if (U.g.isContextLost()) return; for (const d of U.D) for (const b of Object.values(d.b)) U.g.deleteBuffer(b); for (const t of U.cache.values()) if (t) U.g.deleteTexture(t); }
 // the model's parts: its JSON, its data buffers, and each accessor read as numbers (with its own layout)
@@ -16951,6 +16951,7 @@ window.__panoOn = () => PANO.on();
    For hologram fans (a spinning bar of LEDs) and LED spheres. Off unless it is turned on in settings (OFF / FAN / SPHERE). Then a
    picture or a 3D model in the art view or in VIEW BIG gets HOLOGRAM, which shows exactly what the device will play, made here (9 Dec
    2026, bitmap22: "support all we can for fans": a voxel model and a 3D splat too, a splat drawn by the hall's own splat drawer, SPL;
+   a 3D model with moves of its own plays them as it turns, each for about 4 seconds, then the next, as its tablet plays them;
    and a BRC-420 2D character, which walks by itself, "a little auto move script": on a fan round a square, facing the way it walks
    and stopping a moment at each corner, its own moves played, pixel-sharp; on a sphere round the ball's middle, once in 12 seconds):
    - a fan: a square on pure black (black is "off" on a fan, so the piece floats), the piece inside the circle the blades sweep
@@ -17031,7 +17032,17 @@ const HOLO = (() => {
   }
   // (9 Dec 2026) one view of a 3D splat, as mShot gives one of a model: drawn by the hall's own splat drawer (SPL), clear around it
   function sShot(yaw, S, to) { if (to.width !== S || to.height !== S) { to.width = to.height = S; } if (!SPL.draw(H.sp, to, {yaw, pitch: 0})) to.getContext('2d').clearRect(0, 0, S, S); }
-  const vShot = (yaw, S, to) => H.sp ? sShot(yaw, S, to) : mShot(H.P, yaw, 0, S, to);   // (a sphere's two views: a splat's or a model's)
+  // (9 Dec 2026) a model with moves of its own: each move for about 4 seconds (whole times over), then the next, as its tablet plays them;
+  // posed at time t and drawn as mShot draws a still one, framed round where it is (one that walks, walks on the spot)
+  const aSpan = a => a.dur * Math.max(1, Math.ceil(4 / a.dur));
+  function aAt(A, t) { const tot = A.anims.reduce((n, a) => n + aSpan(a), 0) || 1; let u = ((t % tot) + tot) % tot; for (let ai = 0; ai < A.anims.length; ai++) { const sp = aSpan(A.anims[ai]); if (u < sp || ai === A.anims.length - 1) return {ai, tt: u % A.anims[ai].dur}; u -= sp; } return {ai: 0, tt: 0}; }
+  function aShot(t, yaw, S, to) {
+    const A = H.A, X = mdlCtx2('gho'); if (!A || !X) return; const {ai, tt} = aAt(A, t); mdlAnimPose(A, ai, tt);
+    const WB = mdlWalkBox(A), B = WB && mdlWalkAt(A, H.aw || (H.aw = Object.assign({}, WB.walk, {c: null}))) || A;
+    if (to.width !== S || to.height !== S) { to.width = to.height = S; }
+    mdlAnimDraw2(A, to, {holo: true}, X, mdlCam(B.lo, B.hi, {yaw, pitch: 0, round: true}, A.R), B);
+  }
+  const vShot = (yaw, S, to) => H.sp ? sShot(yaw, S, to) : H.A ? aShot(H.tNow || 0, yaw, S, to) : mShot(H.P, yaw, 0, S, to);   // (a sphere's two views: a splat's, a moving model's (at the same moment) or a still one's)
   function mFree(P) {
     if (!P) return; const g = P.X.g; if (g.isContextLost()) return;
     for (const d of P.D) for (const b of Object.values(d.b)) g.deleteBuffer(b); for (const t of P.cache.values()) if (t) g.deleteTexture(t);
@@ -17104,9 +17115,12 @@ const HOLO = (() => {
       const M = Math.min(2048, Math.ceil(S * FILL)); mShot(H.P, 2 * Math.PI * ((t % SPIN) / SPIN), 0, M, mcv);   // (drawn at the size it is shown: never enlarged)
       const d = S * FILL; x.drawImage(mcv, (S - d) / 2, (S - d) / 2, d, d);
     } else if (H.walker) {   // (9 Dec 2026) a BRC-420 2D character walking round a square, its whole self always inside the circle
-      const C = H.walker, c = C.config, R = S * FILL / 2, h = c.fh * walkK(S * .28, c.fh), w = c.fw * h / c.fh, a = Math.max(0, (R - Math.hypot(w, h) / 2) / Math.SQRT2);
+      const C = H.walker, c = C.config, R = S * FILL / 2, h = c.fh * walkK(S * .32, c.fh), w = c.fw * h / c.fh, a = Math.max(0, (R - Math.hypot(w, h) / 2) / Math.SQRT2);
       const st = walkAt(t), P = [[-a, a], [a, a], [a, -a], [-a, -a]], p0 = P[st.side], p1 = P[(st.side + 1) % 4], bob = st.moving ? Math.sin(st.clock * Math.PI * 8) * Math.max(1, h / 80) : 0;
       walkDraw(x, C, S / 2 + p0[0] + (p1[0] - p0[0]) * st.p, S / 2 + p0[1] + (p1[1] - p0[1]) * st.p + bob, h, st.dir, st.moving, st.clock);
+    } else if (H.A) {   // (9 Dec 2026) a 3D model playing its own moves as it turns
+      const M = Math.min(2048, Math.ceil(S * FILL)); aShot(t, 2 * Math.PI * ((t % SPIN) / SPIN), M, mcv);
+      const d = S * FILL; x.drawImage(mcv, (S - d) / 2, (S - d) / 2, d, d);
     } else if (H.sp) {   // (9 Dec 2026) a 3D splat, turning as a model does
       const M = Math.min(2048, Math.ceil(S * FILL)); sShot(2 * Math.PI * ((t % SPIN) / SPIN), M, mcv);
       const d = S * FILL; x.drawImage(mcv, (S - d) / 2, (S - d) / 2, d, d);
@@ -17201,7 +17215,7 @@ const HOLO = (() => {
       g.uniform1i(L.mode, 1); g.uniform1f(L.shift, Math.round(th / (2 * Math.PI) * W) / W);   // (it turns the way the Earth does)
     } else {
       const S = Math.min(2048, Math.max(256, Math.ceil(W * .7)));   // (each view with twice the detail the map holds at its middle)
-      const key = th + '|' + S + '|' + (H.anim ? H.anim.ver : 0), who = H.P || H.sp; if (SG.vkey !== key || SG.vP !== who) { vShot(th, S, mvF); vShot(th + Math.PI, S, mvB); sgTex(0, mvF, true); sgTex(1, mvB, true); SG.vkey = key; SG.vP = who; } SG.wrapOk = false;   // (the two views drawn once for each turn and size)
+      const key = th + '|' + S + '|' + (H.anim ? H.anim.ver : 0) + (H.A ? '|' + (H.tNow || 0) : ''), who = H.P || H.sp || H.A; if (SG.vkey !== key || SG.vP !== who) { vShot(th, S, mvF); vShot(th + Math.PI, S, mvB); sgTex(0, mvF, true); sgTex(1, mvB, true); SG.vkey = key; SG.vP = who; } SG.wrapOk = false;   // (the two views drawn once for each turn and size)
       g.uniform1i(L.mode, 0); g.uniform1f(L.lod, Math.max(0, Math.log2((S * SEE / 2) / (W / (2 * Math.PI)))));
     }
     if (c.width !== W || c.height !== Hh) { c.width = W; c.height = Hh; }
@@ -17239,10 +17253,10 @@ const HOLO = (() => {
   /* ---- the preview, live ---- */
   function frame() {
     H.raf = 0; if (!H.on) return;
-    const t = (performance.now() - H.t0) / 1000, S = $c.width, x = $c.getContext('2d'); animSoon(t);
+    const t = (performance.now() - H.t0) / 1000, S = $c.width, x = $c.getContext('2d'); animSoon(t); H.tNow = t;
     if (!H.busy) {
       if (H.mode === 'fan') fanDraw(x, S, t);
-      else if (H.P || H.wrap || H.sp || H.walker) { if (t - H.mapT >= 1 / 30 || t < H.mapT || (H.anim && H.anim.ver !== H.mapV)) { H.mapV = H.anim ? H.anim.ver : 0; H.mapT = t; const th = 2 * Math.PI * ((t % SPIN) / SPIN), I = previewMap(th); if (I) { H.map = I; const c = sphereAt(I.width, I.height, th); if (c) { if ($m.width !== c.width) $m.width = c.width; if ($m.height !== c.height) $m.height = c.height; $m.getContext('2d').drawImage(c, 0, 0); } } }
+      else if (H.P || H.wrap || H.sp || H.walker || H.A) { if (t - H.mapT >= 1 / 30 || t < H.mapT || (H.anim && H.anim.ver !== H.mapV)) { H.mapV = H.anim ? H.anim.ver : 0; H.mapT = t; const th = 2 * Math.PI * ((t % SPIN) / SPIN), I = previewMap(th); if (I) { H.map = I; const c = sphereAt(I.width, I.height, th); if (c) { if ($m.width !== c.width) $m.width = c.width; if ($m.height !== c.height) $m.height = c.height; $m.getContext('2d').drawImage(c, 0, 0); } } }
         if (H.map) ballDraw(x, S, Math.PI); }   // (the ball seen from the front: the map's middle; beside it, the map as it will be saved)
     }
     H.raf = requestAnimationFrame(frame);
@@ -17299,7 +17313,14 @@ const HOLO = (() => {
       } else {
         const sp = SPL.sig(src.bytes) ? await SPL.read(src.bytes).catch(() => null) : null;   // (9 Dec 2026: a 3D splat, glTF or SPZ: drawn by the hall's own splat drawer)
         if (sp && sp.why) { if (my === H.gen) { say('NOT MADE: A 3D SPLAT THE HALL DOES NOT DRAW (' + String(sp.why).toUpperCase() + ')'); H.busy = 'no'; bar(); } return false; }
-        if (sp) H.sp = sp; else { H.P = await mPrep(src.bytes); if (!H.P) throw new Error('no model'); }
+        if (sp) H.sp = sp;
+        else {
+          if (mdlMoving(src.bytes)) {   // (9 Dec 2026: its moves played, from its own copy, so the tablet's player and this never share one)
+            const A = await mdlAnim(src.bytes.slice()).catch(() => null);
+            if (A && !A.big) H.A = A; else H.calm = A && A.big ? 'IT MOVES BY ITSELF, BUT IT IS TOO BIG TO PLAY ITS MOVES HERE (OVER ' + MDL_MAXT.toLocaleString('en-GB') + ' TRIANGLES): IT TURNS' : 'ITS MOVES COULD NOT BE PLAYED HERE: IT TURNS';
+          }
+          if (!H.A) { H.P = await mPrep(src.bytes); if (!H.P) throw new Error('no model'); }
+        }
       }
       H.map = null; H.mapT = -1;
     } catch (e) { if (my === H.gen) { say('IT COULD NOT BE READ'); H.busy = 'no'; bar(); } return false; }
@@ -17312,7 +17333,7 @@ const HOLO = (() => {
     H.gen++; H.on = false; box.classList.remove('on'); liveOff();
     if (H.raf) cancelAnimationFrame(H.raf); H.raf = 0;
     if (H.anim) { try { H.anim.dec.close(); } catch (e) {} if (H.anim.frame) H.anim.frame.close(); } H.anim = null; H.calm = ''; H.faceCv = null;
-    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.walker = null; H.src = null; H.busy = ''; say('');
+    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.walker = null; if (H.A) mdlAnimFree(H.A); H.A = null; H.aw = null; H.src = null; H.busy = ''; say('');
   }
   addEventListener('resize', () => { if (H.on) fit(); });
   window.__holoOn = () => H.on;
@@ -17393,7 +17414,7 @@ const HOLO = (() => {
         const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (!b) throw new Error('no picture'); saveBlob(b, name + '.png'); say('SAVED: ' + name + '.png'); return name + '.png';
       }
       const A = H.anim, N = SPIN * FPS;   // (one full turn: on a fan everything turns now, a picture on its cube or ball, 9 Dec 2026)
-      const draw = async (x, i, n, fps) => { if (A) await animAt(i / (fps || FPS)); if (sph) { const m = sphereAt(W, Hh, 2 * Math.PI * i / (n || N)); if (!m) throw new Error('no graphics card drawing here'); x.drawImage(m, 0, 0); } else fanDraw(x, W, i * SPIN / (n || N)); };
+      const draw = async (x, i, n, fps) => { if (A) await animAt(i / (fps || FPS)); H.tNow = i / (fps || FPS); if (sph) { const m = sphereAt(W, Hh, 2 * Math.PI * i / (n || N)); if (!m) throw new Error('no graphics card drawing here'); x.drawImage(m, 0, 0); } else fanDraw(x, W, i * SPIN / (n || N)); };
       const prog = p => { if (my === H.gen) say('MAKING THE VIDEO · ' + Math.round(p * 100) + '%'); };
       let b = await mp4(W, Hh, N, (x, i) => draw(x, i, N, FPS), prog), ext = 'mp4';
       if (!b) {   // (no H.264 here: a GIF, 20 frames a second (a GIF counts time in hundredths: 5 each, so one turn is exactly 12 seconds), at most 1024 across)
@@ -17413,10 +17434,10 @@ const HOLO = (() => {
     const sph = H.mode === 'sphere', [W, Hh] = sph ? SPH_SIZES[H.sph] : [FAN_SIZES[H.fan], FAN_SIZES[H.fan]];
     return {open: true, device: H.mode, piece: H.src && {id: H.src.id, kind: H.src.kind === 'pic' ? 'picture' : H.walker ? 'BRC-420 2D ' + (H.walker.type || 'character') + (H.walker.name ? ' (' + H.walker.name + ')' : '') : H.sp ? '3D splat' : '3D model', type: H.src.ct || null},
       size: W + '×' + Hh, mirror: sph ? H.mirror : undefined, flip: sph ? H.flip : undefined, busy: H.busy || null, status: $y.textContent || null,
-      moving: H.anim ? {frames: H.anim.n, seconds: Math.round(H.anim.tot) / 1000} : null, note: H.calm || null,
+      moving: H.anim ? {frames: H.anim.n, seconds: Math.round(H.anim.tot) / 1000} : null, moves: H.A ? {count: H.A.anims.length, names: H.A.anims.map(a => a.name).filter(Boolean).slice(0, 24), each: 'played for about 4 seconds (whole times over), then the next'} : undefined, note: H.calm || null,
       shows: H.walker ? (sph ? 'the 2D character walking by itself round the ball\'s middle, once in 12 seconds, facing the way it walks, its own moves played, its dots kept sharp' : 'the 2D character walking by itself round a square inside the circle the fan sweeps (right, up, left, down, stopping a moment at each corner), once round in 12 seconds, facing the way it walks, its own moves played, pixel-sharp, on pure black')
-        : sph ? (H.src.kind === 'pic' && H.wrap ? 'the picture wrapped round the whole ball as it is (it is twice as wide as tall, the shape sphere pictures are made in), the ball turning once in 12 seconds' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)' : 'the 3D ' + (H.sp ? 'splat' : 'model drawn solid') + ', floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)')
-        : (H.src.kind === 'pic' && !H.P ? 'the picture wrapped round a ball (it is twice as wide as tall, the shape made for a sphere), turning once in 12 seconds as on a sphere, on pure black, inside the circle the fan sweeps' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces' + (H.anim ? ' (playing on them)' : '') + ', turning once in 12 seconds, on pure black, inside the circle the fan sweeps' : 'the 3D ' + (H.sp ? 'splat' : 'model') + ' turning once in 12 seconds, on pure black, inside the circle the fan sweeps')};
+        : sph ? (H.src.kind === 'pic' && H.wrap ? 'the picture wrapped round the whole ball as it is (it is twice as wide as tall, the shape sphere pictures are made in), the ball turning once in 12 seconds' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)' : 'the 3D ' + (H.sp ? 'splat' : H.A ? 'model playing its own moves, drawn solid' : 'model drawn solid') + ', floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)')
+        : (H.src.kind === 'pic' && !H.P ? 'the picture wrapped round a ball (it is twice as wide as tall, the shape made for a sphere), turning once in 12 seconds as on a sphere, on pure black, inside the circle the fan sweeps' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces' + (H.anim ? ' (playing on them)' : '') + ', turning once in 12 seconds, on pure black, inside the circle the fan sweeps' : 'the 3D ' + (H.sp ? 'splat' : H.A ? 'model playing its own moves' : 'model') + ' turning once in 12 seconds, on pure black, inside the circle the fan sweeps')};
   }
   function set(o) {
     if (!H.on || H.busy) return info();
