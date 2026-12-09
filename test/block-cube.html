@@ -795,7 +795,7 @@ const SRC = {
       if (!sum.length) throw new Error('empty');
       const txs = sum.map((t, i) => ({id: t.txid, fee: t.fee, vsize: t.vsize, value: t.value || 0, rate: t.rate || (t.vsize ? t.fee / t.vsize : 0), idx: i, insc: tagged(t.flags)}));
       const pn = v1 && v1.extras && v1.extras.pool && v1.extras.pool.name;
-      return {height: h, hash, time: meta.timestamp, diff: meta.difficulty, size: meta.size, weight: meta.weight, count: meta.tx_count || txs.length, txs, fees: true, pool: pn && !/^unknown$/i.test(pn) ? pn : null};
+      return {height: h, hash, time: meta.timestamp, diff: meta.difficulty, bits: meta.bits, size: meta.size, weight: meta.weight, count: meta.tx_count || txs.length, txs, fees: true, pool: pn && !/^unknown$/i.test(pn) ? pn : null};
     }
   },
   ord: {
@@ -807,12 +807,12 @@ const SRC = {
       const info = await (await fetchT(b + '/r/blockinfo/' + h)).json();
       let blk = null;
       try { blk = await (await fetchT(b + '/block/' + h, {headers: {Accept: 'application/json'}}, 120000)).json(); } catch (e) {}   // (ordinals.com has switched this off)
-      if (!blk || !blk.transactions || !blk.transactions.length) return rawListed(h, info.hash, b, {time: info.timestamp, diff: info.difficulty, size: info.total_size, weight: info.total_weight, count: info.transaction_count});
+      if (!blk || !blk.transactions || !blk.transactions.length) return rawListed(h, info.hash, b, {time: info.timestamp, diff: info.difficulty, bits: info.bits, size: info.total_size, weight: info.total_weight, count: info.transaction_count});
       const raw = blk.transactions, n = raw ? raw.length : 0;
       if (!n || (info.transaction_count && info.transaction_count !== n)) throw new Error('bad block');
       // the chain itself does not list each transaction's fee, so fee rates are unknown here
       const txs = raw.map((tx, i) => { let v = 0; for (const o of tx.output) v += o.value; return {id: null, fee: -1, vsize: txWeight(tx) / 4, value: v, rate: -1, idx: i, raw: tx}; });
-      return {height: h, hash: info.hash || blk.hash, time: info.timestamp, diff: info.difficulty, size: info.total_size, weight: info.total_weight, count: n, txs, fees: false};
+      return {height: h, hash: info.hash || blk.hash, time: info.timestamp, diff: info.difficulty, bits: info.bits, size: info.total_size, weight: info.total_weight, count: n, txs, fees: false};
     }
   }
 };
@@ -823,7 +823,7 @@ SRC.esplora = {
     const hash = (await (await fetchT(b + '/api/block-height/' + h)).text()).trim();
     if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('bad hash');
     const meta = await (await fetchT(b + '/api/block/' + hash)).json();
-    return rawListed(h, hash, b, {time: meta.timestamp, diff: meta.difficulty, size: meta.size, weight: meta.weight, count: meta.tx_count});
+    return rawListed(h, hash, b, {time: meta.timestamp, diff: meta.difficulty, bits: meta.bits, size: meta.size, weight: meta.weight, count: meta.tx_count});
   }
 };
 // a block listed from its raw bytes: each transaction's ID, size and value (no fees: those need the coins it spends)
@@ -834,7 +834,7 @@ async function rawListed(h, hash, pref, m) {
   const txs = await rawList(X);
   if (!txs.length || (m.count && m.count !== txs.length)) throw new Error('bad block');
   if (!hash) hash = await rawHash(X.subarray(0, 80));
-  return {height: h, hash, time: m.time, diff: m.diff, size: m.size || X.length, weight: m.weight, count: txs.length, txs, fees: false, bytes: X};
+  return {height: h, hash, time: m.time, diff: m.diff, bits: m.bits > 0 ? m.bits : (X[72] | X[73] << 8 | X[74] << 16 | X[75] << 24) >>> 0, size: m.size || X.length, weight: m.weight, count: txs.length, txs, fees: false, bytes: X};
 }
 const HEX2 = Array.from({length: 256}, (_, i) => i.toString(16).padStart(2, '0'));
 async function rawHash(u) { const d = await crypto.subtle.digest('SHA-256', await crypto.subtle.digest('SHA-256', u)); return Array.from(new Uint8Array(d).reverse(), b => HEX2[b]).join(''); }
@@ -1600,6 +1600,10 @@ function pushes(s, a, b) {
   }
   return o;
 }
+// (9 Dec 2026) the bytes ord counts OP_1NEGATE and OP_1..OP_16 as pushing; and the most of an inscription's properties (its title
+// and traits) kept while its block is read: more than that is left to ordinals.com's own reading (see ordProps)
+const pnBytes = op => op >= 0x51 && op <= 0x60 ? new Uint8Array([op - 0x50]) : op === 0x4f ? new Uint8Array([0x81]) : null;
+const PROPS_MAX = 262144;
 // RUNES. A rune message (a runestone) is read the way ord reads it: ord is the Runes reference, and every rule here is its own
 // (its runestone.rs, message.rs, varint.rs, tag.rs, flag.rs, rune_id.rs and edict.rs). A message that breaks a rule is a
 // broken one (ord calls it a cenotaph): nothing it asks for happens, and any runes its transaction spends are burned.
@@ -2014,11 +2018,17 @@ async function scanBytes(X, h) {
           }
           if (tag !== 'ord') continue;
           let j = k + 3, ct = '', enc = false, par = false, del = false, dg = null, pn = false; const body = [];
+          let pr = null, prN = 0, pe = null;   // (9 Dec 2026) ord's properties (its title and traits): tag 17, in pieces joined in order; tag 19, how they are squashed
           while (j < P.length && P[j][0] !== 0x68) {
             const [op, d] = P[j];
             if (op === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) if (P[j][1]) body.push(P[j][1]); break; }
             const tg = d && d.length === 1 ? d[0] : op >= 0x51 && op <= 0x60 ? (pn = true, op - 0x50) : -1, v = P[j + 1] && P[j + 1][1];
             if (tg === 1 && v) ct = U8D.decode(v).slice(0, 80); else if (tg === 3) par = true; else if (tg === 9) enc = true; else if (tg === 11) { del = true; dg = delId(v); }
+            else if ((tg === 17 || tg === 19) && j + 1 < P.length) {
+              const w = v || pnBytes(P[j + 1][0]);   // (ord counts OP_1NEGATE and OP_1..OP_16 as pushes too)
+              if (w && tg === 17) { prN += w.length; if (prN <= PROPS_MAX) (pr || (pr = [])).push(w); }
+              else if (w && pe === null) pe = L1D.decode(w);
+            }
             j += 2;
           }
           k = j;
@@ -2029,7 +2039,7 @@ async function scanBytes(X, h) {
           if (del) r.dele = true;
           if (/html/.test(ty) && !del && !r.word) r.word = {k: 'html', a: 'HTML', b: ''};
           if (!del && !r.word) { const fw = fileWord(ct); if (fw) r.word = fw; }   // (another kind of file: a logo for its kind, from its type alone)   // (an HTML page: its box says so, in matrix green; the page is never run)
-          r.ins.push({i: ei++, ct: ty || (del ? 'delegate (shows another inscription)' : 'unknown'), par, del, dg});   // (dg: the inscription a delegate shows, from its own tag)
+          r.ins.push({i: ei++, ct: ty || (del ? 'delegate (shows another inscription)' : 'unknown'), par, del, dg, pr: pr ? (prN <= PROPS_MAX ? catB(pr) : 0) : null, pe});   // (dg: the inscription a delegate shows, from its own tag. pr: its properties' bytes, 0 when too big to keep, null when it has none)
           const bl = body.reduce((n, x) => n + x.length, 0);
           // the words, for painting: the first text-like inscription in the transaction
           if (!enc && !del && bl && !r.word && !/^image\//.test(ty) && (/^text\/(plain|markdown)/.test(ty) || /json/.test(ty))) {
@@ -6044,12 +6054,24 @@ function firstSat(h) {
   for (let e = 0; e < E; e++) s += EPOCH * subsidy(e * EPOCH);
   return s + (h - E * EPOCH) * subsidy(h);
 }
-function satLine(h) {
+function satLine(h, luck) {
   if (!(h >= 0)) return '';
   const rar = h === 0 ? 'mythic' : h % CYCLE === 0 ? 'legendary' : h % EPOCH === 0 ? 'epic' : h % PERIOD === 0 ? 'rare' : 'uncommon';
   return `◉ first new sat <b>${fmt(firstSat(h))}</b> · ${Math.floor(h / CYCLE)}°${h % EPOCH}′${h % PERIOD}″0‴ · <b>${rar}</b>` +
-    (subsidy(h) ? ` · ${(subsidy(h) / 1e8).toString()} BTC of new sats` : '');
+    (luck != null ? ` · luck <b>${luck}</b> (1 in ${luckOdds(luck)})` : '') + (subsidy(h) ? ` · ${(subsidy(h) / 1e8).toString()} BTC of new sats` : '');
 }
+// (9 Dec 2026) A BLOCK'S LUCK, as ord works it out for the block's first sat (ord 0.28: its sat.rs, Sat::luck): how many more zero
+// bits the block's hash starts with than its target asks for. Each one halves the odds: luck 3 is 1 in 8 (block 0's is 11, 1 in
+// 2,048). From the block's own hash and target (its "bits"); null when they are not known here, never guessed
+function blockLuck(hash, bits) {
+  if (!/^[0-9a-f]{64}$/.test(String(hash || '')) || !(bits > 0)) return null;
+  const ex = bits >>> 24, man = bits & 0xffffff; if (man > 0x7fffff) return null;   // (ord: a mantissa with its sign bit set is a target of 0, and no luck)
+  const T = ex <= 3 ? BigInt(man >>> (8 * (3 - ex))) : BigInt(man) << BigInt(8 * (ex - 3)), H = BigInt('0x' + hash);
+  if (T <= 0n || T >= 1n << 256n) return null;
+  const lz = n => n === 0n ? 256 : 256 - n.toString(2).length, d = lz(H) - lz(T);   // (leading zero bits of a 256-bit number)
+  return d >= 0 ? d : null;
+}
+const luckOdds = n => (1n << BigInt(n)).toLocaleString('en-US');
 
 /* ---------- parcel types: a row bottom left, hover one (or tap it) to light up just those parcels ---------- */
 const $kinds = document.getElementById('kinds'), $kl = document.getElementById('kl');
@@ -6388,7 +6410,7 @@ function head(msg) {
   if (document.body.classList.contains('halv')) $tgt.textContent += ' · HALVING';
   if (document.activeElement !== $h) $h.value = isLive ? (tipH >= 0 ? fmt(tipH + 1 + liveIdx) : '') : want >= 0 ? fmt(want) : mode === 'live' && tipH >= 0 ? fmt(tipH) : '';
   const hNow = mode === 'live' ? (wsLive ? (tipH >= 0 ? tipH + 1 + liveIdx : -1) : tipH) : want;
-  $ot.innerHTML = satLine(hNow);
+  $ot.innerHTML = satLine(hNow, mode === 'block' && cur && cur.height === want ? blockLuck(cur.hash, cur.bits) : null);   // (a mined block's luck: the block not mined yet has none)
   const mb = mode === 'block' && cur && cur.height === want ? (cur.cb || (cur.pool ? {pool: cur.pool, words: ''} : null)) : null;
   $mn.textContent = mb ? '⛏ ' + (mb.pool || 'mined by an unknown pool') + (mb.words ? ' · “' + mb.words + '”' : '') : '';
   if (msg) { $st.textContent = msg; return; }
@@ -8536,9 +8558,12 @@ function rmFacts(B) {
   const tabs = [0, 0, 0, 0]; for (const t of B.txs) { const k = shelfOf(t); tabs[TYPES[k].g]++; }
   const out = [[fmt(B.count || B.txs.length), (B.count || B.txs.length) === 1 ? 'TRANSACTION IN ALL' : 'TRANSACTIONS IN ALL'], [(B.height === 0 ? 'SATOSHI NAKAMOTO' : cb.pool || B.pool || 'UNKNOWN POOL').toUpperCase(), 'MINED IT'],
     [d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'}).toUpperCase(), 'AT ' + d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}) + ' UTC'], [B.size < 1e5 ? fmt(B.size) + ' BYTES' : (B.size / 1e6).toFixed(2) + ' MB', pct(B.weight / 4e6) + ' FULL']];
+  const lk = blockLuck(B.hash, B.bits), szB = out[3];   // (9 Dec 2026) its luck (see blockLuck), on its own board after its size
+  if (lk != null) out.push(['LUCK ' + lk, lk ? '1 IN ' + luckOdds(lk) + ' BLOCKS' : 'NO EXTRA ZEROS IN ITS HASH']);
   if (r.length) out.push([r1(Math.min(...r)) + '–' + r1(Math.max(...r)), 'SAT/VB PAID']);
   for (const g of [0, 3, 1, 2]) if (tabs[g]) out.push([fmt(tabs[g]), 'ON THE ' + CATS[g][0] + ' SHELVES']);   // (in the order the bookcases stand)
   if (out.length + (cb.words ? 2 : 0) > 10) { out[1] = [out[1][0], 'MINED IT · ' + out[2][0] + ' ' + out[2][1]]; out.splice(2, 1); }   // (one board too many: when goes with who)
+  if (lk != null && out.length + (cb.words ? 2 : 0) > 10) { out.splice(out.findIndex(o => o[0] === 'LUCK ' + lk), 1); szB[1] += ' · LUCK ' + lk; }   // (still one too many: its luck goes on its size board, so no shelf's board is lost)
   const f = out.slice(0, cb.words ? 8 : 10).map(([a, b]) => ({a, b}));
   if (cb.words) f.push({a: '“' + cb.words + '”', b: 'THE MINER WROTE', big: 1});   // the miner's whole message, on a board twice as tall
   return f;
@@ -12274,6 +12299,135 @@ function zzzShow(t) {
   const place = () => { const r = $card.getBoundingClientRect(); if (!r.width) return; z.style.left = Math.round(r.right - 70) + 'px'; z.style.top = Math.round(r.top - 34) + 'px'; };   // (just above the tablet's top corner, floating up off it)
   place(); requestAnimationFrame(place); setTimeout(place, 400);
 }
+/* ---------- (9 Dec 2026, bitmap22) TITLES AND TRAITS: ord's properties ----------
+   Since ord 0.24 an inscription can carry its own title and traits (like "background: blue") in its envelope's tag 17, as CBOR,
+   in pieces joined in order. They are read here the way ord reads them (its properties.rs, decoded with minicbor): one map with
+   numbered keys (0 a gallery's list, 1 the title and traits, 2 a gallery's packed transaction ids), a key it does not know skipped;
+   a trait's name may come only once, and its value is true/false, a whole number, null or text. Anything out of place anywhere
+   means no properties at all, as in ord (Properties::from_cbor gives back the empty default). Tag 19 says how they are squashed:
+   "br" (Brotli) can't be opened in a browser (no browser's DecompressionStream does Brotli), anything else means none.
+   Two sources, so truth is truth: the inscription's own bytes (kept from its block's read, else its transaction from ord's on-chain
+   /r/tx), and ordinals.com's own reading (ord is the reference). The words are the inscriber's own: shown tidied by the Family
+   Guard's word list, and to agents as untrusted text (they are on the card). A gallery's list is not shown (for later). */
+const TXT_FATAL = new TextDecoder('utf-8', {fatal: true});
+function ordProps(u) {   // -> {title, traits: [[name, value]], gallery: count} or null (none, or anything out of place)
+  let p = 0;
+  const bad = () => { throw new Error('properties'); };
+  const head = () => {   // one item's start: [major type, value or length (BigInt), -1n for an indefinite length, -2n for a break]
+    if (p >= u.length) bad();
+    const b = u[p++], mt = b >> 5, ai = b & 31; let v;
+    if (ai < 24) v = BigInt(ai);
+    else if (ai <= 27) { const n = 1 << (ai - 24); if (p + n > u.length) bad(); v = 0n; for (let i = 0; i < n; i++) v = v << 8n | BigInt(u[p++]); }
+    else if (ai === 31 && mt >= 2 && mt <= 5) v = -1n;
+    else if (b === 0xff) v = -2n;
+    else bad();
+    return [mt, v];
+  };
+  const peek = () => { if (p >= u.length) bad(); return u[p]; };
+  const len = v => { if (v < 0n || v > BigInt(u.length - p)) bad(); return Number(v); };   // (no list can hold more than the bytes left)
+  const skip = () => {   // one item of any kind, as minicbor skips a field it does not know (indefinite ones too)
+    const [mt, v] = head();
+    if (v === -2n) bad();
+    if (mt === 2 || mt === 3) { if (v === -1n) { while (peek() !== 0xff) { const [m, w] = head(); if (m !== mt || w < 0n) bad(); p += len(w); } p++; } else p += len(v); }
+    else if (mt === 4) { if (v === -1n) { while (peek() !== 0xff) skip(); p++; } else for (let i = len(v); i > 0; i--) skip(); }
+    else if (mt === 5) { if (v === -1n) { while (peek() !== 0xff) { skip(); skip(); } p++; } else for (let i = len(v); i > 0; i--) { skip(); skip(); } }
+    else if (mt === 6) skip();
+  };
+  const u32 = () => { const [mt, v] = head(); if (mt !== 0 || v > 0xffffffffn) bad(); return Number(v); };
+  const text = () => { const [mt, v] = head(); if (mt !== 3) bad(); const n = len(v), s = TXT_FATAL.decode(u.subarray(p, p + n)); p += n; return s; };
+  const bytes = () => { const [mt, v] = head(); if (mt !== 2) bad(); const n = len(v), b = u.subarray(p, p + n); p += n; return b; };
+  const isNull = () => peek() === 0xf6 ? (p++, true) : false;
+  const map = on => { const [mt, v] = head(); if (mt !== 5) bad(); if (v === -1n) { while (peek() !== 0xff) { if (!on(u32())) skip(); } p++; } else for (let i = len(v); i > 0; i--) { if (!on(u32())) skip(); } };
+  const arr = each => { const [mt, v] = head(); if (mt !== 4) bad(); if (v === -1n) { while (peek() !== 0xff) each(); p++; } else for (let i = len(v); i > 0; i--) each(); };
+  const trait = () => {
+    const b = peek(), mt = b >> 5;
+    if (b === 0xf4 || b === 0xf5) { p++; return b === 0xf5; }
+    if (b === 0xf6) { p++; return null; }
+    if (mt === 0 || mt === 1) { const [, v] = head(); const n = mt === 0 ? v : -1n - v; if (n > 9223372036854775807n || n < -9223372036854775808n) bad(); return n; }
+    if (mt === 3) return text();
+    bad();
+  };
+  const traits = () => { const [mt, v] = head(); if (mt !== 5 || v < 0n) bad(); const out = [], seen = new Set(); for (let i = len(v); i > 0; i--) { const k = text(); if (seen.has(k)) bad(); seen.add(k); out.push([k, trait()]); } return out; };
+  const attrs = () => { const A = {title: null, traits: []}; map(k => k === 0 ? (A.title = isNull() ? null : text(), true) : k === 1 ? (A.traits = traits(), true) : false); return A; };
+  const txidHex = b => { let s = ''; for (let i = 31; i >= 0; i--) s += HEX2[b[i]]; return s; };
+  const insId = b => {   // an inscription id: 32 bytes of transaction id, then its index (0 to 4 bytes, little-endian; no 0 at the end unless all 4)
+    if (b.length < 32 || b.length > 36) bad(); const x = b.subarray(32); if (x.length && x.length !== 4 && x[x.length - 1] === 0) bad();
+    let n = 0; for (let i = x.length - 1; i >= 0; i--) n = n * 256 + x[i]; return txidHex(b) + 'i' + n;
+  };
+  const item = () => { const I = {id: null, index: null}; map(k => k === 0 ? (I.id = isNull() ? null : insId(bytes()), true) : k === 1 ? (attrs(), true) : k === 2 ? (I.index = isNull() ? null : u32(), true) : false); return I; };
+  try {
+    let gal = [], A = {title: null, traits: []}, packed = null;
+    map(k => k === 0 ? (gal = [], arr(() => gal.push(item())), true) : k === 1 ? (A = attrs(), true) : k === 2 ? (packed = bytes(), true) : false);
+    if (packed) for (let i = 0; i < gal.length && (i + 1) * 32 <= packed.length; i++) gal[i].id = txidHex(packed.subarray(i * 32)) + 'i' + (gal[i].index || 0);
+    if (gal.some(g => !g.id)) gal = [];
+    return A.title != null || A.traits.length || gal.length ? {title: A.title, traits: A.traits, gallery: gal.length} : null;
+  } catch (e) { return null; }
+}
+// an envelope's tag 17 (its pieces joined) and its first tag 19, as ord takes its fields (pairs before the first empty push at an even place)
+function payProps(pay) {
+  let end = pay.length; for (let i = 0; i < pay.length; i += 2) if (!pay[i].length) { end = i; break; }
+  const pr = []; let pe = null;
+  for (let i = 0; i + 1 < end; i += 2) { const k = pay[i]; if (k.length !== 1) continue; if (k[0] === 17) pr.push(pay[i + 1]); else if (k[0] === 19 && pe === null) pe = L1D.decode(pay[i + 1]); }
+  const n = pr.reduce((a, x) => a + x.length, 0);
+  return {pr: pr.length ? (n <= PROPS_MAX ? catB(pr) : 0) : null, pe};
+}
+// every envelope in one transaction, in ord's order: input by input (its tapscript: the witness's second to last item, or its third to
+// last when the last is an annex), and within a script, one after another
+function txPayloads(b) {
+  let p = 4; const vi = () => { const x = b[p++]; if (x < 253) return x; if (x === 253) { const v = b[p] | b[p + 1] << 8; p += 2; return v; } if (x === 254) { const v = (b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24) >>> 0; p += 4; return v; } throw new Error('bad tx'); };
+  const seg = b[4] === 0 && b[5] !== 0; if (seg) p += 2;
+  const nin = vi(); for (let i = 0; i < nin; i++) { p += 36; const l = vi(); p += l + 4; }
+  const nout = vi(); for (let i = 0; i < nout; i++) { p += 8; const l = vi(); p += l; }
+  const out = [];
+  if (seg) for (let i = 0; i < nin; i++) {
+    const n = vi(), s = []; for (let j = 0; j < n; j++) { const l = vi(); s.push(b.subarray(p, p + l)); p += l; }
+    if (p > b.length) throw new Error('bad tx');
+    const L = s.length, sc = L >= 3 && s[L - 1].length && s[L - 1][0] === 0x50 ? s[L - 3] : L >= 2 ? s[L - 2] : null;
+    if (sc && hasOrd(sc)) for (const pay of envelopes(sc)) out.push(pay);
+  }
+  return out;
+}
+const propsOf = e => !e || e.pr === undefined ? undefined : e.pr === null ? {none: true} : e.pr === 0 ? {big: true} : e.pe !== null ? (e.pe === 'br' ? {squashed: true} : {none: true}) : (ordProps(e.pr) || {none: true});
+const propsJson = j => { const A = j && j.attributes; if (!A || typeof A !== 'object') return {none: true}; const tr = A.traits && typeof A.traits === 'object' ? Object.entries(A.traits) : []; return typeof A.title === 'string' || tr.length ? {title: typeof A.title === 'string' ? A.title : null, traits: tr} : {none: true}; };
+const traitWord = v => v === null ? 'null' : String(v);   // (as ord writes them: true, false, a number, null, the text)
+const propsSame = (a, b) => { if ((a.title || null) !== (b.title || null) || a.traits.length !== b.traits.length) return false; const m = new Map(b.traits.map(([k, v]) => [k, typeof v === 'bigint' ? String(Number(v)) : String(v)])); return a.traits.every(([k, v]) => m.get(k) === (typeof v === 'bigint' ? String(Number(v)) : String(v))); };
+const PROPS = new Map(), PROPS_DONE = new Map();
+// an inscription's title and traits for its card: {rows, title, traits, from} (rows empty when it has none)
+function propsFor(t, id, len) {
+  if (PROPS.has(id)) return PROPS.get(id);
+  const pr = (async () => {
+    let own;   // (undefined: not read here; {none}, {big}, {squashed}, or what was found)
+    const e = t && t.ins && t.id && id.startsWith(t.id + 'i') ? t.ins.find(x => t.id + 'i' + x.i === id) : null;
+    if (e) own = propsOf(e);
+    if (own === undefined && /^[0-9a-f]{64}i\d+$/.test(id) && !(len > 400000)) try {   // (not read with its block: its transaction from ord's on-chain endpoint, small ones only)
+      const hex = await (await ordFetch('/r/tx/' + id.slice(0, 64), 20000)).json(), pays = txPayloads(hexBytes(String(hex))), pay = pays[+id.slice(65)];
+      if (pay) own = propsOf(payProps(pay));
+    } catch (er) {}
+    let ord;   // ordinals.com's reading: asked only when there is something to check, or nothing could be read here
+    const ask = !(own && own.none);
+    if (ask) try { const j = await ordJson('/inscription/' + id); if (j && j.id === id) ord = propsJson(j.properties); } catch (er) {}
+    const found = own && !own.none && !own.big && !own.squashed;
+    let P = null, from = '';
+    const again = ask && ord === undefined;   // (ordinals.com did not answer: shown as it is, and asked again the next time it is picked up)
+    if (found && ord && !ord.none && propsSame(own, ord)) { P = own; from = 'read from its own bytes · ordinals.com agrees'; }
+    else if (found && ord === undefined) { P = own; from = 'read from its own bytes (ordinals.com did not answer)'; }
+    else if (ord && !ord.none) { P = ord; from = found ? 'ordinals.com’s reading (its bytes read differently here)' : own && own.squashed ? 'ordinals.com’s reading (squashed with Brotli, which a browser can’t open)' : own && own.big ? 'ordinals.com’s reading (too big to read here)' : 'ordinals.com’s reading'; }
+    else if (found && ord && ord.none) { P = null; from = ''; }   // (ord finds none: none)
+    else if (own && (own.squashed || own.big)) return {rows: [['title and traits', 'it has them, ' + (own.squashed ? 'squashed with Brotli (a browser can’t open that)' : 'too big to read here') + ' · ordinals.com did not answer: try again later']], title: null, traits: [], from: '', again};   // (there, but not readable now: never shown as none)
+    if (!P) return {rows: [], title: null, traits: [], from: '', again};
+    if (window.FamilyGuard && FamilyGuard.loadWords) try { await FamilyGuard.loadWords(); } catch (er) {}
+    const tidy = s => { s = String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim(); return window.FamilyGuard && FamilyGuard.tidy ? FamilyGuard.tidy(s) : s; };
+    const title = P.title != null ? tidy(P.title).slice(0, 120) : null, traits = P.traits.map(([k, v]) => [tidy(k).slice(0, 40), tidy(traitWord(v)).slice(0, 80)]);
+    const rows = [];
+    if (title) rows.push(['title', title]);
+    if (traits.length) rows.push(['traits', traits.slice(0, 12).map(([k, v]) => k + ': ' + v).join(' · ') + (traits.length > 12 ? ' · +' + (traits.length - 12) + ' more' : '')]);
+    if (rows.length) rows.push(['', 'its title and traits: ' + from]);
+    return {rows, title, traits, from, again};
+  })().catch(() => ({rows: [], title: null, traits: [], from: '', again: true}));
+  PROPS.set(id, pr); pr.then(v => { if (v.again) PROPS.delete(id); else PROPS_DONE.set(id, v); });
+  if (PROPS.size > 3000) { const k = PROPS.keys().next().value; PROPS.delete(k); PROPS_DONE.delete(k); }
+  return pr;
+}
 async function heldInfo(t) {
   if (t._held) return;   // (fetched before: the tablet shows it again)
   t._held = [];
@@ -12317,6 +12471,7 @@ async function heldInfo(t) {
       if (d.delegate) rows.push(['shows', shortA(d.delegate) + ' (a delegate)']);
       if (d.charms && d.charms.length) rows.push(['charms', d.charms.join(', ')]);
       show(rows);
+      propsFor(t, id, d.content_length).then(P => show(P.rows), () => {});   // (9 Dec 2026) its own title and traits, when it has them
     } catch (e) {}
   }
   // (15 Nov 2026) what is in its file, tuned in: the first inscription's file, read from its own bytes
@@ -15966,7 +16121,7 @@ const FEED = (() => {
       : t.gift ? giftRows(it)
       : t.gal ? [['gallery', it.parent ? 'the parent of this collection' : 'piece ' + fmt(F.i) + ' of ' + count({items: {length: C.items.length - 1}, gal: true})]].concat(t.n != null ? [['number', '#' + fmt(t.n)]] : [], t.h != null ? [['made in block', fmt(t.h)]] : [])
       : [['block', fmt(F.h)], ['parcel', t.idx != null ? '#' + fmt(t.idx) : '?'], ['shelf', C.name]];
-    if (it.id) { rows.push(['inscription', it.id]); const K = insKindOf(it.id), ty = (K && K.ct) || (it.of === 1 && t.art && !t.art.mdl && !t.art.spl && t.art.ct) || ''; if (ty) rows.push(['type', ty.split(';')[0]]); if (it.of > 1) rows.push(['in this transaction', (it.j + 1) + ' of ' + it.of]); }
+    if (it.id) { rows.push(['inscription', it.id]); const K = insKindOf(it.id), ty = (K && K.ct) || (it.of === 1 && t.art && !t.art.mdl && !t.art.spl && t.art.ct) || ''; if (ty) rows.push(['type', ty.split(';')[0]]); if (it.of > 1) rows.push(['in this transaction', (it.j + 1) + ' of ' + it.of]); const Pp = PROPS_DONE.get(it.id); if (Pp) rows.push(...Pp.rows); }   // (9 Dec 2026: its title and traits, once read: see facts())
     if (t.word && (t.word.a || t.word.b)) rows.push(['says', [t.word.a, t.word.b].filter(Boolean).join(' · ')]);
     const many = it.of > 1, noTx = t.gal && !(t.fee >= 0);   // (28 Nov 2026: the fee of one of 4 inscriptions in one transaction read as its own; a gallery piece showed "fee -1")
     if (t.value != null && !noTx && !t.gift) rows.push(['moved', btc(t.value)]);   // (a gift's bitcoin is in its own row)
@@ -15985,6 +16140,10 @@ const FEED = (() => {
     const C = F.cats[F.c]; if (!C) return; const it = C.items[F.i], E = vwEsc, {rows, links: L} = sheet(C, it);
     $f.innerHTML = rows.map(([a, b]) => '<div class="r"><span>' + E(a) + '</span><b>' + E(b) + '</b></div>').join('') + '<div class="l">' + L.map(([a, u]) => '<a href="' + E(u) + '" target="_blank" rel="noopener noreferrer">' + E(a) + '</a>').join('') + '</div>';
     $f.scrollTop = 0; $f.classList.add('on'); F.fid = it.id || '';
+    if (it.id && !PROPS_DONE.has(it.id)) { const id = it.id; propsFor(it.t, id).then(P => {   // (9 Dec 2026) its title and traits, read once the facts are open, put in after its other rows
+      const lk = $f.querySelector('.l'); if (!P.rows.length || !lk || !factsOn() || F.fid !== id) return;
+      lk.insertAdjacentHTML('beforebegin', P.rows.map(([a, b]) => '<div class="r"><span>' + E(a) + '</span><b>' + E(b) + '</b></div>').join(''));
+    }, () => {}); }
     if (it.id) { const id = it.id; collections(id).then(L => {   // a parent or a child: its collection as a gallery (asked once the facts are open)
       const row = $f.querySelector('.l'); if (!row || !factsOn() || F.fid !== id || row.querySelector('button')) return;
       L.filter(o => !(F.gal && F.gal.pid === o.p)).reverse().forEach(o => {
@@ -23785,6 +23944,7 @@ function ciData(tab) {
     ['the floor', 'the block\'s middle fee picks the floor: ice (under 1 sat/vB), water (1 to 2), grass (2 to 5), desert (5 to 20), fire (20 to 100), lava storm (100 to 500), plasma (500 and up)'],
     ['the doors', 'one at each end: the block before and the block after; click the number over a door to send it to another block'],
     ['the bitmap sign', 'over each door: the block\'s own bitmap (only its real claim). Little doors glow either side of it when something is built on it (what its holder made on it): click it to see what, one thing at a time'],
+    ['the block\'s luck', 'on a board beside each door (9 Dec 2026): ord\'s luck for the block\'s first sat, how many more zeros (in binary) the block\'s hash starts with than it needed. Each one halves the odds: luck 3 is 1 in 8 blocks, and block 0\'s is 11, 1 in 2,048. Worked out here from the block\'s own hash and target, as ord does; when they are not known, no board'],
     ['the newest block\'s door', 'leads to the common room'],
     ['the house button (top left)', 'goes round: the cube, the block\'s hall, the block as a feed (one thing at a time, like a phone), then the cube again'],
     ['the map ([M])', 'every block, on rings of 2,016 blocks, and where you are: pick a block and WALK IN, or 3D to fly over them']]
@@ -23816,6 +23976,7 @@ function ciData(tab) {
     ['a plain box', 'an ordinary transaction, or a kind with no picture or words of its own']]});
   S.push({t: 'the standards: what each does, and what is shown here', rows: [
     ['Ordinals inscriptions', 'any file written into Bitcoin. Here: pictures, words, 3D models, sound and films are shown; web pages and code are never run (they link to their own page)'],
+    ['titles and traits (ord)', 'since ord 0.24 an inscription can carry its own title and traits (like background: blue) inside it. Here: on its tablet and in the feed\'s facts, read from its own bytes as ord reads them and checked with ordinals.com; squashed ones (Brotli, which a browser can\'t open) are ordinals.com\'s reading. The words are the inscriber\'s own, tidied by the Family Guard. Not yet: a gallery\'s list (ord galleries)'],
     ['BRC-20', 'tokens written as small text notes (deploy, mint, transfer). Here: each note, read by BRC-20’s own rules. Missing: whether a step is within the token’s limits, which needs the whole BRC-20 ledger (more than a page can hold)'],
     ['BRC2.0', 'programs (smart contracts) on BRC-20, from block 912,690. Here: which step it is (deploy, call, transact, withdraw). Missing: what the program does when it runs, which needs the BRC2.0 engine'],
     ['TAP, DMT and NAT', 'tokens as text notes; a DMT mint is made from a block’s own data. Here: each note, from TAP’s start block; NAT mints from block 885,588 are marked not counted (NAT now comes from each block’s reward)'],
@@ -24757,7 +24918,8 @@ window.AgentKit = window.AgentKit || (() => {
     const live = mode === 'live';
     return {showing: text($('tgt')), height: live ? (wsLive && tipH >= 0 ? tipH + 1 + liveIdx : tipH) : want, live, upcoming: live && wsLive ? liveIdx : undefined,
       stats: text($('st')), firstSat: text($('ot')), miner: text($('mn')), view: lens === 'ord' ? 'ordinals' : 'fees', xray: !!xray, keptType: pinK != null ? TYPES[pinK].name : null,
-      parcels: shown.length, blockTime: cur && cur.height === want && cur.timestamp ? iso(cur.timestamp) : undefined, hash: cur && cur.height === want ? cur.id : undefined};
+      parcels: shown.length, blockTime: cur && cur.height === want && (cur.time || cur.timestamp) ? iso(cur.time || cur.timestamp) : undefined, hash: cur && cur.height === want ? cur.hash || cur.id : undefined,
+      luck: (() => { const n = !live && cur && cur.height === want ? blockLuck(cur.hash || cur.id, cur.bits) : null; return n == null ? undefined : {luck: n, odds: '1 in ' + luckOdds(n), what: 'ord’s luck for this block’s first sat: how many more zero bits its hash starts with than its target asks for (each halves the odds)'}; })()};   // (9 Dec 2026; the block's time and hash are its own fields, time and hash)
   }
   function typeCounts() {
     const n = new Array(TYPES.length).fill(0);
