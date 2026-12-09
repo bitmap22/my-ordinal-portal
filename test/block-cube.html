@@ -17032,13 +17032,106 @@ const HOLO = (() => {
   }
   // (9 Dec 2026) one view of a 3D splat, as mShot gives one of a model: drawn by the hall's own splat drawer (SPL), clear around it
   function sShot(yaw, S, to) { if (to.width !== S || to.height !== S) { to.width = to.height = S; } if (!SPL.draw(H.sp, to, {yaw, pitch: 0})) to.getContext('2d').clearRect(0, 0, S, S); }
+  /* ---- (9 Dec 2026, bitmap22: "3D moving avatars (a little auto move script)", "Small idle move") a character with a body skeleton but
+     no moves of its own gets the hall's own little idle move as it turns: it breathes, looks slowly round, shifts its weight, and its
+     arms hang relaxed and sway a little (one made standing with its arms held out, as characters often are, first lowers them to its
+     sides). Its bones are found by their names (as Mixamo, VRM, Unreal, Blender and other tools name them) or, in a VRM file, by its own
+     list of them. The move is written into a copy of its file as a move of its own, 12 seconds long so a saved file loops, and played as
+     any model's moves are; nothing of the file runs. One with no such skeleton only turns (bitmap22: "If the model can't move it stays
+     still", "I mean it rotates"). ---- */
+  const IDLE_S = 12, IDLE_K = 49, DEG = Math.PI / 180;   // (12 seconds, a key every quarter second; its rhythms, 4, 6 and 12 seconds, all fit)
+  const qMul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  const qInv = a => [-a[0], -a[1], -a[2], a[3]], qAx = (v, an) => { const l = Math.hypot(...v) || 1, h = Math.sin(an / 2) / l; return [v[0] * h, v[1] * h, v[2] * h, Math.cos(an / 2)]; };
+  const vCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], vNorm = v => { const l = Math.hypot(...v) || 1; return v.map(e => e / l); };
+  function qOfM(m) {   // the turn in a 4x4 (columns), its scale taken out
+    const c = [0, 1, 2].map(k => vNorm([m[k * 4], m[k * 4 + 1], m[k * 4 + 2]])), [r00, r10, r20] = c[0], [r01, r11, r21] = c[1], [r02, r12, r22] = c[2], tr = r00 + r11 + r22;
+    let q; if (tr > 0) { const S = Math.sqrt(tr + 1) * 2; q = [(r21 - r12) / S, (r02 - r20) / S, (r10 - r01) / S, S / 4]; }
+    else if (r00 > r11 && r00 > r22) { const S = Math.sqrt(1 + r00 - r11 - r22) * 2; q = [S / 4, (r01 + r10) / S, (r02 + r20) / S, (r21 - r12) / S]; }
+    else if (r11 > r22) { const S = Math.sqrt(1 + r11 - r00 - r22) * 2; q = [(r01 + r10) / S, S / 4, (r12 + r21) / S, (r02 - r20) / S]; }
+    else { const S = Math.sqrt(1 + r22 - r00 - r11) * 2; q = [(r02 + r20) / S, (r12 + r21) / S, S / 4, (r10 - r01) / S]; }
+    const l = Math.hypot(...q) || 1; return q.map(e => e / l);
+  }
+  // what a bone is, from its name: {k: hips|spine|chest|neck|head|arm|fore, s: 'l'|'r'|'', i: its number} or null
+  function boneOf(name) {
+    let n = String(name || '').toLowerCase().replace(/^.*:/, '').replace(/^(mixamorig\d*|def|org|mch|bip0*1|j_bip|armature|character|rig)[._ \-]+/, '');   // (a tool's own prefix, only when a mark follows it: "RightArm" keeps its "rig")
+    let s = '', i = 0; const tk = [];
+    for (let k of n.split(/[._ \-]+/).filter(Boolean)) { if (k === 'l' || k === 'left') { s = 'l'; continue; } if (k === 'r' || k === 'right') { s = 'r'; continue; } if (k === 'c' || k === 'end' || k === 'leaf' || k === 'top') { if (k !== 'c') return null; continue; } const d = k.match(/^(\D*)(\d+)$/); if (d) { i = +d[2]; k = d[1]; if (!k) continue; } tk.push(k); }
+    let b = tk.join(''); const lr = b.match(/^(left|right)(.+)$/) || b.match(/^(.+?)(left|right)$/);
+    if (lr) { const sd = lr[1] === 'left' || lr[1] === 'right' ? lr[1] : lr[2]; s = sd === 'left' ? 'l' : 'r'; b = sd === lr[1] ? lr[2] : lr[1]; }
+    const k = /^(hips?|pelvis)$/.test(b) ? 'hips' : /^(spine|abdomen|waist|belly)$/.test(b) ? 'spine' : /^(chest|upperchest|torso|ribcage|thorax)$/.test(b) ? 'chest' : b === 'neck' ? 'neck' : b === 'head' ? 'head'
+      : /^(arm|upperarm|uparm)$/.test(b) ? 'arm' : /^(forearm|lowerarm|lowarm|elbow)$/.test(b) ? 'fore' : /^(hand|wrist|palm)$/.test(b) ? 'hand' : null;
+    return k && ((k === 'arm' || k === 'fore' || k === 'hand') === !!s) ? {k, s, i} : null;
+  }
+  // a copy of its file with the idle move added, or null (no skeleton found that it can move)
+  function idleGlb(bytes) {
+    try {
+      const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(u.buffer, u.byteOffset, u.byteLength), glb = u.length >= 20 && dv.getUint32(0, true) === 0x46546c67;
+      let j = null, binChunk = null;
+      if (glb) { if (!glbOK(u)) return null; for (let p = 12; p + 8 <= u.length;) { const L = dv.getUint32(p, true), T = dv.getUint32(p + 4, true); if (T === 0x4e4f534a) j = JSON.parse(new TextDecoder().decode(u.subarray(p + 8, p + 8 + L))); else if (T === 0x004e4942) binChunk = u.subarray(p, p + 8 + L); p += 8 + L; } }
+      else j = JSON.parse(new TextDecoder().decode(u));
+      if (!j || !j.asset || mdlMovesIn(j).length) return null;
+      const N = j.nodes || []; if (!N.length || N.length > 4096) return null;
+      const par = new Int32Array(N.length).fill(-1); N.forEach((nd, i) => (nd.children || []).forEach(c => { if (c >= 0 && c < N.length && par[c] < 0) par[c] = i; }));
+      const W = new Array(N.length), loc = nd => Array.isArray(nd.matrix) && nd.matrix.length === 16 ? Float32Array.from(nd.matrix) : mdlLocal({translation: nd.translation || [0, 0, 0], rotation: nd.rotation || [0, 0, 0, 1], scale: nd.scale || [1, 1, 1]});
+      const wOf = (i, d = 0) => W[i] || (W[i] = par[i] >= 0 && d < 256 ? mdlMul(wOf(par[i], d + 1), loc(N[i])) : loc(N[i]));
+      // its bones: the file's own list (VRM) first, else by name; one of each (the lowest spine, the highest chest), animated only if posed by turns (not a matrix)
+      const B = {}, put = (k, i, n = 0) => { if (i == null || !(i >= 0 && i < N.length) || Array.isArray(N[i].matrix)) return; const was = B[k]; if (!was || (k === 'chest' ? n > was.n : n < was.n)) B[k] = {i, n}; };
+      const hb = j.extensions && j.extensions.VRMC_vrm && j.extensions.VRMC_vrm.humanoid && j.extensions.VRMC_vrm.humanoid.humanBones, hb0 = j.extensions && j.extensions.VRM && j.extensions.VRM.humanoid && j.extensions.VRM.humanoid.humanBones;
+      const vrm = {hips: 'hips', spine: 'spine', chest: 'chest', upperChest: 'chest', neck: 'neck', head: 'head', leftUpperArm: 'arm.l', rightUpperArm: 'arm.r', leftLowerArm: 'fore.l', rightLowerArm: 'fore.r', leftHand: 'hand.l', rightHand: 'hand.r'};
+      if (hb && typeof hb === 'object') for (const [nm, k] of Object.entries(vrm)) { if (hb[nm]) put(k, hb[nm].node, nm === 'upperChest' ? 1 : 0); }
+      else if (Array.isArray(hb0)) for (const e of hb0) { const k = e && vrm[e.bone]; if (k) put(k, e.node, e.bone === 'upperChest' ? 1 : 0); }
+      else N.forEach((nd, i) => { const b = boneOf(nd.name); if (!b) return; const k = b.s ? b.k + '.' + b.s : b.k; if (b.k === 'spine' || b.k === 'chest') { put('spine', i, b.i + (b.k === 'chest' ? 100 : 0)); put('chest', i, b.i + (b.k === 'chest' ? 100 : 0)); } else put(k, i, b.i); });
+      if (B.chest && B.spine && B.chest.i === B.spine.i) delete B.chest;
+      if (!(B.head || B.neck) || !(B.hips || B.spine || B.chest)) return null;
+      const at = i => { const m = wOf(i); return [m[12], m[13], m[14]]; }, UP = [0, 1, 0];
+      let LAT = [1, 0, 0]; if (B['arm.l'] && B['arm.r']) { const a = at(B['arm.l'].i), b = at(B['arm.r'].i), v = [a[0] - b[0], 0, a[2] - b[2]]; if (Math.hypot(...v) > 1e-6) LAT = vNorm(v); }   // (from its right shoulder to its left)
+      const FWD = vCross(LAT, UP);   // (the way it faces)
+      const tw = (t, p) => Math.sin(2 * Math.PI * t / p);
+      const moves = [];   // [bone, (t) -> its turn in the world, from where it stands]
+      if (B.hips) moves.push([B.hips.i, t => qAx(FWD, 1.2 * DEG * tw(t, 6))]);
+      if (B.spine) moves.push([B.spine.i, t => qAx(LAT, 1.5 * DEG * tw(t, 4))]);
+      if (B.chest) moves.push([B.chest.i, t => qAx(LAT, 2 * DEG * Math.sin(2 * Math.PI * t / 4 - .6))]);
+      if (B.neck) moves.push([B.neck.i, t => qAx(UP, 4 * DEG * tw(t, 12))]);
+      if (B.head) moves.push([B.head.i, t => qMul(qAx(LAT, 2.5 * DEG * tw(t, 6)), qAx(UP, 7 * DEG * Math.sin(2 * Math.PI * t / 12 - .3)))]);
+      for (const sd of ['l', 'r']) {
+        const A = B['arm.' + sd], F = B['fore.' + sd], Hd = B['hand.' + sd]; if (!A) continue;
+        const dir = F ? vNorm(at(F.i).map((e, k) => e - at(A.i)[k])) : null, down = [0, -1, 0];
+        let low = [0, 0, 0, 1];
+        if (dir) { const an = Math.acos(Math.max(-1, Math.min(1, dir[1] * -1))); if (an > 35 * DEG) { const ax = vCross(dir, down); if (Math.hypot(...ax) > 1e-6) low = qAx(ax, an - 12 * DEG); } }   // (arms held out: lowered to its sides, 12 degrees off straight down)
+        const ph = sd === 'l' ? 0 : .5; moves.push([A.i, t => qMul(qAx(LAT, 2.5 * DEG * Math.sin(2 * Math.PI * t / 4 + ph)), low)]);
+        if (F && dir) { const fd = Hd ? vNorm(at(Hd.i).map((e, k) => e - at(F.i)[k])) : dir, ax = vCross(fd, FWD); if (Math.hypot(...ax) > 1e-6) moves.push([F.i, t => qAx(ax, (10 + 3 * Math.sin(2 * Math.PI * t / 4 + .8 + ph)) * DEG)]); }   // (its elbows a little bent, forwards)
+      }
+      // each move as keys of its bone's own turn: (its parent's turn)^-1 · move · (its parent's turn) · its own turn, all as it stands
+      const T = new Float32Array(IDLE_K); for (let k = 0; k < IDLE_K; k++) T[k] = IDLE_S * k / (IDLE_K - 1);
+      const outs = moves.map(([i, f]) => {
+        const Pw = par[i] >= 0 ? qOfM(wOf(par[i])) : [0, 0, 0, 1], Lr = N[i].rotation && N[i].rotation.length === 4 ? N[i].rotation : [0, 0, 0, 1], o = new Float32Array(IDLE_K * 4);
+        for (let k = 0; k < IDLE_K; k++) { const q = qMul(qMul(qMul(qInv(Pw), f(T[k])), Pw), Lr), l = Math.hypot(...q) || 1; for (let e = 0; e < 4; e++) o[k * 4 + e] = q[e] / l; }
+        return {i, o};
+      });
+      if (!outs.length) return null;
+      const data = new Uint8Array(T.byteLength + outs.length * IDLE_K * 16); data.set(new Uint8Array(T.buffer), 0); outs.forEach((x, c) => data.set(new Uint8Array(x.o.buffer), T.byteLength + c * IDLE_K * 16));
+      let b64 = ''; for (let p = 0; p < data.length; p += 32768) b64 += String.fromCharCode.apply(null, data.subarray(p, p + 32768)); b64 = btoa(b64);
+      j.buffers = j.buffers || []; const bi = j.buffers.length; j.buffers.push({byteLength: data.length, uri: 'data:application/octet-stream;base64,' + b64});
+      j.bufferViews = j.bufferViews || []; j.accessors = j.accessors || [];
+      const bv = (off, len) => (j.bufferViews.push({buffer: bi, byteOffset: off, byteLength: len}), j.bufferViews.length - 1);
+      const ta = j.accessors.push({bufferView: bv(0, T.byteLength), componentType: 5126, count: IDLE_K, type: 'SCALAR', min: [0], max: [IDLE_S]}) - 1;
+      const ch = [], sm = []; outs.forEach((x, c) => { const ra = j.accessors.push({bufferView: bv(T.byteLength + c * IDLE_K * 16, IDLE_K * 16), componentType: 5126, count: IDLE_K, type: 'VEC4'}) - 1; sm.push({input: ta, output: ra, interpolation: 'LINEAR'}); ch.push({sampler: c, target: {node: x.i, path: 'rotation'}}); });
+      j.animations = [{name: 'idle (the hall’s own little move)', channels: ch, samplers: sm}];
+      const js = new TextEncoder().encode(JSON.stringify(j));
+      if (!glb) return js;
+      const jl = (js.length + 3) & ~3, out = new Uint8Array(12 + 8 + jl + (binChunk ? binChunk.length : 0)), od = new DataView(out.buffer);
+      od.setUint32(0, 0x46546c67, true); od.setUint32(4, 2, true); od.setUint32(8, out.length, true); od.setUint32(12, jl, true); od.setUint32(16, 0x4e4f534a, true);
+      out.fill(32, 20, 20 + jl); out.set(js, 20); if (binChunk) out.set(binChunk, 20 + jl);
+      return out;
+    } catch (e) { return null; }
+  }
   // (9 Dec 2026) a model with moves of its own: each move for about 4 seconds (whole times over), then the next, as its tablet plays them;
   // posed at time t and drawn as mShot draws a still one, framed round where it is (one that walks, walks on the spot)
   const aSpan = a => a.dur * Math.max(1, Math.ceil(4 / a.dur));
   function aAt(A, t) { const tot = A.anims.reduce((n, a) => n + aSpan(a), 0) || 1; let u = ((t % tot) + tot) % tot; for (let ai = 0; ai < A.anims.length; ai++) { const sp = aSpan(A.anims[ai]); if (u < sp || ai === A.anims.length - 1) return {ai, tt: u % A.anims[ai].dur}; u -= sp; } return {ai: 0, tt: 0}; }
   function aShot(t, yaw, S, to) {
     const A = H.A, X = mdlCtx2('gho'); if (!A || !X) return; const {ai, tt} = aAt(A, t); mdlAnimPose(A, ai, tt);
-    const WB = mdlWalkBox(A), B = WB && mdlWalkAt(A, H.aw || (H.aw = Object.assign({}, WB.walk, {c: null}))) || A;
+    const WB = H.idle ? null : mdlWalkBox(A), B = WB && mdlWalkAt(A, H.aw || (H.aw = Object.assign({}, WB.walk, {c: null}))) || A;   // (the idle move stays where it stands: framed by its whole box, head to feet)
     if (to.width !== S || to.height !== S) { to.width = to.height = S; }
     mdlAnimDraw2(A, to, {holo: true}, X, mdlCam(B.lo, B.hi, {yaw, pitch: 0, round: true}, A.R), B);
   }
@@ -17318,6 +17411,9 @@ const HOLO = (() => {
           if (mdlMoving(src.bytes)) {   // (9 Dec 2026: its moves played, from its own copy, so the tablet's player and this never share one)
             const A = await mdlAnim(src.bytes.slice()).catch(() => null);
             if (A && !A.big) H.A = A; else H.calm = A && A.big ? 'IT MOVES BY ITSELF, BUT IT IS TOO BIG TO PLAY ITS MOVES HERE (OVER ' + MDL_MAXT.toLocaleString('en-GB') + ' TRIANGLES): IT TURNS' : 'ITS MOVES COULD NOT BE PLAYED HERE: IT TURNS';
+          } else {   // (9 Dec 2026) a character with a body skeleton and no moves of its own: the hall's little idle move (see idleGlb)
+            const ib = idleGlb(src.bytes), A = ib ? await mdlAnim(ib).catch(() => null) : null;
+            if (A && !A.big) { H.A = A; H.idle = true; }
           }
           if (!H.A) { H.P = await mPrep(src.bytes); if (!H.P) throw new Error('no model'); }
         }
@@ -17333,7 +17429,7 @@ const HOLO = (() => {
     H.gen++; H.on = false; box.classList.remove('on'); liveOff();
     if (H.raf) cancelAnimationFrame(H.raf); H.raf = 0;
     if (H.anim) { try { H.anim.dec.close(); } catch (e) {} if (H.anim.frame) H.anim.frame.close(); } H.anim = null; H.calm = ''; H.faceCv = null;
-    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.walker = null; if (H.A) mdlAnimFree(H.A); H.A = null; H.aw = null; H.src = null; H.busy = ''; say('');
+    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.walker = null; if (H.A) mdlAnimFree(H.A); H.A = null; H.aw = null; H.idle = false; H.src = null; H.busy = ''; say('');
   }
   addEventListener('resize', () => { if (H.on) fit(); });
   window.__holoOn = () => H.on;
@@ -17434,10 +17530,10 @@ const HOLO = (() => {
     const sph = H.mode === 'sphere', [W, Hh] = sph ? SPH_SIZES[H.sph] : [FAN_SIZES[H.fan], FAN_SIZES[H.fan]];
     return {open: true, device: H.mode, piece: H.src && {id: H.src.id, kind: H.src.kind === 'pic' ? 'picture' : H.walker ? 'BRC-420 2D ' + (H.walker.type || 'character') + (H.walker.name ? ' (' + H.walker.name + ')' : '') : H.sp ? '3D splat' : '3D model', type: H.src.ct || null},
       size: W + '×' + Hh, mirror: sph ? H.mirror : undefined, flip: sph ? H.flip : undefined, busy: H.busy || null, status: $y.textContent || null,
-      moving: H.anim ? {frames: H.anim.n, seconds: Math.round(H.anim.tot) / 1000} : null, moves: H.A ? {count: H.A.anims.length, names: H.A.anims.map(a => a.name).filter(Boolean).slice(0, 24), each: 'played for about 4 seconds (whole times over), then the next'} : undefined, note: H.calm || null,
+      moving: H.anim ? {frames: H.anim.n, seconds: Math.round(H.anim.tot) / 1000} : null, moves: H.A && !H.idle ? {count: H.A.anims.length, names: H.A.anims.map(a => a.name).filter(Boolean).slice(0, 24), each: 'played for about 4 seconds (whole times over), then the next'} : undefined, idle: H.idle ? 'the hall\'s own little idle move (it breathes, looks slowly round, shifts its weight, its arms relaxed at its sides), 12 seconds a loop: it has a body skeleton but no moves of its own' : undefined, note: H.calm || null,
       shows: H.walker ? (sph ? 'the 2D character walking by itself round the ball\'s middle, once in 12 seconds, facing the way it walks, its own moves played, its dots kept sharp' : 'the 2D character walking by itself round a square inside the circle the fan sweeps (right, up, left, down, stopping a moment at each corner), once round in 12 seconds, facing the way it walks, its own moves played, pixel-sharp, on pure black')
-        : sph ? (H.src.kind === 'pic' && H.wrap ? 'the picture wrapped round the whole ball as it is (it is twice as wide as tall, the shape sphere pictures are made in), the ball turning once in 12 seconds' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)' : 'the 3D ' + (H.sp ? 'splat' : H.A ? 'model playing its own moves, drawn solid' : 'model drawn solid') + ', floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)')
-        : (H.src.kind === 'pic' && !H.P ? 'the picture wrapped round a ball (it is twice as wide as tall, the shape made for a sphere), turning once in 12 seconds as on a sphere, on pure black, inside the circle the fan sweeps' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces' + (H.anim ? ' (playing on them)' : '') + ', turning once in 12 seconds, on pure black, inside the circle the fan sweeps' : 'the 3D ' + (H.sp ? 'splat' : H.A ? 'model playing its own moves' : 'model') + ' turning once in 12 seconds, on pure black, inside the circle the fan sweeps')};
+        : sph ? (H.src.kind === 'pic' && H.wrap ? 'the picture wrapped round the whole ball as it is (it is twice as wide as tall, the shape sphere pictures are made in), the ball turning once in 12 seconds' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)' : 'the 3D ' + (H.sp ? 'splat' : H.idle ? 'character doing the hall\'s little idle move, drawn solid' : H.A ? 'model playing its own moves, drawn solid' : 'model drawn solid') + ', floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)')
+        : (H.src.kind === 'pic' && !H.P ? 'the picture wrapped round a ball (it is twice as wide as tall, the shape made for a sphere), turning once in 12 seconds as on a sphere, on pure black, inside the circle the fan sweeps' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces' + (H.anim ? ' (playing on them)' : '') + ', turning once in 12 seconds, on pure black, inside the circle the fan sweeps' : 'the 3D ' + (H.sp ? 'splat' : H.idle ? 'character doing the hall\'s little idle move' : H.A ? 'model playing its own moves' : 'model') + ' turning once in 12 seconds, on pure black, inside the circle the fan sweeps')};
   }
   function set(o) {
     if (!H.on || H.busy) return info();
