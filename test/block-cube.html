@@ -12987,6 +12987,7 @@ document.getElementById('vwF').onclick = () => vwFull();
 // seen (Family mode or "could not be checked": only once a person has chosen to show it; one that may be adult: never)
 function vwHoloKind(it) {
   if (!it || it.empty) return null;
+  if (vwWalkOf(it)) return 'walker';   // (9 Dec 2026) a BRC-420 2D character: it walks by itself on the hologram
   if (it.k === 'ins') { const K = insKindOf(it.id); if (it.vox || it.spl || MDL_RE.test(it.type || '') || (K && K.kind === 'model')) return 'model'; return K && K.kind === 'image' ? 'pic' : null; }   // (9 Dec 2026, bitmap22: "support all we can for fans": a voxel model too, see VOX: the hologram draws it as it draws any 3D model)
   if (it.k === 'stamp') return /^image\//.test(it.type || '') && it.bytes ? 'pic' : null;
   if (it.k === 'pic') return it.mdlT && mdlShows(it.mdlT) && it.mdlT.mdl ? 'model' : it.bytes && /^image\//.test(it.type || '') ? 'pic' : null;
@@ -12997,8 +12998,10 @@ async function vwHoloGo() {
   const it = vw && vw.items[vw.i], kind = vwHoloKind(it); if (SET.holo === 'off' || !kind) return false;
   const G = window.FamilyGuard, el = $vwc.querySelector('img, canvas'), seen = !!el && !el.classList.contains('fg-hold') && !el.classList.contains('fg-wait');
   let bytes = null, ct = it.type || '', v = 'unchecked', id = it.id || null;
+  const C = kind === 'walker' ? vwWalkOf(it) : null;
   try {
-    if (it.k === 'ins') {
+    if (C) { bytes = C.bytes; ct = C.ct; id = C.id; v = G ? await G.check({bytes: C.bytes, type: C.ct}, C.sheet, {soon: true, label: 'a BRC-420 character'}) : 'unchecked'; }   // (its sprite sheet, checked as WALK checks it)
+    else if (it.k === 'ins') {
       const K = insKindOf(it.id); ct = K && K.ct || ct;
       if (kind === 'model') { bytes = await stlBytes(it.id); const Sk = bytes && SPL.sig(bytes) ? await splKind(it.id, bytes) : null; v = !bytes ? 'x' : Sk && Sk.sp ? await SPL.verdict(it.id, Sk.sp) : await mdlVerdict(it.id, ct, bytes); }   // (9 Dec 2026: a 3D splat is checked as its tablet checks it, seen from 6 sides)
       else { const r = await fetch(K.url, {referrerPolicy: 'no-referrer'}); if (r.ok) { bytes = new Uint8Array(await r.arrayBuffer()); if (svgNeedsFill(bytes, ct)) { try { bytes = await svgFill(bytes); } catch (e) {} } } }
@@ -13009,7 +13012,7 @@ async function vwHoloGo() {
   if (!bytes) { HOLO.tell('the hologram could not read it'); return false; }
   if (!(v === 'ok' && (!(G && G.strict()) || seen) || v === 'unchecked' && seen)) { HOLO.tell(v === 'adult' ? 'not made into a hologram: it may be adult (18+)' : 'not made into a hologram: it is hidden until you choose to show it'); return false; }
   if (!vw || vw.items[vw.i] !== it) return false;
-  return HOLO.open({kind, id: id || 'piece', ct, bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), ok: true, chosen: true}, SET.holo);
+  return HOLO.open({kind, id: id || 'piece', ct, bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), walker: C || undefined, ok: true, chosen: true}, SET.holo);
 }
 document.getElementById('vwH').onclick = () => vwHoloGo();
 // (7 Dec 2026, bitmap22) WALK: a BRC-420 2D character shown in VIEW BIG walks about on a plain background, as the Family Guard lets it be seen
@@ -16947,7 +16950,9 @@ window.__panoOn = () => PANO.on();
 /* ================= (6 Dec 2026, bitmap22) THE HOLOGRAM DISPLAY =================
    For hologram fans (a spinning bar of LEDs) and LED spheres. Off unless it is turned on in settings (OFF / FAN / SPHERE). Then a
    picture or a 3D model in the art view or in VIEW BIG gets HOLOGRAM, which shows exactly what the device will play, made here (9 Dec
-   2026, bitmap22: "support all we can for fans": a voxel model and a 3D splat too, a splat drawn by the hall's own splat drawer, SPL):
+   2026, bitmap22: "support all we can for fans": a voxel model and a 3D splat too, a splat drawn by the hall's own splat drawer, SPL;
+   and a BRC-420 2D character, which walks by itself, "a little auto move script": on a fan round a square, facing the way it walks
+   and stopping a moment at each corner, its own moves played, pixel-sharp; on a sphere round the ball's middle, once in 12 seconds):
    - a fan: a square on pure black (black is "off" on a fan, so the piece floats), the piece inside the circle the blades sweep
      (fitted to 88% of it). A picture is on all six faces of a cube that turns, as on a sphere (a moving picture plays on them; 9 Dec
      2026, bitmap22: "whatever looks coolest"); one made for a sphere (twice as wide as tall) is wrapped round a ball that turns, as
@@ -17033,6 +17038,21 @@ const HOLO = (() => {
     for (const im of P.imgs.values()) if (im && im.close) im.close();
   }
 
+  /* ---- (9 Dec 2026) a BRC-420 2D character walking by itself: 12 seconds a loop (4 sides of 3 seconds: walked for 82% of each, then a
+     moment standing, facing on). Its frames are read from its own sprite sheet as WALK reads them (its moves, as its maker set them). ---- */
+  const WSIDE = SPIN / 4, WGO = .82, WDIRS = ['right', 'up', 'left', 'down'];
+  function walkAt(t) { const L = ((t % SPIN) + SPIN) % SPIN, side = Math.floor(L / WSIDE) % 4, f = (L - side * WSIDE) / WSIDE; return {side, dir: WDIRS[side], moving: f < WGO, p: Math.min(1, f / WGO), clock: L}; }
+  function walkFrame(C, dir, moving, clock) {
+    const a = C.config.animations, an = moving ? (a[dir] || a.down || a.idle) : (a['idle' + dir[0].toUpperCase() + dir.slice(1)] || a.idle || a[dir]), n = Math.max(1, an.end - an.start + 1);
+    return {an, i: Math.max(0, Math.min(C.config.cols * C.config.rows - 1, an.start + Math.floor(clock / an.frameTime) % n))};
+  }
+  // its frame, the box h tall centred at (cx, cy): a whole number of times its own size where it can be (pixel art stays sharp)
+  function walkDraw(x, C, cx, cy, h, dir, moving, clock) {
+    const c = C.config, {an, i} = walkFrame(C, dir, moving, clock), k = h / c.fh, w = c.fw * k;
+    x.save(); x.imageSmoothingEnabled = k < 1; x.imageSmoothingQuality = 'high'; x.translate(Math.round(cx), Math.round(cy)); if (an.mirror) x.scale(-1, 1);
+    x.drawImage(C.image, (i % c.cols) * c.fw, Math.floor(i / c.cols) * c.fh, c.fw, c.fh, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h)); x.restore();
+  }
+  const walkK = (want, fh) => want / fh >= 1 ? Math.floor(want / fh) : want / fh;   // (its size: whole times its own, or smoothly smaller if it is big)
   /* ---- a fan's picture at time t (seconds): pure black, the piece inside the circle ---- */
   const mcv = document.createElement('canvas'); mcv.getContext('2d');
   const fmCv = document.createElement('canvas'), fbCv = document.createElement('canvas');   // (9 Dec 2026: a sphere picture's map and its ball, on a fan)
@@ -17083,6 +17103,10 @@ const HOLO = (() => {
     } else if (H.P) {
       const M = Math.min(2048, Math.ceil(S * FILL)); mShot(H.P, 2 * Math.PI * ((t % SPIN) / SPIN), 0, M, mcv);   // (drawn at the size it is shown: never enlarged)
       const d = S * FILL; x.drawImage(mcv, (S - d) / 2, (S - d) / 2, d, d);
+    } else if (H.walker) {   // (9 Dec 2026) a BRC-420 2D character walking round a square, its whole self always inside the circle
+      const C = H.walker, c = C.config, R = S * FILL / 2, h = c.fh * walkK(S * .28, c.fh), w = c.fw * h / c.fh, a = Math.max(0, (R - Math.hypot(w, h) / 2) / Math.SQRT2);
+      const st = walkAt(t), P = [[-a, a], [a, a], [a, -a], [-a, -a]], p0 = P[st.side], p1 = P[(st.side + 1) % 4], bob = st.moving ? Math.sin(st.clock * Math.PI * 8) * Math.max(1, h / 80) : 0;
+      walkDraw(x, C, S / 2 + p0[0] + (p1[0] - p0[0]) * st.p, S / 2 + p0[1] + (p1[1] - p0[1]) * st.p + bob, h, st.dir, st.moving, st.clock);
     } else if (H.sp) {   // (9 Dec 2026) a 3D splat, turning as a model does
       const M = Math.min(2048, Math.ceil(S * FILL)); sShot(2 * Math.PI * ((t % SPIN) / SPIN), M, mcv);
       const d = S * FILL; x.drawImage(mcv, (S - d) / 2, (S - d) / 2, d, d);
@@ -17164,7 +17188,13 @@ const HOLO = (() => {
   // the map, W × Hh, turned th round, mirrored and flipped as picked: the graphics card's canvas (or null)
   function sphereAt(W, Hh, th) {
     const X = sgl(); if (!X) return null; const {c, g, L} = X;
-    if (H.wrap) {   // (a picture made for a sphere: sized once to the map, its dots kept sharp, then turned)
+    if (H.walker) {   // (9 Dec 2026) a BRC-420 2D character walking round the ball's middle, once in 12 seconds, facing the way it walks (its dots kept sharp)
+      const C = H.walker, c = C.config, Lt = (((th / (2 * Math.PI)) % 1) + 1) % 1 * SPIN, h = c.fh * walkK(Hh * .3, c.fh), cx = Lt / SPIN * W, bob = Math.sin(Lt * Math.PI * 8) * Math.max(1, h / 80);
+      if (wrapCv.width !== W || wrapCv.height !== Hh) { wrapCv.width = W; wrapCv.height = Hh; }
+      const x = wrapCv.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, W, Hh); for (const dx of [-W, 0, W]) walkDraw(x, C, cx + dx, Hh / 2 + bob, h, 'right', true, Lt);   // (drawn again past each edge: it walks on round)
+      wrapCv._p = null; sgTex(0, wrapCv, false); SG.wrapOk = false; SG.vkey = null;
+      g.uniform1i(L.mode, 1); g.uniform1f(L.shift, 0);
+    } else if (H.wrap) {   // (a picture made for a sphere: sized once to the map, its dots kept sharp, then turned)
       const src = (H.anim && H.anim.frame) || H.wrap;
       if (wrapCv.width !== W || wrapCv.height !== Hh || wrapCv._p !== src) { wrapCv.width = W; wrapCv.height = Hh; const x = wrapCv.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, W, Hh); wrapCv._p = src; SG.wrapOk = false; }
       if (!SG.wrapOk) { sgTex(0, wrapCv, false); SG.wrapOk = true; SG.vkey = null; }
@@ -17212,7 +17242,7 @@ const HOLO = (() => {
     const t = (performance.now() - H.t0) / 1000, S = $c.width, x = $c.getContext('2d'); animSoon(t);
     if (!H.busy) {
       if (H.mode === 'fan') fanDraw(x, S, t);
-      else if (H.P || H.wrap || H.sp) { if (t - H.mapT >= 1 / 30 || t < H.mapT || (H.anim && H.anim.ver !== H.mapV)) { H.mapV = H.anim ? H.anim.ver : 0; H.mapT = t; const th = 2 * Math.PI * ((t % SPIN) / SPIN), I = previewMap(th); if (I) { H.map = I; const c = sphereAt(I.width, I.height, th); if (c) { if ($m.width !== c.width) $m.width = c.width; if ($m.height !== c.height) $m.height = c.height; $m.getContext('2d').drawImage(c, 0, 0); } } }
+      else if (H.P || H.wrap || H.sp || H.walker) { if (t - H.mapT >= 1 / 30 || t < H.mapT || (H.anim && H.anim.ver !== H.mapV)) { H.mapV = H.anim ? H.anim.ver : 0; H.mapT = t; const th = 2 * Math.PI * ((t % SPIN) / SPIN), I = previewMap(th); if (I) { H.map = I; const c = sphereAt(I.width, I.height, th); if (c) { if ($m.width !== c.width) $m.width = c.width; if ($m.height !== c.height) $m.height = c.height; $m.getContext('2d').drawImage(c, 0, 0); } } }
         if (H.map) ballDraw(x, S, Math.PI); }   // (the ball seen from the front: the map's middle; beside it, the map as it will be saved)
     }
     H.raf = requestAnimationFrame(frame);
@@ -17252,12 +17282,14 @@ const HOLO = (() => {
   // src: {kind: 'pic' | 'model', id, ct, bytes, img}. ok: the Family Guard let it be seen (asked again here for a picture)
   async function open(src, mode) {
     close(); const my = ++H.gen;
-    if (!src || !src.ok || !(src.kind === 'pic' || src.kind === 'model')) return false;
+    if (!src || !src.ok || !(src.kind === 'pic' || src.kind === 'model' || src.kind === 'walker')) return false;
     const fe = document.fullscreenElement || document.webkitFullscreenElement; if (fe && fe !== lv) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
     H.src = src; H.on = true; H.mode = mode === 'sphere' ? 'sphere' : 'fan'; H.map = null; box.classList.add('on'); box.classList.toggle('sph', H.mode === 'sphere');
-    H.busy = 'read'; bar(); fit(); say('READING ' + (src.kind === 'pic' ? 'THE PICTURE' : 'THE 3D MODEL'));
+    H.busy = 'read'; bar(); fit(); say('READING ' + (src.kind === 'pic' ? 'THE PICTURE' : src.kind === 'walker' ? 'THE 2D CHARACTER' : 'THE 3D MODEL'));
     try {
-      if (src.kind === 'pic') {
+      if (src.kind === 'walker') {   // (9 Dec 2026) a BRC-420 2D character, read by WALK (its sprite sheet a picture, checked by the caller as WALK's is)
+        const C = src.walker; if (!C || !C.ok || !C.image || !C.config) throw new Error('no character'); H.walker = C;
+      } else if (src.kind === 'pic') {
         const G = window.FamilyGuard, ty = String(src.ct || '').split(';')[0];
         if (G && !src.chosen) { const v = await G.check({bytes: src.bytes, type: ty}, src.id, {soon: true, label: 'a picture for a hologram'}); if (v !== 'ok' || G.strict()) { say(v === 'adult' ? 'NOT MADE: IT MAY BE ADULT (18+)' : 'NOT MADE: IT COULD NOT BE CHECKED'); H.busy = 'no'; bar(); return false; } }
         H.pic = await picOf(src); if (!H.pic) throw new Error('no picture');
@@ -17280,7 +17312,7 @@ const HOLO = (() => {
     H.gen++; H.on = false; box.classList.remove('on'); liveOff();
     if (H.raf) cancelAnimationFrame(H.raf); H.raf = 0;
     if (H.anim) { try { H.anim.dec.close(); } catch (e) {} if (H.anim.frame) H.anim.frame.close(); } H.anim = null; H.calm = ''; H.faceCv = null;
-    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.src = null; H.busy = ''; say('');
+    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.walker = null; H.src = null; H.busy = ''; say('');
   }
   addEventListener('resize', () => { if (H.on) fit(); });
   window.__holoOn = () => H.on;
@@ -17379,10 +17411,11 @@ const HOLO = (() => {
   function info() {
     if (!H.on) return {open: false};
     const sph = H.mode === 'sphere', [W, Hh] = sph ? SPH_SIZES[H.sph] : [FAN_SIZES[H.fan], FAN_SIZES[H.fan]];
-    return {open: true, device: H.mode, piece: H.src && {id: H.src.id, kind: H.src.kind === 'pic' ? 'picture' : H.sp ? '3D splat' : '3D model', type: H.src.ct || null},
+    return {open: true, device: H.mode, piece: H.src && {id: H.src.id, kind: H.src.kind === 'pic' ? 'picture' : H.walker ? 'BRC-420 2D ' + (H.walker.type || 'character') + (H.walker.name ? ' (' + H.walker.name + ')' : '') : H.sp ? '3D splat' : '3D model', type: H.src.ct || null},
       size: W + '×' + Hh, mirror: sph ? H.mirror : undefined, flip: sph ? H.flip : undefined, busy: H.busy || null, status: $y.textContent || null,
       moving: H.anim ? {frames: H.anim.n, seconds: Math.round(H.anim.tot) / 1000} : null, note: H.calm || null,
-      shows: sph ? (H.src.kind === 'pic' && H.wrap ? 'the picture wrapped round the whole ball as it is (it is twice as wide as tall, the shape sphere pictures are made in), the ball turning once in 12 seconds' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)' : 'the 3D ' + (H.sp ? 'splat' : 'model drawn solid') + ', floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)')
+      shows: H.walker ? (sph ? 'the 2D character walking by itself round the ball\'s middle, once in 12 seconds, facing the way it walks, its own moves played, its dots kept sharp' : 'the 2D character walking by itself round a square inside the circle the fan sweeps (right, up, left, down, stopping a moment at each corner), once round in 12 seconds, facing the way it walks, its own moves played, pixel-sharp, on pure black')
+        : sph ? (H.src.kind === 'pic' && H.wrap ? 'the picture wrapped round the whole ball as it is (it is twice as wide as tall, the shape sphere pictures are made in), the ball turning once in 12 seconds' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces, floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)' : 'the 3D ' + (H.sp ? 'splat' : 'model drawn solid') + ', floating inside the ball and turning in place once in 12 seconds (a world map twice as wide as tall: its middle half seen right from the front, the rest from behind)')
         : (H.src.kind === 'pic' && !H.P ? 'the picture wrapped round a ball (it is twice as wide as tall, the shape made for a sphere), turning once in 12 seconds as on a sphere, on pure black, inside the circle the fan sweeps' : H.src.kind === 'pic' ? 'a cube with the picture on all six faces' + (H.anim ? ' (playing on them)' : '') + ', turning once in 12 seconds, on pure black, inside the circle the fan sweeps' : 'the 3D ' + (H.sp ? 'splat' : 'model') + ' turning once in 12 seconds, on pure black, inside the circle the fan sweeps')};
   }
   function set(o) {
@@ -25765,7 +25798,7 @@ window.AgentKit = window.AgentKit || (() => {
         if (SET.holo === 'off') return {ok: false, error: 'the hologram display is off: a person turns it on in SETTINGS, HOLOGRAM DISPLAY (fan or sphere)'};
         if (open === 'art' || open === 'big') {
           const ok = open === 'art' ? (ART.on() && ART.holoCan() ? await ART.holo() : false) : await vwHoloGo();
-          if (!ok) return {ok: false, error: open === 'art' ? 'no piece the hologram can show is picked in the art view (artView({pick}) picks one; a hidden piece is never made into one)' : 'VIEW BIG is not showing a picture or 3D model the hologram can show (a hidden one is never made into one)'};
+          if (!ok) return {ok: false, error: open === 'art' ? 'no piece the hologram can show is picked in the art view (artView({pick}) picks one; a hidden piece is never made into one)' : 'VIEW BIG is not showing a picture, a 3D model, a 3D splat or a BRC-420 2D character the hologram can show (a hidden one is never made into one)'};
         } else if (!HOLO.on()) return {ok: false, error: 'give open: "art" or "big"'};
         const tf = x => x == null || x === '' ? null : x === true || x === 'true';
         if (device || size || mirror != null || flip != null) { HOLO.set({device: device === 'sphere' || device === 'fan' ? device : null, size, mirror: tf(mirror), flip: tf(flip)}); await wait(100); }
