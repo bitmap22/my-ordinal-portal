@@ -17129,9 +17129,27 @@ const HOLO = (() => {
   // posed at time t and drawn as mShot draws a still one, framed round where it is (one that walks, walks on the spot)
   const aSpan = a => a.dur * Math.max(1, Math.ceil(4 / a.dur));
   function aAt(A, t) { const tot = A.anims.reduce((n, a) => n + aSpan(a), 0) || 1; let u = ((t % tot) + tot) % tot; for (let ai = 0; ai < A.anims.length; ai++) { const sp = aSpan(A.anims[ai]); if (u < sp || ai === A.anims.length - 1) return {ai, tt: u % A.anims[ai].dur}; u -= sp; } return {ai: 0, tt: 0}; }
+  // the box one move reaches over its whole length (found once: finding it poses the model, so it is asked before a picture's pose)
+  function aBox(A, ai) {
+    const mb = A.hmb || (A.hmb = []); if (mb[ai]) return mb[ai];
+    const lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (let k = 0; k <= 12; k++) { mdlAnimPose(A, ai, A.anims[ai].dur * k / 12); for (const G of A.groups.values()) for (let q = 0; q < G.p.length; q += 3) for (let a = 0; a < 3; a++) { const v = G.p[q + a]; if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; } }
+    return mb[ai] = [...lo, ...hi].every(Number.isFinite) && hi[0] >= lo[0] ? {lo, hi} : {lo: A.lo, hi: A.hi};
+  }
   function aShot(t, yaw, S, to) {
-    const A = H.A, X = mdlCtx2('gho'); if (!A || !X) return; const {ai, tt} = aAt(A, t); mdlAnimPose(A, ai, tt);
-    const WB = H.idle ? null : mdlWalkBox(A), B = WB && mdlWalkAt(A, H.aw || (H.aw = Object.assign({}, WB.walk, {c: null}))) || A;   // (the idle move stays where it stands: framed by its whole box, head to feet)
+    const A = H.A, X = mdlCtx2('gho'); if (!A || !X) return; const {ai, tt} = aAt(A, t);
+    // framed by the box the move it is playing reaches, so nothing of it leaves the circle (a fall, a kick) and it fills the circle
+    // when it stands; going from one move to the next, the framing eases over about half a second. Only one that walks far (its moves
+    // reach more than 3 times as wide as it stands) is followed as it walks, framed round where it is now, as on its tablet.
+    const WB = H.idle ? null : mdlWalkBox(A), far = WB && Math.max(A.hi[0] - A.lo[0], A.hi[2] - A.lo[2]) > 3 * Math.max(WB.hi[0] - WB.lo[0], WB.hi[2] - WB.lo[2]);
+    const T = far ? null : aBox(A, ai); mdlAnimPose(A, ai, tt);
+    let B = A;
+    if (far) B = mdlWalkAt(A, H.aw || (H.aw = Object.assign({}, WB.walk, {c: null}))) || A;
+    else {
+      if (!H.bx || !(t >= H.bt) || t - H.bt > 2) H.bx = {lo: T.lo.slice(), hi: T.hi.slice()};   // (a new start, a saved file's first picture, or after a pause: as it is)
+      else { const k = Math.min(1, (t - H.bt) / .6); for (let a = 0; a < 3; a++) { H.bx.lo[a] += (T.lo[a] - H.bx.lo[a]) * k; H.bx.hi[a] += (T.hi[a] - H.bx.hi[a]) * k; } }
+      H.bt = t; B = H.bx;
+    }
     if (to.width !== S || to.height !== S) { to.width = to.height = S; }
     mdlAnimDraw2(A, to, {holo: true}, X, mdlCam(B.lo, B.hi, {yaw, pitch: 0, round: true}, A.R), B);
   }
@@ -17429,7 +17447,7 @@ const HOLO = (() => {
     H.gen++; H.on = false; box.classList.remove('on'); liveOff();
     if (H.raf) cancelAnimationFrame(H.raf); H.raf = 0;
     if (H.anim) { try { H.anim.dec.close(); } catch (e) {} if (H.anim.frame) H.anim.frame.close(); } H.anim = null; H.calm = ''; H.faceCv = null;
-    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.walker = null; if (H.A) mdlAnimFree(H.A); H.A = null; H.aw = null; H.idle = false; H.src = null; H.busy = ''; say('');
+    mFree(H.P); H.P = null; if (H.pic && H.pic.close) H.pic.close(); H.pic = null; H.wrap = null; H.map = null; H.fanMap = null; H.fanKey = ''; H.sp = null; H.walker = null; if (H.A) mdlAnimFree(H.A); H.A = null; H.aw = null; H.bx = null; H.bt = 0; H.idle = false; H.src = null; H.busy = ''; say('');
   }
   addEventListener('resize', () => { if (H.on) fit(); });
   window.__holoOn = () => H.on;
