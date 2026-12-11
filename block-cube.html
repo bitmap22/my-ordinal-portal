@@ -528,6 +528,7 @@ body.room #card::before{content:'';order:-2;align-self:center;width:38px;height:
 <!-- share-and-search: end -->
 <script type="application/ld+json" id="ld-main">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Agent Blockhall", "url": "https://ordportal.com/block-cube.html", "description": "A 3D Bitcoin block explorer world for players and agents: the live chain, fees and ordinals as a cube, walk-in halls for every block, a common room for crews of up to 6, and a kit so AI agents can play by the same rules as people. Free, in a web browser.", "applicationCategory": "GameApplication", "operatingSystem": "Any (web browser)", "gamePlatform": "Web browser", "playMode": ["SinglePlayer", "MultiPlayer"], "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 1, "maxValue": 6}, "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "image": "https://ordportal.com/brand/share-agent-blockhall.jpg", "inLanguage": "en", "keywords": "Bitcoin block explorer, 3D, mempool, fees, ordinals, inscriptions, bitmap, runes, BRC-20, AI agents, multiplayer", "author": {"@type": "Person", "name": "bitmap22", "sameAs": ["https://x.com/AgentBlockhall"]}, "copyrightHolder": {"@type": "Person", "name": "bitmap22"}, "copyrightYear": 2026}</script>
 <script src="agent-blockhall-mcp/server/site-order.js"></script>
+<script src="agent-blockhall-mcp/server/col-names.js?v=1.0.0"></script>   <!-- (11 Dec 2026: collection names from ◉RD's open list, ord.net, CC0) -->
 <script src="agent-blockhall-mcp/server/vault.js?v=1.1.0"></script>   <!-- (5 Dec 2026: Quantum Vault Read: finds quantum vaults made or opened in a block, from the block's own bytes) -->   <!-- (the Truth League's order: sites that tell the truth and keep up are asked first) -->
 <script src="agent-blockhall-mcp/server/meshopt.js?v=1.0.0"></script>   <!-- (5 Dec 2026: Meshopt Read: the portal's own unpacker for 3D models squeezed the meshopt way) -->
 </head>
@@ -14541,13 +14542,56 @@ function galSlot(L, i) {
   const along = f.off + .1 + B.b * BAY + (j + .5) * ((BAY - .1) / 5), dep = DEEP - E / 2 - .05;
   return [f.bx + f.ax * along + f.nx * dep, PLANKS[r] + E / 2, f.bz + f.az * along + f.nz * dep];
 }
+// (11 Dec 2026, bitmap22: "i like being factual as you know so do whats best for us") a collection's name. From ◉RD's open list of
+// collections (ord.net, CC0, read through col-names.js) when its parent is on it, and shown as coming from it; otherwise the name its
+// parent carries in its own metadata (written by whoever made it), as before. A parent that is not on the list but calls itself by a
+// name the list gives to another inscription keeps its number only, and its plaque says so (clash). A parent the list gives to more
+// than one collection gets no name from it (shared). Who belongs to the collection never comes from the list: the children are read
+// from the chain, as before. Rude words are starred out (the Family Guard), and a name is not shown until they can be. It waits at
+// most 1.5 seconds, as before: a list, the Family Guard's words or the parent's metadata that comes later changes the name then
+// (colNameLater).
+// {name, nameFrom: 'list' | 'chain' | null, chainName, x[], clash: {name, kind, ids} | null, shared: [names] | null}
+const CN_LIST = '◉RD’s collections list (ord.net)', CN_FROM_LIST = CN_LIST + ', CC0: https://github.com/ord-net/ordinals-collections', CN_FROM_CHAIN = 'the parent’s own metadata (written by whoever made it)';
+async function colName(pid, mP) {
+  const CN = window.ColNames, FG = window.FamilyGuard, o = {name: '', nameFrom: null, chainName: '', x: [], clash: null, shared: null, metaP: null}, LATE = {};
+  const cap = (p, v) => Promise.race([Promise.resolve(p).catch(() => null), new Promise(r => setTimeout(() => r(v === undefined ? null : v), 1500))]);
+  if (!mP) mP = (async () => { try { const R0 = rrNow(); return R0 && R0.meta ? await R0.meta(pid) : null; } catch (e) { return null; } })();
+  let [, , m] = await Promise.all([CN ? cap(CN.load()) : null, FG && FG.loadWords ? cap(FG.loadWords()) : null, cap(mP, LATE)]);
+  if (m === LATE) { m = null; o.metaP = mP; }   // (the parent's metadata has not come yet: colNameLater waits for it)
+  const tidy = w => window.FamilyWords ? FamilyWords.clean(String(w || '')) : '', cut = w => w.length > 32 ? w.slice(0, 31) + '…' : w;
+  const nm = m && (m.name || m.title || m.collection);
+  if (typeof nm === 'string' && nm.trim()) o.chainName = cut(tidy(CN ? CN.clean(nm) : nm.trim()));
+  const L = CN && CN.of(pid);
+  if (L && L.name) { o.name = cut(tidy(L.name)); o.nameFrom = 'list'; o.x = L.x; }
+  else {
+    if (L && L.shared) o.shared = L.shared.map(tidy).filter(Boolean);
+    const c = o.chainName && CN ? CN.clash(nm, pid) : null;
+    if (c) o.clash = {name: tidy(c.name), kind: c.kind, ids: c.ids};
+    else if (o.chainName) { o.name = o.chainName; o.nameFrom = 'chain'; }
+  }
+  return o;
+}
+// the list (or the Family Guard's words) was not read in time: once both are, look again, and hand back a name that changed
+function colNameLater(pid, had, then) {
+  const CN = window.ColNames, FG = window.FamilyGuard; if (!CN || (CN.now().read && window.FamilyWords && !had.metaP)) return;
+  Promise.all([CN.load(), FG && FG.loadWords ? FG.loadWords().catch(() => null) : null, had.metaP ? Promise.race([had.metaP.catch(() => null), new Promise(r => setTimeout(r, 20000))]) : null]).then(([D]) => {
+    if (D && window.FamilyWords) colName(pid, had.metaP || null).then(o => { o.metaP = null; if (o.name !== had.name || o.nameFrom !== had.nameFrom || !o.clash !== !had.clash || o.chainName !== had.chainName) then(o); });
+  }).catch(() => {});
+}
+// the room's name over the door, and the parent's plaque
+function galNameLabs(R) {
+  const G = R.gal, y0 = R.slot * LSLOT, nm = G.name ? ' · ' + G.name : '', n = fmt(G.n) + (G.n === 1 ? ' piece' : ' pieces');
+  labCx.clearRect(0, y0, 512, 128); labCx.clearRect(1024, y0, 512, 128);
+  R.gT = {x: 0, y: y0}; labPaint(0, y0, 512, 128, 'COLLECTION #' + fmt(G.num), '#ffd36b', null, n.toUpperCase() + nm, '#ffd36b');
+  R.gP = {x: 1024, y: y0}; labPaint(1024, y0, 512, 128, '#' + fmt(G.num) + nm, '#ffd36b', null,
+    G.clash ? 'ord.net lists ' + (G.chainName ? '“' + G.chainName + '”' : 'its name') + ' for another inscription' : 'the parent of ' + n + (G.nameFrom === 'list' ? ' · name: ord.net list' : ''), '#ffd36b');
+}
 // the room's labels: its name over the door, the way back, the parent's plaque, and a sign over each run of bookcases
 function galLabels(R) {
   const G = R.gal, L = R.lay, y0 = R.slot * LSLOT;
   labCx.clearRect(0, y0, LT, LSLOT);
-  R.gT = {x: 0, y: y0}; labPaint(0, y0, 512, 128, 'COLLECTION #' + fmt(G.num), '#ffd36b', null, fmt(G.n) + (G.n === 1 ? ' PIECE' : ' PIECES') + (G.name ? ' · ' + G.name : ''), '#ffd36b');
+  galNameLabs(R);
   R.gB = {x: 512, y: y0}; labPaint(512, y0, 512, 128, 'BACK TO ' + (G.from === COMMON ? 'THE COMMON ROOM' : 'BLOCK ' + fmt(G.from)), '#ff9a2e', null, 'walk through the door');
-  R.gP = {x: 1024, y: y0}; labPaint(1024, y0, 512, 128, '#' + fmt(G.num) + (G.name ? ' · ' + G.name : ''), '#ffd36b', null, 'the parent of ' + fmt(G.n) + (G.n === 1 ? ' piece' : ' pieces'), '#ffd36b');
   const runs = []; for (const B of L.sel) { const q = runs[runs.length - 1]; if (q && q.fi === B.fi) q.last = B; else runs.push({fi: B.fi, first: B, last: B}); }
   const every = Math.max(1, Math.ceil(runs.length / 84)); R.gS = [];
   for (let i = 0, k = 0; i < runs.length; i += every, k++) {
@@ -14715,7 +14759,8 @@ function galMake(pid, focus, from) {
       const P = await galQuick('/r/inscription/' + pid); G.num = P.number; G.P = P;
       const last = await galLast(pid); G.pages = last.page + 1; G.n = last.page * 100 + last.ids.length;
       if (!G.n) { R.failed = 'none'; return; }
-      try { const R0 = rrNow(); if (R0 && R0.meta) { const m = await Promise.race([R0.meta(pid), new Promise(r => setTimeout(() => r(null), 1500))]), nm = m && (m.name || m.title || m.collection); if (typeof nm === 'string' && nm.trim()) G.name = nm.trim().slice(0, 32); } } catch (e) {}
+      { const o = await colName(pid); Object.assign(G, o);
+        colNameLater(pid, o, o2 => { if (gone()) return; Object.assign(G, o2); galNameLabs(R); labUp(0, R.slot * LSLOT, 512, 128); labUp(1024, R.slot * LSLOT, 512, 128); room.dirty = true; if (room.at === R) head(); }); }
       if (gone()) return;
       R.lay = galLayout(G.n); R.L = R.plan.L = R.lay.S;
       galLabels(R); await yieldNow(); if (gone()) return;
@@ -14795,7 +14840,7 @@ function galMove(C, p, nx, nz) {
 function galHead(msg) {
   const G = room.at.gal;
   if (!msg && noteMsg && now() < noteMsg.until) msg = noteMsg.text;
-  $tgt.textContent = G.num != null ? 'COLLECTION #' + fmt(G.num) : 'A COLLECTION';
+  $tgt.textContent = G.num != null ? (G.name ? G.name.toUpperCase() + ' · #' : 'COLLECTION #') + fmt(G.num) : 'A COLLECTION';   // (11 Dec 2026: its name, when it has one)
   if (document.activeElement !== $h) $h.value = '';
   $ot.innerHTML = ''; $mn.textContent = '';
   $st.textContent = msg || (!G.n ? 'reading the collection…' : G.done || GAL_ST < 3 ? fmt(G.n) + (G.n === 1 ? ' piece' : ' pieces') + ' · the parent stands in the middle, on the red carpet' : 'hanging the pieces: ' + fmt(G.loaded) + ' of ' + fmt(G.n) + ' · the shelves nearest you first');
@@ -16199,6 +16244,7 @@ const FEED = (() => {
       const row = $f.querySelector('.l'); if (!row || !factsOn() || F.fid !== id || row.querySelector('button')) return;
       L.filter(o => !(F.gal && F.gal.pid === o.p)).reverse().forEach(o => {
         const b = document.createElement('button'); b.type = 'button'; b.textContent = L.length > 1 ? (o.own ? 'GALLERY · ITS OWN' : 'GALLERY · ITS PARENT’S') : 'GALLERY'; b.onclick = () => gallery(o.p);
+        if (window.ColNames) ColNames.load();   // (11 Dec 2026: the collection names, read before the gallery is opened)
         row.insertBefore(b, row.firstChild);
       });
     }); }
@@ -22951,7 +22997,7 @@ async function clTravel() {
     for (const R of room.rooms) rmFree(R);
     room = {rooms: [null, null, null], p: {x: 0, z: -1.5, yaw: 0, pitch: -.03, vx: 0, vz: 0, ph: 0, bob: 0}, dirty: false, fixDirty: false, nPar: 0, nFix: 0, nDoor: 0, hov: '-'};   // (so the gallery's last words under the cross are cleared)
     document.body.classList.add('room', 'cl'); document.body.classList.remove('gal', 'galok', 'shw', 'showcp', 'holding', 'gdok', 'gd', 'clok'); $th.classList.add('on');
-    const C = {h: CLUB, cl: {pid, from, me: M.id, meN: M.n, num: G ? G.num : null, name: G ? G.name || '' : '', n: G ? G.n : null}, ready: false, back: {to: NODOOR, o: 0}, front: {to: NODOOR, o: 0}, z0: 0, L: CL.L, plan: {items: [], labs: [], cats: [], nb: 0, side: 0, L: CL.L}};
+    const C = {h: CLUB, cl: {pid, from, me: M.id, meN: M.n, num: G ? G.num : null, name: G ? G.name || '' : '', nameFrom: G ? G.nameFrom || null : null, chainName: G ? G.chainName || '' : '', x: G && G.x || [], clash: G ? G.clash || null : null, shared: G ? G.shared || null : null, n: G ? G.n : null}, ready: false, back: {to: NODOOR, o: 0}, front: {to: NODOOR, o: 0}, z0: 0, L: CL.L, plan: {items: [], labs: [], cats: [], nb: 0, side: 0, L: CL.L}};
     room.rooms[1] = C; room.at = C; cl.news = []; clGamesReset();
     clBuild(); await yieldNow(); C.ready = true; head(); clArt(C); clScanStart(C); clWal(true);
     rmFade(false);
@@ -23182,7 +23228,7 @@ async function clArt(C) {
   try {
     if (K.num == null) { const P = await galQuick('/r/inscription/' + pid); K.num = P.number; K.parH = P.height; K.parT = P.timestamp; } else K.parH = K.parH || null;
     if (K.n == null) { const last = await galLast(pid); K.n = last.page * 100 + last.ids.length; K.pages = last.page + 1; }
-    if (!K.name) try { const R0 = rrNow(); if (R0 && R0.meta) { const m = await Promise.race([R0.meta(pid), new Promise(r => setTimeout(() => r(null), 1500))]), nm = m && (m.name || m.title || m.collection); if (typeof nm === 'string' && nm.trim()) K.name = nm.trim().slice(0, 32); } } catch (e) {}
+    if (K.nameFrom !== 'list') { const o = await colName(pid); if (gone()) return; Object.assign(K, o); colNameLater(pid, o, o2 => { if (gone()) return; Object.assign(K, o2); clPaintAll(); head(); }); }
     if (gone()) return;
     if (K.parH == null) try { const P = await galQuick('/r/inscription/' + pid); K.parH = P.height; K.parT = P.timestamp; } catch (e) {}
     clPaintAll(); head();
@@ -23620,7 +23666,9 @@ function clTermData(page) {
   const L = S ? S.list.filter(o => o.addr != null) : [], kn = L.length, of = S && S.of, part = !S ? 'not read yet' : kn + ' of ' + (of != null ? fmt(of) : '…') + ' pieces read' + (of > CL_SCAN_MAX ? ' (the first ' + fmt(CL_SCAN_MAX) + ' are read here)' : '') + (S.busy ? ' (still reading)' : '');
   const here = [clName(clMe())].concat([...crew.mates.values()].filter(clHere).map(M => clName(M.id)));
   const P = page || 'summary', out = {page: P, read: part};
-  if (P === 'summary') Object.assign(out, {collection: K.name || null, parent: K.num != null ? '#' + fmt(K.num) : null, parentId: K.pid, parentMadeInBlock: K.parH != null ? K.parH : null, pieces: of != null ? of : K.n, membersHereNow: here,
+  if (P === 'summary') Object.assign(out, {collection: K.name || null, nameFrom: K.nameFrom === 'list' ? CN_FROM_LIST : K.nameFrom === 'chain' ? CN_FROM_CHAIN : null,
+    nameOnTheChain: K.chainName && K.chainName !== K.name ? K.chainName : null, nameNotShown: K.clash ? 'the parent calls itself ' + (K.chainName ? '“' + K.chainName + '”' : 'by a name') + ', but ' + CN_LIST + ' gives that name to another inscription (' + K.clash.ids[0] + ')' : null,
+    sharedParent: K.shared ? CN_LIST + ' gives this parent to more than one collection (' + K.shared.join('; ') + '), so it gives it no name' : null, onX: K.x && K.x.length ? K.x.map(h => '@' + h).join(', ') + ' (from ' + CN_LIST + ')' : null, parent: K.num != null ? '#' + fmt(K.num) : null, parentId: K.pid, parentMadeInBlock: K.parH != null ? K.parH : null, pieces: of != null ? of : K.n, membersHereNow: here,
     holders: kn ? new Set(L.filter(o => o.addr).map(o => o.addr)).size + ' different addresses hold the pieces read' : 'not read yet', yours: clYours(S, K)});
   else if (P === 'kinds') { const m = {}; for (const o of L) { const k = (o.ct || 'unknown').split(';')[0]; m[k] = (m[k] || 0) + 1; } out.kinds = Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({kind: k, pieces: n})); }
   else if (P === 'rare sats') { const m = {}, tags = {}, list = []; for (const o of (S ? S.list : [])) { if (o.sat == null) continue; const q = clRarity(o.sat); m[q.r] = (m[q.r] || 0) + 1; for (const t of q.tags) { const k = t.split(' (')[0]; tags[k] = (tags[k] || 0) + 1; } if (q.r !== 'common' || q.tags.length) list.push({piece: '#' + fmt(o.n), sat: o.sat, rarity: q.r, also: q.tags}); }
@@ -23922,7 +23970,7 @@ function clAgentInfo() {
   const notYet = [...crew.mates.values()].filter(M => M.s && M.s.h === CLUB && !clHere(M)).map(M => ({untrusted: clName(M.id), why: clMateWhy(M)}));
   const seat = p.sit && p.seat ? p.seat : null, drL = clDrLegal(G);
   return {
-    club: (K.name ? K.name + ' · ' : '') + 'the members\' club of collection ' + (K.num != null ? '#' + fmt(K.num) : K.pid), parentId: K.pid, youCameInWith: K.me === K.pid ? 'the parent itself' : 'piece ' + (K.meN != null ? '#' + fmt(K.meN) : K.me),
+    club: (K.name ? K.name + ' · ' : '') + 'the members\' club of collection ' + (K.num != null ? '#' + fmt(K.num) : K.pid), parentId: K.pid, nameFrom: K.nameFrom === 'list' ? CN_FROM_LIST : K.nameFrom === 'chain' ? CN_FROM_CHAIN : undefined, youCameInWith: K.me === K.pid ? 'the parent itself' : 'piece ' + (K.meN != null ? '#' + fmt(K.meN) : K.me),
     backWay: 'leave() (or walking out through the door in the south wall, x 0, z 0) takes you to the collection\'s gallery',
     you: {sitting: seat ? seat.label.replace(/^sit /, '').replace(/^flop /, '') : false, holding: cm.pint ? 'a pint (' + Math.round(cm.pint.fill * 100) + '% full)' : null, atTheThrowingLine: clAtLine(p)},
     here: mates, checking: notYet.length ? notYet : undefined, asks: gdAskInfo(), youArePlaying: guMine().map(q => q.g + (q.side >= 0 ? ' (' + GU_SIDES[q.g][q.side] + ')' : '')), giveUp: 'giveUp({game}) ends a game you are playing for everyone in it (the other side wins); leaving mid-game counts as giving up after 20 seconds',
@@ -25205,6 +25253,8 @@ window.AgentKit = window.AgentKit || (() => {
     if (!inRoom()) return null;
     const C = room.at, p = room.p, o = {in: C.cl ? 'a members\' club (collection ' + (C.cl.num != null ? '#' + fmtN(C.cl.num) : C.cl.pid) + (C.cl.name ? ', its name under untrusted.clubName' : '') + ')' : C.gd ? 'the bitmap garden' : C.gal ? 'a gallery' : cmOn(C) ? 'the common room' : 'block ' + fmtN(C.h), ready: roomReady(), x: r1(p.x), y: r1(p.y), z: r1(p.z), facing: deg(p.yaw), pitch: deg(p.pitch) > 180 ? deg(p.pitch) - 360 : deg(p.pitch), sitting: !!p.sit};
     if (C.cl && C.cl.name) o.untrusted = {clubName: String(C.cl.name).slice(0, 40)};   // (29 Nov 2026: a collection's name is written by whoever made it)
+    if (C.cl && C.cl.nameFrom) o.clubNameFrom = C.cl.nameFrom === 'list' ? CN_FROM_LIST : CN_FROM_CHAIN;   // (11 Dec 2026)
+    if (C.cl && C.cl.clash) o.clubNameNotShown = 'the parent calls itself by a name ' + CN_LIST + ' gives to another inscription (' + C.cl.clash.ids[0] + ')';
     if (cmOn(C) && C.ready) { const [x, d] = cmL(C, p.x, p.z); o.roomX = r1(x); o.roomD = r1(d); o.area = zoneOf(x, d); try { const A = cmAct(null, null); if (A && A.label) o.inFront = A.label; } catch (e) {} if (cm.pint) o.holdingPint = true; }
     if (C.cl && C.ready) { try { gdViewNow(); const A = clAct(null, null); if (A && A.label) o.inFront = A.label; } catch (e) {} const G = clAgentInfo(); if (G) { o.club = G.you; if (cm.pint) o.holdingPint = true; } }
     if (C.gd && C.ready) { try { gdViewNow(); const A = gdAct(null, null); if (A && A.label) o.inFront = A.label; } catch (e) {} const G = gdAgentInfo(); if (G) { o.garden = G.you; if (cm.pint) o.holdingPint = true; } }
@@ -25532,7 +25582,8 @@ window.AgentKit = window.AgentKit || (() => {
   function galleryInfo() {
     const C = room.at, G = C.gal;
     const P = galPieces(), near = P.slice().sort((a, b) => (b.n === -1) - (a.n === -1) || a.metres - b.metres).slice(0, 50).sort((a, b) => a.n - b.n);
-    return {gallery: {parent: G.pid, parentNumber: G.num, children: G.n, shown: G.loaded, allShown: !!G.done}, pieces: near, piecesListed: near.length < P.length ? 'the parent and the ' + (near.length - 1) + ' nearest of the ' + P.length + ' pieces on the shelves now: parcels({from, limit}) lists them all, 500 at a time' : undefined, door: 'the door you came in by takes you back to ' + (G.from === COMMON ? 'the common room' : 'block ' + fmtN(G.from)) + ': its middle is at x 0, z ' + r1(C.z0) + ', so walkTo({x: 0, z: ' + r1(C.z0 + 1.6) + '}) walks you out through it; the far end has no door', how: 'hold({n}) walks to a piece (n as listed: the parent is -1) and picks it up; or hold({txid}) with its inscription ID. shows: what its box shows once loaded; held, viewBig() and look({picture: true}) show it to you'};
+    return {gallery: {parent: G.pid, parentNumber: G.num, children: G.n, shown: G.loaded, allShown: !!G.done, nameFrom: G.nameFrom === 'list' ? CN_FROM_LIST : G.nameFrom === 'chain' ? CN_FROM_CHAIN : undefined,
+      nameNotShown: G.clash ? 'the parent calls itself by a name ' + CN_LIST + ' gives to another inscription (' + G.clash.ids[0] + ')' : undefined}, untrusted: G.name ? {collectionName: G.name} : undefined, pieces: near, piecesListed: near.length < P.length ? 'the parent and the ' + (near.length - 1) + ' nearest of the ' + P.length + ' pieces on the shelves now: parcels({from, limit}) lists them all, 500 at a time' : undefined, door: 'the door you came in by takes you back to ' + (G.from === COMMON ? 'the common room' : 'block ' + fmtN(G.from)) + ': its middle is at x 0, z ' + r1(C.z0) + ', so walkTo({x: 0, z: ' + r1(C.z0 + 1.6) + '}) walks you out through it; the far end has no door', how: 'hold({n}) walks to a piece (n as listed: the parent is -1) and picks it up; or hold({txid}) with its inscription ID. shows: what its box shows once loaded; held, viewBig() and look({picture: true}) show it to you'};
   }
   function contents() {
     if (inRoom() && room.at.gal) return galleryInfo();
