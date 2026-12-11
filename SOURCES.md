@@ -63,6 +63,10 @@ These are not sources of Bitcoin data: they host, count or carry. They are not i
 | Google Fonts | The lettering on 2 pages | Allowed. Google sees a visitor's internet address when the lettering loads; the Terms page says so |
 | Nostr relays: relay.primal.net, nostr.oxtr.dev, offchain.pub, relay.snort.social, relay.nostr.net | Play Together's messages between players | Each calls itself a public relay and publishes no rules. nostr-01.yakihonne.com was taken out on 27 November 2026: it says it is mainly for long form content creators |
 
+## Ready for the portal's own node (since 11 December 2026)
+
+The portal is ready to read its own Bitcoin node (Bitcoin Core with ord, the same program ordinals.com runs) once there is one. Its address goes in `node.json`; **none is set yet, so nothing is read from it**. Once set, every page and the agent tool ask it straight after ordinals.com (as its back-up), and only while it answers and is caught up. It is the portal's own, so no other site's terms apply to it.
+
 **If the portal ever earns money**, two things must change first: GitHub Pages may not be used to run a business, and CoinGecko's free plan has no commercial licence.
 
 Something wrong here? Report it: https://github.com/bitmap22/my-ordinal-portal/issues
