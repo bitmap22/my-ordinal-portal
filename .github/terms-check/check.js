@@ -17,6 +17,10 @@ const WATCH = [
   {id: 'blockstream-explorer-api', site: 'blockstream.info', url: 'https://blockstream.info/explorer-api', see: 'https://blockstream.info/explorer-api', html: true, optional: true},
   {id: 'blockstream-privacy', site: 'blockstream.info', url: 'https://blockstream.com/privacy', see: 'https://blockstream.com/privacy', start: 'At Blockstream, we are committed', endAfter: 'This Privacy Policy was last updated', html: true, optional: true},
   {id: 'ord-licence', site: 'ordinals.com', url: RAW + 'ordinals/ord/master/LICENSE', see: 'https://github.com/ordinals/ord/blob/master/LICENSE'},
+  // (11 Dec 2026) the collection names: ◉RD's list's licence (CC0) and its readme (how it is made). The Collection Names job also
+  // stops copying by itself if the licence is no longer CC0
+  {id: 'ordnet-collections-licence', site: '◉RD\'s collections list (ord.net)', url: RAW + 'ord-net/ordinals-collections/main/LICENSE', see: 'https://github.com/ord-net/ordinals-collections/blob/main/LICENSE'},
+  {id: 'ordnet-collections-readme', site: '◉RD\'s collections list (ord.net)', url: RAW + 'ord-net/ordinals-collections/main/README.md', see: 'https://github.com/ord-net/ordinals-collections#readme'},
   {id: 'coingecko-api-terms', site: 'CoinGecko', url: 'https://www.coingecko.com/en/api_terms', see: 'https://www.coingecko.com/en/api_terms', start: 'Latest Version:', endBefore: 'Coingecko provides a fundamental analysis', html: true},
   {id: 'coingecko-keyless', site: 'CoinGecko', url: 'https://docs.coingecko.com/docs/keyless-public-api', see: 'https://docs.coingecko.com/docs/keyless-public-api', start: 'The Keyless Public API lets you', endBefore: 'Was this page helpful?', html: true, optional: true}
 ];

@@ -1,0 +1,49 @@
+# Collection Names: once a day, copy ◉RD's open list of Bitcoin collections (ord.net, https://github.com/ord-net/ordinals-collections,
+# CC0: free for any use) into the collection-names-data branch (names.json), for Agent Blockhall's collection rooms and the Collection
+# Check. It keeps only the list's parent/child collections whose every parent ordinals.com shows with children; galleries are kept
+# as names only (to spot copycats), and the list's legacy folder (data from Magic Eden) is never read. If the list's licence is no
+# longer CC0, nothing is copied and the run fails. How: .github/collection-names/build.js. It writes only to the
+# collection-names-data branch. Free: GitHub runs it. The keeper (keeper.yml) also starts it when it has not run for a day.
+# © 2026 bitmap22. All rights reserved.
+name: Collection Names
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collection-names
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      # the copier must pass its own checks first (only proven parents named, galleries as names only, nothing copied without
+      # CC0), or nothing is read or saved
+      - name: Check the copier
+        run: node .github/collection-names/test.js
+      - name: Open the collection-names-data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin collection-names-data:collection-names-data; then git worktree add data collection-names-data; else
+            git worktree add --detach data && cd data && git checkout --orphan collection-names-data && git rm -rfq . && cd ..; fi
+      - name: Copy the list
+        run: node .github/collection-names/build.js data
+      - name: Save it
+        run: |
+          cd data
+          jq empty names.json
+          git add -A
+          git commit -qm "Collection names: $(jq -r '.counts.named' names.json) named, from ◉RD's list ($(jq -r '.source.sha256[0:12]' names.json))" || exit 0
+          git push origin collection-names-data
