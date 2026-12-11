@@ -5,7 +5,7 @@
    which is CC0 (free for any use), and every page says that is where a name came from. Who belongs to a collection is never
    taken from the list: that is proven on the chain, from each child's own transaction, as before. The list gives only the
    name, and the collection's X account when it has one.
-   A GitHub job (collection-names.yml) copies the list into the portal's own collection-names branch once a day (names.json). It
+   A GitHub job (collection-names.yml) copies the list into the portal's own collection-names-data branch once a day (names.json). It
    keeps the list's parent/child collections only when ordinals.com shows every parent they name, with children: one it could
    not check is left out, never guessed. A parent the list gives to two collections (a parent they share) gets neither name.
    The list's galleries (one inscription that lists other pieces: anyone can inscribe one, so the chain does not prove who made
@@ -23,9 +23,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const VERSION = '1.0.0';
-  const URLS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/collection-names/names.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@collection-names/names.json'];
+  const URLS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/collection-names-data/names.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@collection-names-data/names.json'];
   const SOURCE = {name: '◉RD\'s collections list (ord.net)', short: 'ord.net list', url: 'https://github.com/ord-net/ordinals-collections', licence: 'CC0 1.0 (free for any use)',
-    copy: 'https://github.com/bitmap22/my-ordinal-portal/blob/collection-names/names.json'};
+    copy: 'https://github.com/bitmap22/my-ordinal-portal/blob/collection-names-data/names.json'};
   const KEEP_MS = 6 * 3600e3, RETRY_MS = 60e3, WAIT_MS = 8000, ID = /^[0-9a-f]{64}i\d+$/, HANDLE = /^[A-Za-z0-9_]{1,15}$/;
   let P = null, at = 0, D = null, err = null;
 

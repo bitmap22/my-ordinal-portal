@@ -1,5 +1,5 @@
 /* Collection Names: once a day, copy ◉RD's open list of Bitcoin collections (ord.net: https://github.com/ord-net/ordinals-collections,
-   CC0: free for any use) into the portal's own collection-names branch, as names.json, for Agent Blockhall's collection rooms and
+   CC0: free for any use) into the portal's own collection-names-data branch, as names.json, for Agent Blockhall's collection rooms and
    the Collection Check (agent-blockhall-mcp/server/col-names.js reads it).
    (11 Dec 2026, bitmap22: "i like being factual as you know so do whats best for us")
    - Only the list's parent/child collections are kept, and only when ordinals.com shows every parent they name, with children.
@@ -11,7 +11,7 @@
    - The list's licence is read first: if it is no longer CC0, nothing is copied and the run fails (the Terms Check opens an
      issue too), so the last copy stays as it was.
    Who belongs to a collection is not in this file: the pages prove that on the chain, from each child's own transaction.
-   Usage: node .github/collection-names/build.js <folder of the collection-names branch>
+   Usage: node .github/collection-names/build.js <folder of the collection-names-data branch>
    Gentle: one ask at a time to ordinals.com, at most 6 a second, resting when it asks; after 5 asks in a row with no answer it
    stops asking until the next run. Free: GitHub runs it. © 2026 bitmap22. All rights reserved. */
 'use strict';

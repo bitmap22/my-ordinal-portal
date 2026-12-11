@@ -14548,14 +14548,16 @@ function galSlot(L, i) {
 // name the list gives to another inscription keeps its number only, and its plaque says so (clash). A parent the list gives to more
 // than one collection gets no name from it (shared). Who belongs to the collection never comes from the list: the children are read
 // from the chain, as before. Rude words are starred out (the Family Guard), and a name is not shown until they can be. It waits at
-// most 1.5 seconds, as before: a list (or the Family Guard's words) that comes later changes the name then (colNameLater).
+// most 1.5 seconds, as before: a list, the Family Guard's words or the parent's metadata that comes later changes the name then
+// (colNameLater).
 // {name, nameFrom: 'list' | 'chain' | null, chainName, x[], clash: {name, kind, ids} | null, shared: [names] | null}
 const CN_LIST = '◉RD’s collections list (ord.net)', CN_FROM_LIST = CN_LIST + ', CC0: https://github.com/ord-net/ordinals-collections', CN_FROM_CHAIN = 'the parent’s own metadata (written by whoever made it)';
-async function colName(pid) {
-  const CN = window.ColNames, FG = window.FamilyGuard, o = {name: '', nameFrom: null, chainName: '', x: [], clash: null, shared: null};
-  const cap = p => Promise.race([Promise.resolve(p).catch(() => null), new Promise(r => setTimeout(() => r(null), 1500))]);
-  const [, , m] = await Promise.all([CN ? cap(CN.load()) : null, FG && FG.loadWords ? cap(FG.loadWords()) : null,
-    (async () => { try { const R0 = rrNow(); return R0 && R0.meta ? await cap(R0.meta(pid)) : null; } catch (e) { return null; } })()]);
+async function colName(pid, mP) {
+  const CN = window.ColNames, FG = window.FamilyGuard, o = {name: '', nameFrom: null, chainName: '', x: [], clash: null, shared: null, metaP: null}, LATE = {};
+  const cap = (p, v) => Promise.race([Promise.resolve(p).catch(() => null), new Promise(r => setTimeout(() => r(v === undefined ? null : v), 1500))]);
+  if (!mP) mP = (async () => { try { const R0 = rrNow(); return R0 && R0.meta ? await R0.meta(pid) : null; } catch (e) { return null; } })();
+  let [, , m] = await Promise.all([CN ? cap(CN.load()) : null, FG && FG.loadWords ? cap(FG.loadWords()) : null, cap(mP, LATE)]);
+  if (m === LATE) { m = null; o.metaP = mP; }   // (the parent's metadata has not come yet: colNameLater waits for it)
   const tidy = w => window.FamilyWords ? FamilyWords.clean(String(w || '')) : '', cut = w => w.length > 32 ? w.slice(0, 31) + '…' : w;
   const nm = m && (m.name || m.title || m.collection);
   if (typeof nm === 'string' && nm.trim()) o.chainName = cut(tidy(CN ? CN.clean(nm) : nm.trim()));
@@ -14571,9 +14573,9 @@ async function colName(pid) {
 }
 // the list (or the Family Guard's words) was not read in time: once both are, look again, and hand back a name that changed
 function colNameLater(pid, had, then) {
-  const CN = window.ColNames, FG = window.FamilyGuard; if (!CN || (CN.now().read && window.FamilyWords)) return;
-  Promise.all([CN.load(), FG && FG.loadWords ? FG.loadWords().catch(() => null) : null]).then(([D]) => {
-    if (D && window.FamilyWords) colName(pid).then(o => { if (o.name !== had.name || o.nameFrom !== had.nameFrom || !o.clash !== !had.clash || o.chainName !== had.chainName) then(o); });
+  const CN = window.ColNames, FG = window.FamilyGuard; if (!CN || (CN.now().read && window.FamilyWords && !had.metaP)) return;
+  Promise.all([CN.load(), FG && FG.loadWords ? FG.loadWords().catch(() => null) : null, had.metaP ? Promise.race([had.metaP.catch(() => null), new Promise(r => setTimeout(r, 20000))]) : null]).then(([D]) => {
+    if (D && window.FamilyWords) colName(pid, had.metaP || null).then(o => { o.metaP = null; if (o.name !== had.name || o.nameFrom !== had.nameFrom || !o.clash !== !had.clash || o.chainName !== had.chainName) then(o); });
   }).catch(() => {});
 }
 // the room's name over the door, and the parent's plaque
