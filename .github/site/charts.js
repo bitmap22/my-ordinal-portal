@@ -89,10 +89,12 @@ function squarify(items, x, y, w, h) {
   }
   return out;
 }
-/* Boxes: each item's box sized by its share of the whole. items: [{name, value, colour, tip}] (biggest first is best). */
+/* Boxes: each item's box sized by its share of the whole. items: [{name, value, colour, tip}] (biggest first is best).
+   (13 Dec 2026) A box too small to carry its name (it shows its % alone, or nothing) is named in a key under the boxes, with its
+   colour, amount and %, so a phone, which can't show the box's own words, still says what every box is. */
 function boxes({items, label, unit = '', W = 360, H = 250, fmt = n0}) {
   const id = uid('b'), total = items.reduce((s, it) => s + it.value, 0);
-  const cols = [...new Set(items.map(i => i.colour))];
+  const cols = [...new Set(items.map(i => i.colour))], small = [];
   let b = defs(id, cols) + `<g filter="url(#${id}s)">`;
   for (const r of squarify(items.filter(i => i.value > 0), 2, 2, W - 4, H - 4)) {
     const pc = total ? (r.value / total) * 100 : 0, g = 2;
@@ -108,10 +110,18 @@ function boxes({items, label, unit = '', W = 360, H = 250, fmt = n0}) {
       const fs2 = Math.max(10, fs - 2.5);
       b += T(rx + 6, ry + fs + 5, fit(r.name, fs), {c: 'tb ' + dark, s: fx(fs)});
       b += T(rx + 6, ry + fs + fs2 + 9, fit(line2, fs2) === line2 ? line2 : fit(pcOnly, fs2), {c: 'ts ' + dark, s: fx(fs2)});
-    } else if (rw > 26 && rh > 16 && fit(pcOnly, 10)) b += T(rx + 4, ry + 13, pcOnly, {c: 'ts ' + dark, s: '10'});
+    } else { if (rw > 26 && rh > 16 && fit(pcOnly, 10)) b += T(rx + 4, ry + 13, pcOnly, {c: 'ts ' + dark, s: '10'}); small.push({r, line2}); }
     b += '</g>';
   }
-  return svg(id, W, H, label, b + '</g>');
+  b += '</g>';
+  if (!small.length) return svg(id, W, H, label, b);
+  // the key: one line per box too small for its name, in the boxes' own order (biggest first), never cut short in its own words
+  const m = Math.floor((W - 26) / 6.6), row = 17;
+  small.forEach(({r, line2}, i) => {
+    const y = H + 8 + i * row, full = `${r.name} · ${line2}`, shown = full.length <= m ? full : full.slice(0, m - 1) + '…';
+    b += `<g><title>${esc(r.tip || full)}</title><rect x="4" y="${fx(y)}" width="11" height="11" rx="3" fill="${fill(id, r.colour)}" stroke="rgba(255,255,255,.18)"/>${T(21, y + 9.5, shown)}</g>`;
+  });
+  return svg(id, W, H + 8 + small.length * row, label, b);
 }
 
 /* A landscape (Luigi Perozzo's kind, 1880): one ridge per day, the newest in front, each ridge's height the number that hour.
