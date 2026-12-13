@@ -2202,7 +2202,13 @@ window.AgentKit = window.AgentKit || (() => {
    (8 Dec 2026) A page that stopped while starting (Agent Blockhall: its 3D graphics would not start, say) is counted once, as
    error/...: did not start: and the reason its start guard gives, and the errors that only follow from it are left out.
    To leave your own visits out, open any page with #toggle-goatcounter on the end of its address (again to count them again).
-   window.__visitCounter says what this page counted, or why it counted nothing. */
+   window.__visitCounter says what this page counted, or why it counted nothing.
+   (13 Dec 2026) What Cloudflare can't tell, counted as events, each once a visit and never anything a visitor typed:
+   did/<page>: pressed <a button's own words> (a person's press, or an AI agent's when the page's agent kit was used), went to
+   <another site's name> (a link out), used <an agent command's name> (an AI agent, on the tool pages), and the tool's own answer
+   (answer GO, answer NOT SURE...), each marked · person or · agent; at most 30 a visit, numbers of 2 digits or more taken out.
+   A link's campaign (?ref=... or ?utm_campaign=..., letters and digits only) goes with the visit, so a tagged post shows by
+   name; nothing else in the address does. An error says the file and line it came from. */
 (function () {
   var GC = 'https://bitmap22portal.goatcounter.com/count';
   var file = (location.pathname.split('/').pop() || 'index.html').replace(/[^A-Za-z0-9._-]/g, '');
@@ -2230,19 +2236,21 @@ window.AgentKit = window.AgentKit || (() => {
   function send(p, t, ev) {
     if (why || seen[p]) return; seen[p] = 1; info.sent.push(p);
     var q = '?p=' + encodeURIComponent(p) + '&t=' + encodeURIComponent(t);
-    if (ev) q += '&e=true'; else q += '&r=' + encodeURIComponent(fromWhere()) + '&s=' + encodeURIComponent((screen.width || 0) + ',' + (screen.height || 0) + ',' + (window.devicePixelRatio || 1));
+    if (ev) q += '&e=true'; else { q += '&r=' + encodeURIComponent(fromWhere()) + '&s=' + encodeURIComponent((screen.width || 0) + ',' + (screen.height || 0) + ',' + (window.devicePixelRatio || 1)); var c = campaign(); if (c) q += '&q=' + encodeURIComponent('?utm_campaign=' + c); }
     try { var i = new Image(); i.src = GC + q + '&rnd=' + Math.random().toString(36).slice(2); } catch (e) {}
   }
+  // (13 Dec 2026) a link's campaign name only (a tagged post: ?ref=x-13dec), letters, digits, dots, dashes and underscores
+  function campaign() { try { var s = new URLSearchParams(location.search); return String(s.get('utm_campaign') || s.get('ref') || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 40); } catch (e) { return ''; } }
   send(path, title, false);
-  var agentSeen = function () { send('agent/' + page, 'An AI agent used ' + title, true); };
+  var agentUsed = false, agentSeen = function () { agentUsed = true; send('agent/' + page, 'An AI agent used ' + title, true); };
   function clean(m) { return String(m || 'unknown').replace(/(bc1|tb1)[a-z0-9]{8,}/gi, '...').replace(/[0-9a-f]{16,}/gi, '...').replace(/\d{5,}/g, '#').slice(0, 80); }
   var skipErr = /failed to fetch|networkerror|load failed|network request failed|abort|timed? ?out|ResizeObserver loop|^Script error\.?$/i;   // (a data site not answering, or the browser's own harmless notes)
   var addOn = /(chrome|moz|safari|safari-web|ms-browser)-extension:\/\/|webkit-masked-url:|metamask/i;   // (8 Dec 2026: a browser add-on's error, a wallet add-on's say ("Failed to connect to MetaMask"), is not the page's fault either)
-  function err(m, st) { if (broke || errs >= 3 || !m || skipErr.test(m) || addOn.test(m + ' ' + (st || ''))) return; errs++; send('error/' + page + ': ' + clean(m), 'An error on ' + title, true); }
+  function err(m, st, at) { if (broke || errs >= 3 || !m || skipErr.test(m) || addOn.test(m + ' ' + (st || ''))) return; errs++; send('error/' + page + ': ' + clean(m) + (at ? ' @ ' + at : ''), 'An error on ' + title, true); }
   addEventListener('error', function (e) {
     if (!e || typeof e.message !== 'string') return;
     if (e.filename && e.filename.indexOf(location.origin) !== 0) return;   // (another site's script, or a browser add-on: not the page's fault)
-    err(e.message, e.error && e.error.stack);
+    err(e.message, e.error && e.error.stack, e.filename ? String(e.filename).split(/[?#]/)[0].split('/').pop().replace(/[^A-Za-z0-9._-]/g, '').slice(0, 40) + ':' + (e.lineno | 0) : '');   // (13 Dec 2026: the file and line it came from)
   });
   addEventListener('unhandledrejection', function (e) { var r = e && e.reason; err(r ? (r.message || String(r)) : '', r && r.stack); });
   // (8 Dec 2026) a page that stopped while starting, as its start guard saw it (Agent Blockhall: its 3D graphics would not start, say), is
@@ -2257,10 +2265,30 @@ window.AgentKit = window.AgentKit || (() => {
     if (!KIT && ++tries <= 5) {   // (the tool pages: an agent calling any command of window.agent)
       var a = window.agent;
       if (a && typeof a === 'object' && !a.__counted) {
-        try { Object.keys(a).forEach(function (k) { var f = a[k]; if (typeof f === 'function') a[k] = function () { agentSeen(); return f.apply(this, arguments); }; }); Object.defineProperty(a, '__counted', {value: true}); } catch (e) {}
+        try { Object.keys(a).forEach(function (k) { var f = a[k]; if (typeof f === 'function') a[k] = function () { agentSeen(); doing('used ' + k, true); return f.apply(this, arguments); }; }); Object.defineProperty(a, '__counted', {value: true}); } catch (e) {}
       }
     }
   }, 2000);
+  // (13 Dec 2026) what people and AI agents do here, each counted once a visit: the page's own words only, never what was typed
+  var did = 0;
+  function doing(what, agent) {
+    what = clean(String(what || '').replace(/\d[\d.,:]*\d/g, '#')).replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!what || did >= 30) return;
+    var who = agent === true || (agent == null && (agentUsed || window.__agentOn)) ? 'agent' : 'person', p = 'did/' + page + ': ' + what + ' · ' + who;
+    if (seen[p]) return; did++; send(p, title + ': ' + what + (who === 'agent' ? ' (an AI agent)' : ' (a person)'), true);
+  }
+  window.__did = function (what, agent) { try { doing(what, agent); } catch (e) {} };
+  try { var Q = window.__didQ || []; window.__didQ = []; Q.forEach(function (x) { window.__did(x[0], x[1]); }); } catch (e) {}
+  addEventListener('click', function (e) {
+    try {
+      var el = e.target && e.target.closest ? e.target : null; if (!el) return;
+      var agent = !e.isTrusted; if (agent && !(agentUsed || window.__agentOn)) return;   // (a click made by the page's own code is not counted)
+      var b = el.closest('button, [role="button"], input[type="button"], input[type="submit"], summary');
+      if (b) { doing('pressed ' + (b.getAttribute('aria-label') || b.value || b.textContent || b.title || ''), agent); return; }
+      var a = el.closest('a[href]'); if (!a) return;
+      var u = new URL(a.href, location.href); if (/^https?:$/.test(u.protocol) && u.hostname.replace(/^www\./, '') !== location.hostname.replace(/^www\./, '')) doing('went to ' + u.hostname.replace(/^www\./, ''), agent);
+    } catch (er) {}
+  }, true);
 })();
 </script>
 <!-- visitor counter: end -->
