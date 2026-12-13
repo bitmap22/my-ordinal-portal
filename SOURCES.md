@@ -63,6 +63,7 @@ These are not sources of Bitcoin data: they host, count or carry. They are not i
 | Cloudflare | The domain, and the portal's own visit counter (its free plan) | Its free network is for web pages, which is what the portal is; the counter stays inside the free plan's daily allowance |
 | Google Fonts | The lettering on 2 pages | Allowed. Google sees a visitor's internet address when the lettering loads; the Terms page says so |
 | Nostr relays: relay.primal.net, nostr.oxtr.dev, offchain.pub, relay.snort.social, relay.nostr.net | Play Together's messages between players | Each calls itself a public relay and publishes no rules. nostr-01.yakihonne.com was taken out on 27 November 2026: it says it is mainly for long form content creators |
+| Google's public STUN servers (stun.l.google.com, stun1.l.google.com) | Play Together and Block Paint City crews: each player's browser asks one for its own internet address, so two players' browsers can link up directly. No Bitcoin data, and nothing of the game, goes through them (written down here on 13 December 2026: they were in use, but not in this list) | No written terms for them were found on 13 December 2026. They are free public helpers that many web apps use, with no promise that they stay up. Google sees a player's internet address when a link is set up; the Terms page says so |
 
 ## Ready for the portal's own node (since 11 December 2026)
 

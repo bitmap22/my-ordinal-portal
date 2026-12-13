@@ -12,6 +12,7 @@ const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const M = require(path.join(ROOT, 'agent-blockhall-mcp', 'server', 'index.js'));
 const BD = require(path.join(ROOT, '.github', 'daily-data', 'build-day.js'));
+const TC = require(path.join(ROOT, 'agent-blockhall-mcp', 'server', 'trade.js'));   // (the Authenticity Check's own judge)
 const T = Object.fromEntries(M.TOOLS.map(t => [t.name, t.run]));
 const VERSION = '1.0.0', PORTAL = 'https://ordportal.com/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE). Bitcoin\'s data is public and is not part of it.';
@@ -146,8 +147,16 @@ async function main() {
   }
   await fact('trade-check.html', 'Authenticity Check', async () => {
     const c = await child(), r = await T.authenticityCheck({id: c.id, collection: c.parent});
-    const said = String(r.words || r.verdict).split(' (checked:')[0].replace(/\s+$/, '');   // (its first plain sentence; every reason is on the page)
-    return {text: 'Authenticity Check on inscription #' + n0(c.number) + ', made yesterday in the collection it names: ' + said + (/[.!?]$/.test(said) ? '' : '.'),
+    // (13 Dec 2026) the fact gives the answer its own link shows. The link carries the collection, and the page never takes a
+    // collection that came with a link as proof (anyone can make a parent and send a link to check against it), so its answer
+    // there is NOT SURE at best. The fact used to give the answer for a collection a person typed (GO): the front page said GO,
+    // and the page it sent you to said NOT SURE. The link's answer is worked out by the check's own judge, from the same reasons
+    // plus that one.
+    const J = TC.judge((r.reasons || []).concat([{about: 'its collection', mark: 'care', says: 'The collection to check it against came with the link, not from you.'}]));
+    const said = String(J.words || J.verdict).split(' (checked:')[0].replace(/\s+$/, '');   // (its first plain sentence; every reason is on the page)
+    const kid = (r.reasons || []).some(x => x.about === 'its collection' && x.mark === 'ok');
+    return {text: 'Authenticity Check on inscription #' + n0(c.number) + ', made yesterday, checked from a link against the parent it names: ' + said + (/[.!?]$/.test(said) ? '' : '.')
+        + (J.verdict === 'NOT SURE' && kid ? ' It is proven a real child of that parent, but a link can\u2019t say which collection a piece should be in: anyone can make a parent.' : ''),
       link: PORTAL + 'trade-check.html?id=' + c.id + '&collection=' + c.parent, linkText: 'See every reason', period: D};
   });
   await fact('collection-check.html', 'Collection Check', async () => {
@@ -203,7 +212,16 @@ async function main() {
   }
 
 
+  /* ---------- Hall Visits: yesterday's totals, from its own saved day (13 Dec 2026: its card had no fact and no line) ---------- */
+  await fact('hall-visits.html', 'Hall Visits', async () => {
+    const r = await T.hallVisits({day: D}), t = r && r.btc && r.btc.totals; if (!t || !t.walks) throw new Error('Hall Visits for ' + D + ' is not saved yet');
+    const pa = o => ((o && o.person) || 0) + ((o && o.agent) || 0);
+    return {text: 'On ' + Dw + ', visitors walked into ' + n0(t.blocks || 0) + ' block' + (t.blocks === 1 ? '' : 's') + ' in Agent Blockhall: ' + n0(t.walks.person || 0) + ' walk' + (t.walks.person === 1 ? '' : 's') + ' by people and ' + n0(t.walks.agent || 0) + ' by AI agents, and parcels were picked up ' + n0(pa(t.holds)) + ' time' + (pa(t.holds) === 1 ? '' : 's') + '.',
+      link: PORTAL + 'hall-visits.html', linkText: 'See what they looked at', period: D};
+  });
+
   /* ---------- the two tools that check your own files: what they check (not data) ---------- */
+  // (13 Dec 2026: Claim Race, live only, and Reports, which keeps the other tools' reports, have their line written on the card itself: index.html and .github/site/build.js)
   facts['ordinal-view-tester.html'] = {tool: 'Ordinal View Tester', page: PORTAL + 'ordinal-view-tester.html', about: true,
     text: 'No fact of the day for this one: it tests your own HTML file before you inscribe it, not the chain.', link: PORTAL + 'ordinal-view-tester.html', linkText: 'Test a file'};
   facts['sentinel-id-viewer.html'] = {tool: 'Sentinel ID Viewer', page: PORTAL + 'sentinel-id-viewer.html', about: true,
