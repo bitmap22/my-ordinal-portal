@@ -66,8 +66,10 @@ function counter(site) {
   const s = fs.readFileSync(path.join(site, 'daily.html'), 'utf8');
   const a = s.indexOf('<!-- visitor counter: start -->'), b = s.indexOf('<!-- visitor counter: end -->');
   if (a < 0 || b < 0) return '';
-  const block = s.slice(a, b + '<!-- visitor counter: end -->'.length), OLD = "path = page === 'index' ? '/' : '/' + page + '.html';";
-  return block.split(OLD).length === 2 ? block.replace(OLD, () => "path = location.pathname.replace(/[^A-Za-z0-9._\\/-]/g, '').replace(/index\\.html?$/, '');   // (a report page: its whole address)") : '';
+  const block = s.slice(a, b + '<!-- visitor counter: end -->'.length);
+  const OLD = "var page = file.replace(/\\.html?$/, '') || 'index', path = page === 'index' ? '/' : '/' + page + '.html';";
+  const NEW = "var path = location.pathname.replace(/[^A-Za-z0-9._\\/-]/g, '').replace(/index\\.html?$/, ''), page = path.replace(/^\\/+|\\/+$/g, '').replace(/\\.html?$/, '') || 'index';   // (a report page: its whole address, for its visit and for anything else counted on it)";
+  return block.split(OLD).length === 2 ? block.replace(OLD, () => NEW) : '';
 }
 function page({title, desc, canonical, h1, sub, crumbs, body, nav, menuHtml, depth = 2}) {
   const up = '../'.repeat(depth);
