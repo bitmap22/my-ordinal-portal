@@ -57,6 +57,18 @@ function menu(site) {
   const a = s.indexOf('<!-- portal-menu: start -->'), b = s.indexOf('<!-- portal-menu: end -->');
   return a < 0 || b < 0 ? '' : down(s.slice(a, b + '<!-- portal-menu: end -->'.length), '../../').replace(/href="\.\.\/\.\.\/index\.html"/, 'href="../../"');
 }
+// (13 Dec 2026) The visitor counter every tool page carries, taken from a tool page, for the report pages: they had none, so visits
+// to them were not counted. A report is counted under its own whole address (/reports/daily-data/2026-12-12.html), not its
+// file name alone, which many reports share. If the counter's own lines ever change so that this can't be done, the report
+// pages go without one (never with one that counts them under the wrong page).
+let COUNTER = '';
+function counter(site) {
+  const s = fs.readFileSync(path.join(site, 'daily.html'), 'utf8');
+  const a = s.indexOf('<!-- visitor counter: start -->'), b = s.indexOf('<!-- visitor counter: end -->');
+  if (a < 0 || b < 0) return '';
+  const block = s.slice(a, b + '<!-- visitor counter: end -->'.length), OLD = "path = page === 'index' ? '/' : '/' + page + '.html';";
+  return block.split(OLD).length === 2 ? block.replace(OLD, () => "path = location.pathname.replace(/[^A-Za-z0-9._\\/-]/g, '').replace(/index\\.html?$/, '');   // (a report page: its whole address)") : '';
+}
 function page({title, desc, canonical, h1, sub, crumbs, body, nav, menuHtml, depth = 2}) {
   const up = '../'.repeat(depth);
   return `<!DOCTYPE html>
@@ -87,6 +99,7 @@ ${menuHtml}
 ${body}
 </main>
 ${nav ? `<nav class="rp-nav" aria-label="Days">${nav}</nav>` : ''}
+${COUNTER}
 <footer>Made by GitHub from the Ord Portal's own saved data, ${esc(T.whenWords(BUILT))}. Free to use in your browser; the data files are free to download and use, under the <a href="https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE">Ord Portal's licence</a>. Bitcoin's data is public and isn't part of it.<br><a href="${up}">Back to the Ord Portal</a> · <a href="${up}block-cube.html">Agent Blockhall</a> · <a href="${up}reports/">Every report</a> · by bitmap22 · <a href="https://x.com/AgentBlockhall" rel="me noopener noreferrer">@AgentBlockhall</a> on X<br>© 2026 bitmap22. All rights reserved. <a href="${up}legal.html">Terms and disclaimer</a>.</footer>
 </body>
 </html>
@@ -139,7 +152,7 @@ function frontPage(site, hl) {
   // the Reports card, with the other data tools
   const anchor = s.match(/<div class="card" data-category="tools" data-title="Hall Visits"[^\n]*<\/div>\n/);
   if (anchor && !s.includes('data-url="reports/"')) {
-    s = s.replace(anchor[0], anchor[0] + anchor[0].match(/^\s*/)[0] + `<div class="card" data-category="tools" data-title="Reports" data-url="reports/" data-aliases="reports, history, every day, data, archive, JSON, charts"><div class="card-top"><span class="card-number">#066</span><span class="card-tag">Tool</span></div><h3>Reports</h3><div class="button-row"><a href="reports/">Open</a><button type="button" class="open-in-portal">Open in portal</button></div><p class="card-note">Every dated report the portal's GitHub jobs make, kept for good: each day's data, charts and numbers, for people and AI agents.</p></div>\n`);
+    s = s.replace(anchor[0], anchor[0] + anchor[0].match(/^\s*/)[0] + `<div class="card" data-category="tools" data-title="Reports" data-url="reports/" data-aliases="reports, history, every day, data, archive, JSON, charts"><div class="card-top"><span class="card-number">#066</span><span class="card-tag">Tool</span></div><h3>Reports</h3><div class="button-row"><a href="reports/">Open</a><button type="button" class="open-in-portal">Open in portal</button></div><p class="card-note">Every dated report the portal's GitHub jobs make, kept for good: each day's data, charts and numbers, for people and AI agents.</p><p class="card-fact about">No fact of the day for this one: it keeps every dated report the other tools make. <a href="reports/">See the reports →</a></p></div>\n`);   // (13 Dec 2026: its line, so the card is not left bare)
     n++;
   }
   fs.writeFileSync(f, s);
@@ -171,6 +184,7 @@ function main() {
   const site = process.argv[2], src = process.argv[3];
   if (!site || !src) { console.error('Usage: node build.js <site folder> <data folder>'); process.exit(2); }
   const menuHtml = menu(site);
+  try { COUNTER = counter(site); } catch (e) { COUNTER = ''; }
   write(path.join(site, 'reports', 'look.css'), '/* The look of the Ord Portal\'s report pages. © 2026 bitmap22. All rights reserved. */\n' + L.PAGE_CSS + L.CSS);
   const tools = [T.dailyData(src), T.blockspace(src), T.safetyScan(src), T.sourceHealth(src), T.truthLeague(src), T.hallVisits(src)];
   const hl = T.highlights(src);

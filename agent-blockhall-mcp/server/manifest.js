@@ -11,7 +11,7 @@
   else root.BlockManifest = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const U8D = new TextDecoder('utf-8'), L1D = new TextDecoder('latin1'), U8F = new TextDecoder('utf-8', {fatal: true});
 
   /* ---------- SHA-256 (for each transaction's id and the block's hash, worked out from the bytes themselves) ---------- */
@@ -97,6 +97,9 @@
   // (its runestone.rs, message.rs, varint.rs, tag.rs, flag.rs, rune_id.rs and edict.rs). A message that breaks a rule is a
   // broken one (ord calls it a cenotaph): nothing it asks for happens, and any runes its transaction spends are burned.
   const RUNES_START = 840000, ALK_START = 880000;   // (ord: runes count from block 840,000. Alkanes' own code: from block 880,000)
+  // (13 Dec 2026) an etching that chooses no name still makes a rune: ord gives it a reserved name, worked out from its block and
+  // its place in the block (ord's Rune::reserved: this number, plus the block's height shifted up 32 bits, plus its place).
+  const RUNE_RESERVED = 6402364363415443603228541259936211926n;   // AAAAAAAAAAAAAAAAAAAAAAAAAAA, the first reserved name
   const RUNE_ONE = 'UNCOMMON•GOODS', runeNm = id => id === '1:0' ? RUNE_ONE : id;   // (rune 1:0 is built into ord under this name: the one rune its number alone can name)
   // why a rune message is broken: ord's own names for the faults, said plainly
   const RUNE_FLAW = {Opcode: 'its script holds a step that is not data', InvalidScript: 'its script is cut short', Varint: 'one of its numbers is cut off or too big',
@@ -249,7 +252,9 @@
             r.rs = 1; const R = runestone(X.subarray(q, p), nout), F = R.F; set(TF.rune);
             if (R.bad) r.rune = {broken: R.bad, why: RUNE_FLAW[R.bad] || 'it breaks a rule', burns: 'any runes this transaction spends'};
             else {
-              if (R.etch) { set(TF.etch); r.rune = {}; if (R.etch.n != null) r.rune.etched = runeName(R.etch.n, R.etch.sp); const c = R.etch.sym == null ? -1 : Number(R.etch.sym); if (c >= 32) r.rune.symbol = String.fromCodePoint(c); }
+              if (R.etch) { set(TF.etch); r.rune = {}; if (R.etch.n != null) r.rune.etched = runeName(R.etch.n, R.etch.sp);
+                else { r.rune.etched = runeName(RUNE_RESERVED + (BigInt(h) << 32n | BigInt(t))); r.rune.reserved = true; }   // (13 Dec 2026: it chose no name, so its name is the reserved one ord gives it. Without a name here it was left out of the "runes etched" check, which said "none in this block" of a block that made 15)
+                const c = R.etch.sym == null ? -1 : Number(R.etch.sym); if (c >= 32) r.rune.symbol = String.fromCodePoint(c); }
               if (R.mint) { set(TF.rmint); (r.rune = r.rune || {}).minted = R.mint; if (R.mint === '1:0') r.rune.mintedName = RUNE_ONE; }
               if (R.moves) { set(TF.rmove); const ids = [...new Set(R.ed.map(e => e.id))].filter(v => v !== '0:0'); if (ids.length) (r.rune = r.rune || {}).moved = ids; }
               if (!r.rune) r.rune = R.ptr != null ? {pointerOnly: R.ptr} : {empty: true};
@@ -471,7 +476,8 @@
     const S = o.scan, txs = S.txs, N = txs.length, sum = o.summary || [], tagMap = new Map(), idsBy = new Map();
     for (const x of o.tags || []) if (x && x.txid) tagMap.set(x.txid, x.flags);
     for (const id of o.ordIds || []) { const t = id.slice(0, 64); if (!idsBy.has(t)) idsBy.set(t, []); idsBy.get(t).push(id); }
-    const made = o.runesHtml ? runesMade(o.runesHtml) : null;
+    // (13 Dec 2026: the page must be that block's own page, or it is not taken as a list at all: a page of something else would say "none made")
+    const made = o.runesHtml && String(o.runesHtml).includes('<h1>Block ' + o.height + '</h1>') ? runesMade(o.runesHtml) : null;
     const counts = {}; for (const k of KIND_NAMES) counts[k] = 0;
     let idOk = 0, sizeOk = 0, kindsBoth = 0, kindsAgree = 0, insBoth = 0, insAgree = 0, totalFee = 0;
     const disagree = [], items = new Array(N);
@@ -532,7 +538,7 @@
         fees: feeCheck,
         kinds: o.tags ? {agreed: kindsAgree, of: kindsBoth, what: 'inscriptions, runes, BRC-20, SRC-20, CAT-21, Atomicals and Labitbu: this reader\'s reading against ' + o.tagSite + '\'s tags'} : {agreed: null, of: 0, what: 'ordpool.space did not answer, so kinds were read once'},
         inscriptions: o.ordIds ? {agreed: insAgree, of: insBoth, listed: o.ordIds.length, what: 'inscriptions read in each transaction against ' + o.ordSite + '\'s list for this block'} : {agreed: null, of: 0, what: 'ordinals.com did not answer, so inscription ids are missing'},
-        runesEtched: etchTries ? (made ? {made: txs.filter(r => r.rune && r.rune.made).length, tried: etchTries, what: 'etchings against the runes ' + (o.ordSite || 'ordinals.com') + ' says this block made'} : {made: null, tried: etchTries, what: 'not checked: an etching only makes its rune if the name was free'}) : undefined,
+        runesEtched: etchTries ? (made ? {made: txs.filter(r => r.rune && r.rune.made).length, tried: etchTries, what: 'etchings against the runes ' + (o.ordSite || 'ordinals.com') + ' says this block made'} : {made: null, tried: etchTries, what: 'not checked: an etching only makes its rune if the name was free (one that chooses no name is given a reserved name, and always makes its rune)'}) : undefined,
         differences: disagree},
       sources: {bytes: o.rawSite, transactions: o.summarySite, tags: o.tags ? o.tagSite : null, inscriptions: o.ordIds ? o.ordSite : null},
       items
@@ -547,7 +553,7 @@
     const rows = [head.join(',')];
     for (const it of M.items) {
       const tu = it.token && it.token.untrusted || {}, tk = it.token ? [it.token.protocol, it.token.op, tu.tick, tu.op, tu.amount, tu.name].filter(x => x != null && x !== '').join(' ') : '';
-      const rn = it.rune ? [it.rune.etched && ('etched ' + it.rune.etched + (it.rune.made === false ? ' (name taken: not made)' : '')), it.rune.minted && ('minted ' + it.rune.minted)].filter(Boolean).join('; ') : '';
+      const rn = it.rune ? [it.rune.etched && ('etched ' + it.rune.etched + (it.rune.reserved ? ' (a reserved name: it chose none)' : '') + (it.rune.made === false ? (it.rune.reserved ? ' (not in the list of runes made)' : ' (name taken: not made)') : '')), it.rune.minted && ('minted ' + it.rune.minted)].filter(Boolean).join('; ') : '';
       rows.push([M.block.height, it.n, it.txid, it.fee, it.vsize, it.feeRate, it.kinds.join('; '), (it.inscriptions || []).map(x => x.id).filter(Boolean).join(' '),
         (it.inscriptions || []).map(x => x.contentType).filter(Boolean).join(' '), tk, rn, it.bitmap, it.message ? it.message.untrusted : '',
         it.checked.id, it.checked.size, it.checked.kinds, it.checked.inscriptions].map(q).join(','));

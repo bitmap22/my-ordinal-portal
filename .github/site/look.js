@@ -86,7 +86,8 @@ background:linear-gradient(0deg,rgba(3,3,3,.98),rgba(3,3,3,.86));border-top:1px 
 .rp-card span{display:block;font-size:13.5px;line-height:1.5}
 .rp-card small{display:block;margin-top:8px;color:#9a9a9a;font-size:12px}
 footer{max-width:900px;margin:22px auto 0;text-align:center;color:#8a8a8a;font-size:12.5px;line-height:1.6}
-@media (max-width:720px){.rp-cards{grid-template-columns:1fr}}
+.rp-cards>:last-child:nth-child(odd){grid-column:1/-1;justify-self:center;width:calc(50% - 6px)}
+@media (max-width:720px){.rp-cards{grid-template-columns:1fr}.rp-cards>:last-child:nth-child(odd){width:auto;justify-self:stretch}}
 `;
 
 // Times are written in full (UTC); where the page runs code, each also says how long ago it was
