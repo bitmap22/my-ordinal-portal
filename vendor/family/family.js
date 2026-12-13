@@ -198,14 +198,20 @@
       if (!sc224) { const c = document.createElement('canvas'); c.width = c.height = 224; sc224 = c.getContext('2d', {willReadFrequently: true}); }
       const x = sc224; x.fillStyle = '#000'; x.fillRect(0, 0, 224, 224); x.drawImage(src, 0, 0, 224, 224);
       return x.getImageData(0, 0, 224, 224);
-    } catch (e) { return null; }   // (a picture this page may not read: it stays unchecked)
+    } catch (e) { sc224 = null; return null; }   // (a picture this page may not read: it stays unchecked. 13 Dec 2026: the shared surface is dropped too. Once it has held such a picture the browser never lets it be read again, so every picture after that one went unchecked, and stayed hidden, until the page was loaded again)
   }
   async function decode(bytes, type) {
     if (window.ContentCap && ContentCap.bigPic(bytes)) throw new Error('too big to open here');   // (29 Nov 2026: a picture whose file says it is over 24 million dots is not opened, so it stays unchecked, for a person to choose)
-    const blob = new Blob([bytes], {type: type || ''});
-    if (!/svg/.test(type || '') && window.createImageBitmap) { try { return await createImageBitmap(blob); } catch (e) {} }
-    const url = URL.createObjectURL(blob), im = new Image(); im.src = url;
-    try { await im.decode(); return im; } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
+    const svg = /svg/.test(type || '');
+    if (!svg && window.createImageBitmap) { try { return await createImageBitmap(new Blob([bytes], {type: type || ''})); } catch (e) {} }
+    // (13 Dec 2026) an SVG is opened from a data: address, not a blob: one. Chrome will not let a page read back a drawing of an SVG
+    // that holds a <foreignObject> when the SVG came from a blob: address (so it could never be checked, and stayed hidden as
+    // "not checked"); from a data: address it can be read, and so it is checked like any other picture.
+    let url;
+    if (svg) { const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); url = 'data:image/svg+xml;base64,' + btoa(s); }
+    else url = URL.createObjectURL(new Blob([bytes], {type: type || ''}));
+    const im = new Image(); im.src = url;
+    try { await im.decode(); return im; } finally { if (!svg) setTimeout(() => URL.revokeObjectURL(url), 2000); }
   }
   async function filmSamples(bytes, type) {   // eight moments of a film, spread through it
     const url = URL.createObjectURL(new Blob([bytes], {type: type || 'video/mp4'})), v = document.createElement('video');
@@ -362,8 +368,11 @@
   // world that sends it straight to its graphics, and so needs no new canvas for each picture); else a new one
   function coarse(src, n, into) {
     const c = into || document.createElement('canvas'); if (c.width !== n) c.width = n; if (c.height !== n) c.height = n; const x = c.getContext('2d');
-    if (!c4) { const t = document.createElement('canvas'); t.width = t.height = 4; c4 = t.getContext('2d'); c4.imageSmoothingEnabled = true; }
-    c4.clearRect(0, 0, 4, 4); c4.drawImage(src, 0, 0, 4, 4);
+    if (!c4) { const t = document.createElement('canvas'); t.width = t.height = 4; c4 = t.getContext('2d', {willReadFrequently: true}); c4.imageSmoothingEnabled = true; }
+    c4.clearRect(0, 0, 4, 4);
+    // (13 Dec 2026) a picture the browser will not let the page read: the small shared surface is dropped (it could never be read
+    // again, and would pass that on to every stand-in made after it), and the stand-in is a plain dark tile
+    try { c4.drawImage(src, 0, 0, 4, 4); c4.getImageData(0, 0, 1, 1); } catch (e) { c4 = null; x.clearRect(0, 0, n, n); x.fillStyle = '#1a1512'; x.fillRect(0, 0, n, n); return c; }
     x.clearRect(0, 0, n, n); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(c4.canvas, 0, 0, n, n); return c;
   }
 
@@ -373,5 +382,5 @@
     return {familyMode: strict, reduceMotion: reduceMotion(), framesChecked: typeof ImageDecoder !== 'undefined' ? 'several frames of a moving picture' : 'the first frame of a moving picture (this browser cannot split it into frames)', checker: dead ? 'not working here: ' + dead : W ? 'ready' : 'starts with the first picture', checksOn: engine || (W && !dead ? 'starting' : 'not started yet'), checked: stats.checked, hiddenAsMaybeAdult: stats.adult, couldNotCheck: stats.unchecked, shownByAPerson: stats.shownByPerson,
       recent: recent.slice(-15), rule: 'A picture is hidden behind an 18+ warning when the checker (NSFWJS, in this browser) scores it 0.5 or more for adult content. Only a person can choose to show it. A moving picture is checked on four of its frames where the browser can split it (Chrome, Edge). A moving picture or film that flashes more than 3 times a second (the WCAG rule) shows still with a warning until a person plays it; with reduce motion on, every moving picture shows still. Words in inscriptions and chat are checked for rude words (AllProfanity). Neither checker is perfect.'};
   }
-  window.FamilyGuard = {check, hurry, checkWords, known: knownOf, motion: metaOf, flashes, guard, placard, coarse, sample, loadWords, rude, tidy, strict: () => strict, setStrict, state, onChange: f => { subs.add(f); return () => subs.delete(f); }, base: BASE, version: '1.3.6'};
+  window.FamilyGuard = {check, hurry, checkWords, known: knownOf, motion: metaOf, flashes, guard, placard, coarse, sample, loadWords, rude, tidy, strict: () => strict, setStrict, state, onChange: f => { subs.add(f); return () => subs.delete(f); }, base: BASE, version: '1.3.7'};
 })();
