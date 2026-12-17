@@ -5548,6 +5548,9 @@ function enrich(t) {
   }, () => {});
 }
 // inscriptions in a mined block: show the real thing, from the ord explorer that listed it
+// (17 Dec 2026) an SVG read with its block that draws itself with its own code: not shown as a still picture (it comes out blank),
+// but as the hall shows it when picked up (pvSafe): in ordinals.com's own preview, sealed (see insSealEl). Its words are read once, as text
+const artCode = a => !!a && /svg/i.test(a.ct || '') && !!a.bytes && (a.code != null ? a.code : (a.code = (() => { try { return SVG_CODE.test(new TextDecoder().decode(a.bytes.subarray ? a.bytes.subarray(0, 4e6) : a.bytes)); } catch (e) { return false; } })()));
 function preview(t) {
   const ids = !t.live && (t.gal && t.gid && !(t.ordIds && t.ordIds.length) ? [t.gid] : t.ordIds);
   // holding it in the room: a text or JSON inscription is read out on the tablet itself, large, straight from the block's bytes
@@ -5573,10 +5576,10 @@ function preview(t) {
     mdlInWait(t, 'tablet', () => { if (sel === t && room && room.held && room.held.it.t === t && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) preview(t); });
   }
   if (room && t.art && t.art.mdl && t.mdl && !t.art.big && !t.mdlBig) { t.mdlBig = 1; mdlPng(t.mdl, Math.round(512 * sharpK(512, 512))).then(b => { if (b) { t.art = {ct: 'image/png', bytes: b, mdl: true, big: true}; if (sel === t) preview(t); } }); }   // (its still picture is to be shown: a sharper one is drawn)
-  if (room && t.art && /^image\//.test(t.art.ct || '') && (t.gal || t.cat21 || t.labitbu || t.art.mdl || t.ins && t.ins[0] && /^image\//.test(t.ins[0].ct || '')) && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {
+  if (room && t.art && /^image\//.test(t.art.ct || '') && !artCode(t.art) && (t.gal || t.cat21 || t.labitbu || t.art.mdl || t.ins && t.ins[0] && /^image\//.test(t.ins[0].ct || '')) && !((t._pi || 0) % Math.max(1, ids ? ids.length : 1))) {
     $cp.style.display = 'block'; $cp.innerHTML = '';
     if (preview.url) URL.revokeObjectURL(preview.url); preview.url = shownPic(t.art.bytes, t.art.ct);
-    const im = document.createElement('img'); im.className = 'pa'; im.alt = ''; im.src = preview.url; im.onload = () => im.classList.toggle('px', im.naturalWidth > 0 && im.naturalWidth < 320); $cp.append(im); fgShow(im, t.art, {bytes: t.art.bytes, type: t.art.ct}, {below: true});
+    const im = document.createElement('img'); im.className = 'pa'; im.alt = ''; im.src = preview.url; pxFit(im, t.art.ct); $cp.append(im); fgShow(im, t.art, {bytes: t.art.bytes, type: t.art.ct}, {below: true});
     if (t.art.mdl && t.mdl && !t.mdlNo && window.FamilyGuard && !FamilyGuard.strict() && !FamilyGuard.known(t.art)) { const a = t.art; fgWhen(t, v => { if (v === 'ok' && sel === t && t.art === a && $cp.contains(im)) preview(t); }); }   // (5 Dec 2026: its picture is still being checked: once it is checked fine, the model itself is shown)
     if (t.art.mdl && t.mdlMv && t.mdlMv.no === 'big') { const n = document.createElement('div'); n.className = 'pvt'; n.textContent = 'this model moves by itself, but it is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles): its still picture'; $cp.append(n); }
     if (ids && ids.length) $cp.append(pvRow(ids, 0, t));
@@ -12443,7 +12446,7 @@ function txPayloads(b) {
     const n = vi(), s = []; for (let j = 0; j < n; j++) { const l = vi(); s.push(b.subarray(p, p + l)); p += l; }
     if (p > b.length) throw new Error('bad tx');
     const L = s.length, sc = L >= 3 && s[L - 1].length && s[L - 1][0] === 0x50 ? s[L - 3] : L >= 2 ? s[L - 2] : null;
-    if (sc && hasOrd(sc)) for (const pay of envelopes(sc)) out.push(pay);
+    if (sc && BM.hasOrd(sc)) for (const pay of BM.envelopes(sc)) out.push(pay);   // (17 Dec 2026: the Block Manifest's own envelope reader, BM; it lives inside BM)
   }
   return out;
 }
@@ -12452,6 +12455,42 @@ const propsJson = j => { const A = j && j.attributes; if (!A || typeof A !== 'ob
 const traitWord = v => v === null ? 'null' : String(v);   // (as ord writes them: true, false, a number, null, the text)
 const propsSame = (a, b) => { if ((a.title || null) !== (b.title || null) || a.traits.length !== b.traits.length) return false; const m = new Map(b.traits.map(([k, v]) => [k, typeof v === 'bigint' ? String(Number(v)) : String(v)])); return a.traits.every(([k, v]) => m.get(k) === (typeof v === 'bigint' ? String(Number(v)) : String(v))); };
 const PROPS = new Map(), PROPS_DONE = new Map();
+// (17 Dec 2026) an inscription's own metadata for its card: what its maker wrote into it (collections keep a name, traits or a title
+// there), as ordinals.com shows it on its own page. Read from ord's on-chain endpoint (/r/metadata), each name with what it says,
+// as words only (tidied, as titles are), at most 20 lines. {rows} (empty when it has none; again: ordinals.com did not answer)
+const META = new Map();
+function metaFor(id) {
+  if (META.has(id)) return META.get(id);
+  const pr = (async () => {
+    let hex; try { hex = await (await ordFetch('/r/metadata/' + id, 15000)).json(); } catch (e) { if (/http 404/.test(String(e))) return {rows: []}; META.delete(id); return {rows: [], again: true}; }
+    if (typeof hex !== 'string' || !hex || hex.length % 2 || !/^[0-9a-f]+$/i.test(hex)) return {rows: []};
+    if (hex.length > 400000) return {rows: [['metadata', 'it has some (' + fmt(hex.length / 2) + ' bytes), too much to show here']]};
+    let v; try { v = cbor(hexB(hex)); } catch (e) { return {rows: [['metadata', 'it has some (' + fmt(hex.length / 2) + ' bytes), not in a form that can be read here']]}; }
+    if (window.FamilyGuard && FamilyGuard.loadWords) try { await FamilyGuard.loadWords(); } catch (er) {}
+    const tidy = s => { s = String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim(); return window.FamilyGuard && FamilyGuard.tidy ? FamilyGuard.tidy(s) : s; };
+    const word = (x, d) => x == null ? 'null' : x instanceof Uint8Array ? fmt(x.length) + ' bytes' : Array.isArray(x) ? (d > 1 ? '[' + x.length + ' items]' : x.slice(0, 16).map(y => word(y, d + 1)).join(' \u00b7 ') + (x.length > 16 ? ' \u00b7 +' + (x.length - 16) + ' more' : ''))
+      : typeof x === 'object' ? (d > 1 ? '{' + Object.keys(x).length + ' names}' : Object.entries(x).slice(0, 12).map(([k, y]) => tidy(k).slice(0, 40) + ': ' + word(y, d + 1)).join(' \u00b7 ')) : tidy(x).slice(0, 200);
+    const rows = [];
+    if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Uint8Array)) { const E = Object.entries(v); for (const [k, y] of E.slice(0, 20)) rows.push([tidy(k).slice(0, 40) || 'metadata', word(y, 1).slice(0, 400)]); if (E.length > 20) rows.push(['', '+ ' + (E.length - 20) + ' more in its metadata']); }
+    else if (v !== undefined) rows.push(['metadata', word(v, 1).slice(0, 400)]);
+    if (rows.length) rows.push(['', 'its metadata, written by whoever made it: read from ordinals.com (ord\u2019s on-chain endpoint)']);
+    return {rows};
+  })().catch(() => ({rows: [], again: true}));
+  META.set(id, pr); return pr;
+}
+// (17 Dec 2026) ordinals.com's own reading of an inscription's title and traits, from its inscription page, as its JSON reading is
+// switched off (HTTP 406). The page is read as data only (DOMParser: nothing in it runs, nothing it names is loaded). Same shape as the JSON
+async function ordPropsPage(id) {
+  const r = await ordFetch('/inscription/' + id, 15000), doc = new DOMParser().parseFromString(await r.text(), 'text/html'), dl = doc.querySelector('main > dl');
+  if (!dl) throw new Error('not its page');
+  let got = null, title = null; const traits = {};
+  for (const dt of dl.querySelectorAll(':scope > dt')) {
+    const dd = dt.nextElementSibling, k = dt.textContent.trim(); if (!dd || dd.tagName !== 'DD') continue;
+    if (k === 'id') got = dd.textContent.trim(); else if (k === 'title') title = dd.textContent;
+    else if (k === 'traits') { const s = dd.querySelector(':scope > dl'); if (s) for (const t of s.querySelectorAll(':scope > dt')) { const v = t.nextElementSibling; if (v && v.tagName === 'DD') traits[t.textContent] = v.textContent; } }
+  }
+  return {id: got, properties: {attributes: title != null ? {title, traits} : {traits}}};
+}
 // an inscription's title and traits for its card: {rows, title, traits, from} (rows empty when it has none)
 function propsFor(t, id, len) {
   if (PROPS.has(id)) return PROPS.get(id);
@@ -12460,12 +12499,12 @@ function propsFor(t, id, len) {
     const e = t && t.ins && t.id && id.startsWith(t.id + 'i') ? t.ins.find(x => t.id + 'i' + x.i === id) : null;
     if (e) own = propsOf(e);
     if (own === undefined && /^[0-9a-f]{64}i\d+$/.test(id) && !(len > 400000)) try {   // (not read with its block: its transaction from ord's on-chain endpoint, small ones only)
-      const hex = await (await ordFetch('/r/tx/' + id.slice(0, 64), 20000)).json(), pays = txPayloads(hexBytes(String(hex))), pay = pays[+id.slice(65)];
+      const hex = await (await ordFetch('/r/tx/' + id.slice(0, 64), 20000)).json(), pays = txPayloads(hexB(String(hex))), pay = pays[+id.slice(65)];
       if (pay) own = propsOf(payProps(pay));
     } catch (er) {}
     let ord;   // ordinals.com's reading: asked only when there is something to check, or nothing could be read here
     const ask = !(own && own.none);
-    if (ask) try { const j = await ordJson('/inscription/' + id); if (j && j.id === id) ord = propsJson(j.properties); } catch (er) {}
+    if (ask) try { const j = await ordPropsPage(id); if (j && j.id === id) ord = propsJson(j.properties); } catch (er) { try { const j = await ordJson('/inscription/' + id); if (j && j.id === id) ord = propsJson(j.properties); } catch (e2) {} }
     const found = own && !own.none && !own.big && !own.squashed;
     let P = null, from = '';
     const again = ask && ord === undefined;   // (ordinals.com did not answer: shown as it is, and asked again the next time it is picked up)
@@ -12532,6 +12571,7 @@ async function heldInfo(t) {
       if (d.charms && d.charms.length) rows.push(['charms', d.charms.join(', ')]);
       show(rows);
       propsFor(t, id, d.content_length).then(P => show(P.rows), () => {});   // (9 Dec 2026) its own title and traits, when it has them
+      metaFor(id).then(M => show(M.rows), () => {});   // (17 Dec 2026) its own metadata, when it has some
     } catch (e) {}
   }
   // (15 Nov 2026) what is in its file, tuned in: the first inscription's file, read from its own bytes
@@ -12816,7 +12856,10 @@ const vwEsc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;
 /* ---------- SAFETY: an inscription's code never runs inside this page (19 Nov 2026) ----------
    What a file really is, is asked of the site that serves it (so a delegate, or a label that says otherwise, can't slip through).
    Shown here: a picture (as a picture, where nothing can run), sound, film, plain text (in a sealed frame: no scripts), or a 3D model in ordinals.com's own viewer.
-   Anything else (a web page, a script, a file whose type can't be checked) is not opened: a note, with links to its own page. */
+   (17 Dec 2026, bitmap22: "Open sealed on card too") a web page and an SVG that draws itself with its own code open in ordinals.com's
+   own preview, sealed (scripts only: nothing in them can reach this page), on the card and in VIEW BIG as in the block feed; Family mode
+   keeps them closed. A PDF keeps the note with links (bitmap22's choice): ordinals.com's own PDF reader shows it blank (17 Dec 2026). A code file (JavaScript, CSS and the like) is shown as its words only, and a font as a line written in it.
+   Anything else (a file whose type can't be checked, one that is neither) is not opened: a note, with links to its own page. */
 function insKindOf(id) { return insKindOf.m ? insKindOf.m.get(id) : undefined; }   // undefined: not asked yet
 function insBases(base) { const L = [base].concat(ORD_R).filter((u, i, a) => u && a.indexOf(u) === i); return self.SiteOrder ? SiteOrder.list(L, true) : L; }   // (with the Ord Portal's own node after ordinals.com, once it is set and up)
 function insKindFrom(ct) { ct = (ct || '').toLowerCase(); return /^image\//.test(ct) ? 'image' : /^audio\//.test(ct) ? 'audio' : /^video\//.test(ct) ? 'video' : typeof MDL_RE !== 'undefined' && MDL_RE.test(ct) ? 'model' : /^text\/(plain|markdown|csv)\b|^application\/json\b/.test(ct) ? 'text' : 'closed'; }
@@ -12826,6 +12869,10 @@ function insKind(id, bases) {
   const pr = (async () => {
     let K = {kind: 'closed', url: '', base: '', ct: ''};
     if (/^[0-9a-f]{64}i\d+$/.test(id)) for (const b of bases) { try { const r = await fetchT(b + '/content/' + id, {method: 'HEAD'}, 9000); if (r && r.ok === false) continue; const ct = (r.headers.get('content-type') || '').toLowerCase(); K = {kind: insKindFrom(ct), url: b + '/content/' + id, base: b, ct}; break; } catch (e) {} }
+    // (17 Dec 2026) an SVG that draws itself with its own code (a <script> in it): shown as a picture, its code never runs, so it came out
+    // blank (a collection of 200 in block 881,708; ordinals.com shows each one's character). Its words are read once, as text, never run,
+    // to see whether it has any: such an SVG opens in ordinals.com's own preview, sealed, as a web page does (insSealEl)
+    if (K.kind === 'image' && /^image\/svg\+xml/.test(K.ct)) try { const r = await fetchT(K.url, {referrerPolicy: 'no-referrer'}, 9000); const n = +(r.headers.get('content-length') || 0); if (r.ok !== false && !(n > 4e6)) { const tx = await r.text(); if (SVG_CODE.test(tx.slice(0, 4e6))) K.code = true; } } catch (e) {}
     if (K.ct || M.size < 4000) M.set(id, K); P.delete(id); if (!K.ct) setTimeout(() => M.delete(id), 30000);   // (not answered: asked again later)
     return K;
   })();
@@ -12858,22 +12905,71 @@ function mediaCopy(K) {
   return c;
 }
 const mediaSrc = (el, K) => mediaCopy(K).then(u => { el.src = u; return u; }, () => { el.src = K.url; return K.url; });   // (the address it ends up playing from)
+// (17 Dec 2026, bitmap22: "Fix all", after the hall was checked type by type against ordinals.com with real inscriptions)
+const SVG_CODE = /<script\b|<svg\b[^>]*\son(load|begin|end)\s*=/i;   // (an SVG that runs code of its own to draw itself)
+const CODE_WORDS = /^(text\/(javascript|ecmascript|css|x-python|x-yaml|yaml|x-toml|toml|xml|x-[a-z0-9.+-]+)|application\/(javascript|x-javascript|ecmascript|x-ecmascript|yaml|x-yaml|toml|xml|pgp-signature))\b/i;   // (a file of code or signed words: shown as its words only, as ordinals.com shows them)
+const FONT_T = /^(font\/|application\/(font-|x-font-|vnd\.ms-fontobject))/i;   // (a font: a line written in it, as ordinals.com shows one)
+const insSeals = K => !!K && (!!K.code || /^text\/html\b/i.test(K.ct || ''));   // (opened only in ordinals.com's own preview, sealed)
+// a web page, or an SVG that draws itself with its own code: in ordinals.com's own preview, sealed (sandbox: scripts only, so
+// nothing in it can reach this page, its cookies, its storage or the wallet), as the block feed already shows a web page. Family mode
+// keeps it closed (null: the note with links), as what it shows can't be checked first
+function insSealEl(K, id, cls) {
+  const G = window.FamilyGuard; if (G && G.strict && G.strict()) return null;
+  const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer'); f.setAttribute('loading', 'lazy');
+  if (cls) f.className = cls;
+  f.title = (K.code ? 'an SVG that draws itself' : 'a web page') + ', sealed, in ' + String(K.base || 'https://ordinals.com').replace('https://', '') + '\u2019s own preview';
+  f.src = (K.base || 'https://ordinals.com') + '/preview/' + id; return f;
+}
+// the words of a text file, or of a code file (its code never runs: only its words are shown, as plain text)
+function insWordsEl(K, id, code) {
+  const pre = document.createElement('pre'); pre.className = 'pvt'; pre.setAttribute('aria-label', code ? 'the words of its code, shown as plain text: nothing in it runs here' : 'the words of this inscription (plain text)'); pre.textContent = 'reading its words\u2026';
+  const got = fetch(K.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.text() : Promise.reject(new Error('http ' + r.status)));
+  got.then(t => { pre.textContent = t.length > 200000 ? t.slice(0, 200000) + '\n\n\u2026 (only the first 200,000 characters are shown here: open it on its own page for the rest)' : t || '(it has no words)'; }, () => { pre.textContent = 'Its words could not be loaded just now.'; });
+  const G = window.FamilyGuard; if (G) G.guard(pre, got.then(t => G.checkWords(t.slice(0, 200000), id, {label: code ? 'a code inscription' : 'a text inscription'}), () => 'unchecked'), {key: id, kind: 'text'});
+  return pre;
+}
+// a font: a line written in it, as ordinals.com shows one. Its file is read as data and handed to the browser as a font only (nothing
+// in it runs); one the browser can't read, or one over 8 MB, says so
+function insFontEl(K, id) {
+  const ta = document.createElement('textarea'); ta.className = 'pvt pvf'; ta.readOnly = true; ta.spellcheck = false; ta.tabIndex = -1; ta.setAttribute('aria-label', 'a line written in this font');
+  ta.style.cssText = 'font-size:clamp(20px,4.2vh,34px);line-height:1.35;text-align:center;resize:none;border:0;padding-top:6%'; ta.value = 'Sphinx of black quartz, judge my vow.';
+  fetch(K.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('http ' + r.status))).then(b => {
+    if (b.byteLength > 8e6) throw new Error('too big'); const name = 'insfont' + id.replace(/[^0-9a-z]/gi, '').slice(0, 24), f = new FontFace(name, b);
+    return f.load().then(f => { document.fonts.add(f); ta.style.fontFamily = name + ', serif'; });
+  }).catch(() => { ta.value = 'This font could not be read here.'; ta.style.fontSize = '13px'; });
+  return ta;
+}
+// a sound this browser can't play (a MOD tracker file, say): said plainly, with its own page, not a player that does nothing
+const insCanPlay = (tag, ct) => { const e = document.createElement(tag), t = String(ct || '').trim(), b = t.split(';')[0].trim(); try { return !!(e.canPlayType(t) || e.canPlayType(b)); } catch (er) { return true; } };
+function insNoPlayEl(K, id) {
+  const d = document.createElement('div'), b = document.createElement('b'), w = document.createElement('span'); d.className = 'pvm pvx';
+  b.textContent = 'CAN\u2019T PLAY IT HERE'; w.textContent = 'This inscription is ' + (String(K.ct || '').split(';')[0].trim() || 'a sound') + ', a sound this browser can\u2019t play. Its own page:';
+  d.append(b, w);
+  for (const [t, u] of [['OPEN ON ORDINALS.COM \u2197', 'https://ordinals.com/inscription/' + id], ['BACK-UP: ORDISCAN \u2197', 'https://ordiscan.com/inscription/' + id]]) { const a = document.createElement('a'); a.textContent = t; a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.onclick = e => e.stopPropagation(); d.append(a); }
+  return d;
+}
+// (17 Dec 2026) sharp or smooth, as ordinals.com shows a picture: a PNG, JPEG, GIF, WebP or APNG shown at its own size or bigger keeps its
+// dots sharp (pixel art stays crisp, also big, in VIEW BIG on a big screen); shown smaller it is smoothed; AVIF, JPEG XL and SVG are always smooth
+const PX_T = /^image\/(png|jpe?g|gif|webp|apng)\b/i;
+function pxFit(im, ty) {
+  const set = () => { const w = im.naturalWidth, h = im.naturalHeight, r = im.getBoundingClientRect(); if (!w || !h || !r.width || !r.height || !PX_T.test(ty || '')) { im.classList.remove('px'); return; } im.classList.toggle('px', Math.min(r.width / w, r.height / h) * (window.devicePixelRatio || 1) >= .999); };
+  im.addEventListener('load', set); if (window.ResizeObserver) new ResizeObserver(set).observe(im); return im;
+}
 function insSafeEl(K, id, cls) {   // the element that shows it, or null when it is not opened here
+  if (insSeals(K)) return insSealEl(K, id, cls);
+  if (K.kind === 'closed' && CODE_WORDS.test(K.ct || '')) return insWordsEl(K, id, true);
+  if (K.kind === 'closed' && FONT_T.test(K.ct || '')) return insFontEl(K, id);
   if (K.kind === 'image' && /^image\/svg\+xml/i.test(K.ct || '')) {   // (28 Nov 2026: an SVG is read, the pictures it names filled in (svgFill), and shown as a picture from its own bytes: checked as it is shown)
-    const im = new Image(); im.alt = ''; if (cls) im.className = cls; im.onload = () => im.classList.toggle('px', im.naturalWidth > 0 && im.naturalWidth < 320);
+    const im = new Image(); im.alt = ''; if (cls) im.className = cls;   // (17 Dec 2026: an SVG is always smooth, never shown as sharp dots)
     const got = fetch(K.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('http ' + r.status))).then(b => svgFill(new Uint8Array(b)));
     got.then(b => { im.src = shownPic(b, 'image/svg+xml'); }, () => { im.referrerPolicy = 'no-referrer'; im.src = K.url; });
     return fgShowP(im, id, got.then(b => ({bytes: b, type: 'image/svg+xml'}), () => K.url), {below: cls === 'pa'});
   }
-  if (K.kind === 'image') { const im = new Image(); im.alt = ''; if (cls) im.className = cls; im.referrerPolicy = 'no-referrer'; im.onload = () => im.classList.toggle('px', im.naturalWidth > 0 && im.naturalWidth < 320); im.src = K.url; return fgShow(im, id, K.url, {below: cls === 'pa'}); }
-  if (K.kind === 'audio') { const a = document.createElement('audio'); a.controls = true; a.preload = 'none'; mediaSrc(a, K); return a; }
+  if (K.kind === 'image') { const im = new Image(); im.alt = ''; if (cls) im.className = cls; im.referrerPolicy = 'no-referrer'; pxFit(im, K.ct); im.src = K.url; return fgShow(im, id, K.url, {below: cls === 'pa'}); }
+  if (K.kind === 'audio') { if (!insCanPlay('audio', K.ct)) return insNoPlayEl(K, id); const a = document.createElement('audio'); a.controls = true; a.preload = 'none'; a.addEventListener('error', () => { if (a.error && a.error.code === 4 && a.parentNode) a.replaceWith(insNoPlayEl(K, id)); }); mediaSrc(a, K); return a; }
   if (K.kind === 'video') { const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; return fgShowP(filmWait(v), id, mediaSrc(v, K), {below: cls === 'pa', kind: 'film', label: 'a film'}); }
   // (23 Nov 2026) words are read and shown as plain text by the game itself: no inscription file is opened inside the page, not even a sealed one
-  if (K.kind === 'text') { const pre = document.createElement('pre'); pre.className = 'pvt'; pre.setAttribute('aria-label', 'the words of this inscription (plain text)'); pre.textContent = 'reading its words\u2026';
-    const got = fetch(K.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.text() : Promise.reject(new Error('http ' + r.status)));
-    got.then(t => { pre.textContent = t.length > 200000 ? t.slice(0, 200000) + '\n\n\u2026 (only the first 200,000 characters are shown here: open it on its own page for the rest)' : t || '(it has no words)'; }, () => { pre.textContent = 'Its words could not be loaded just now.'; });
-    const G = window.FamilyGuard; if (G) G.guard(pre, got.then(t => G.checkWords(t.slice(0, 200000), id, {label: 'a text inscription'}), () => 'unchecked'), {key: id, kind: 'text'});
-    return pre; }
+  if (K.kind === 'text') return insWordsEl(K, id, false);
   if (K.kind === 'model') { const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer'); f.setAttribute('loading', 'lazy'); f.title = 'a 3D model, in ' + K.base.replace('https://', '') + '’s own viewer'; f.src = K.base + '/preview/' + id; return window.FamilyGuard ? (FamilyGuard.guard(f, mdlVerdict(id, K.ct), {key: id, kind: '3D model', below: cls === 'pa', quiet: /^model\/(stl|obj)\b/.test(K.ct || '')}), f) : f; }   // (28 Nov 2026: the pictures inside it are checked first, as any picture is)
   return null;
 }
@@ -12887,7 +12983,7 @@ function insClosedEl(K, id) {
   const d = document.createElement('div'), b = document.createElement('b'), w = document.createElement('span'); d.className = 'pvm pvx';
   b.textContent = 'NOT OPENED HERE';
   const cw = closedWhat(K.ct);
-  w.textContent = K.ct ? (cw.code ? 'This inscription is ' + cw.words + ', which can run code. To keep you safe, Agent Blockhall never runs an inscription’s code. Open it on its own page:' : 'This inscription is ' + cw.words + ', which is not shown here. Open it on its own page:') : 'Its file type could not be checked just now, so it is not opened here. Its own page:';
+  w.textContent = K.ct ? (insSeals(K) ? 'This inscription is ' + (K.code ? 'an SVG that draws itself with its own code' : cw.words) + '. It opens here only sealed, in ordinals.com\u2019s own preview, and Family mode keeps it closed, as what it shows can\u2019t be checked first. Its own page:' : cw.code ? 'This inscription is ' + cw.words + ', which can run code. To keep you safe, Agent Blockhall never runs an inscription’s code. Open it on its own page:' : 'This inscription is ' + cw.words + ', which is not shown here. Open it on its own page:') : 'Its file type could not be checked just now, so it is not opened here. Its own page:';
   d.append(b, w);
   for (const [t, u] of [['OPEN ON ORDINALS.COM \u2197', 'https://ordinals.com/inscription/' + id], ['BACK-UP: ORDISCAN \u2197', 'https://ordiscan.com/inscription/' + id]]) { const a = document.createElement('a'); a.textContent = t; a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.onclick = e => e.stopPropagation(); d.append(a); }
   return d;
@@ -12986,7 +13082,7 @@ function vwRender() {
         if (b2 === undefined) { $vwc.innerHTML = '<div class="wait">CHECKING WHAT IT IS\u2026</div>'; WALK.read(it.id, K.base).then(() => { if (vw && vw.items[vw.i] === it) vwRender(); }); }
         else if (b2 && b2.ok) { it.mm = null; it.draw = null; vwWalkEl(b2); what = vwWalkWhat(b2) + ' \u00b7 ' + what; }   // (its name first: a narrow line cuts off the end)
         else if (K.kind === 'model' && vwOwn(it, K.ct)) what += ' \u00b7 shown here from its file \u00b7 drag to turn it';
-        else { it.mm = null; it.draw = null; $vwc.appendChild(insSafeEl(K, it.id) || insClosedEl(K, it.id)); if (K.kind === 'closed') { what += ' \u00b7 not opened here'; vw.closedLinks = 1; } }
+        else { it.mm = null; it.draw = null; const el = insSafeEl(K, it.id); $vwc.appendChild(el || insClosedEl(K, it.id)); if (!el && K.kind === 'closed') { what += ' \u00b7 not opened here'; vw.closedLinks = 1; } else if (el && insSeals(K)) what += ' \u00b7 sealed, in ordinals.com\u2019s own preview'; else if (el && K.kind === 'closed' && CODE_WORDS.test(K.ct || '')) what += ' \u00b7 its words only: its code never runs here'; }
       }
     }
     $vwo.href = 'https://ordinals.com/inscription/' + it.id; $vwv.href = VIEWER + '#' + it.id; $vwo.style.display = $vwv.style.display = '';
@@ -12995,7 +13091,7 @@ function vwRender() {
   } else if (it.k === 'stamp') {
     const ty = it.type || 'application/octet-stream';
     what = 'stamp · ' + vwKind(ty) + ' · ' + fmt(it.bytes.length) + ' bytes' + (it.proto === 'olga' ? ' · OLGA' : it.proto === 'classic' ? ' · classic' : '');
-    if (/^image\//.test(ty) && ty !== 'image/svg+xml') { vwUrl = shownPic(it.bytes, ty); const im = new Image(); im.src = vwUrl; im.onload = () => im.classList.toggle('px', im.naturalWidth < 320); $vwc.appendChild(im); fgShow(im, it.id || it, {bytes: it.bytes, type: ty}); }
+    if (/^image\//.test(ty) && ty !== 'image/svg+xml') { vwUrl = shownPic(it.bytes, ty); const im = new Image(); im.src = vwUrl; pxFit(im, ty); $vwc.appendChild(im); fgShow(im, it.id || it, {bytes: it.bytes, type: ty}); }
     else if (ty === 'image/svg+xml') { vwUrl = shownPic(it.bytes, ty); const im = new Image(); im.alt = ''; im.src = vwUrl; $vwc.appendChild(im); fgShow(im, it.id || it, {bytes: it.bytes, type: ty}); }   // (an SVG as a picture, from a data: link: nothing in a picture runs, and opened on its own it can't reach this site)
     else if (ty === 'text/html') { const p = document.createElement('pre'); p.textContent = 'A stamp that is a web page. To keep you safe, its code is not run here. Its code, as text:\n\n' + RR.utf8(it.bytes.subarray(0, 200000)); $vwc.appendChild(p); }
     else { const p = document.createElement('pre'); p.textContent = RR.utf8(it.bytes.subarray(0, 200000)); $vwc.appendChild(p); }
@@ -13017,7 +13113,7 @@ function vwRender() {
     if (it.mdlT) mdlInWait(it.mdlT, 'big', () => { if (vw && vw.items[vw.i] === it) vwRender(); });   // (5 Dec 2026: its 3D model's still picture, while the pictures inside the model are checked: then the model itself)
     if (it.mdlT && it.mdlT.mdlMv && it.mdlT.mdlMv.no === 'big') it.what = 'its 3D model \u00b7 it moves by itself, but it is too big to play here (over ' + fmt(MDL_MAXT) + ' triangles): its still picture';
     what = it.what + ' · ' + vwKind(it.type) + ' · ' + fmt(it.bytes.length) + ' bytes';
-    vwUrl = shownPic(it.bytes, it.type); const im = new Image(); im.src = vwUrl; im.alt = ''; im.onload = () => im.classList.toggle('px', im.naturalWidth < 320); $vwc.appendChild(im); fgShow(im, it.mdlT ? it.mdlT.art || it : it.id || it, {bytes: it.bytes, type: it.type});
+    vwUrl = shownPic(it.bytes, it.type); const im = new Image(); im.src = vwUrl; im.alt = ''; pxFit(im, it.type); $vwc.appendChild(im); fgShow(im, it.mdlT ? it.mdlT.art || it : it.id || it, {bytes: it.bytes, type: it.type});
     $vwo.style.display = $vwv.style.display = 'none';
   } else {
     what = it.title.toLowerCase();
@@ -14410,7 +14506,7 @@ function txidOf(c) {
     for (k = 0; k < txs.length; k++) res[txs[k]] = (await txidOf(got[txs[k]].c)) + 'i' + got[txs[k]].i;
     return res;
   }
-  return {OCI_LIMIT, ociFirst, blockClaim, allClaims, txidOf, bytes, check};
+  return {OCI_LIMIT, ociFirst, blockClaim, allClaims, txidOf, bytes, check, hasOrd, envelopes};   // (17 Dec 2026: hasOrd and envelopes for txPayloads too)
 })();
 const bmStore = {get(n) { try { return JSON.parse(localStorage.getItem('bc.bm.' + n) || 'null'); } catch (e) { return null; } }, set(n, v) { try { localStorage.setItem('bc.bm.' + n, JSON.stringify(v)); } catch (e) {} }};
 const bmWalked = new Map();   // N -> the last block read so far (this visit), for KEEP LOOKING
@@ -16051,6 +16147,7 @@ const FEED = (() => {
     if (!ct) return bare(K, Kd);
     if (Kd.kind === 'model') return at ? (OWN3D.test(ct) ? drawn3(K, id) : turn3(K, id, ct, Kd.base)) : model3(K, Kd);
     if (/^text\/html\b/.test(ct)) { if (G && G.strict()) return panel(K, insClosedEl(Kd, id)); return seal3(K, id, Kd.base, 'page'); }
+    if (Kd.code) { if (G && G.strict()) return panel(K, insClosedEl(Kd, id)); return seal3(K, id, Kd.base); }   // (17 Dec 2026: an SVG that draws itself with its own code, sealed as a web page is)
     if (Kd.kind === 'image' && Kd.url && /^image\/svg\+xml/i.test(ct)) {   // (28 Nov 2026: an SVG that names other inscriptions' pictures has them filled in, else they show black)
       fetch(Kd.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => svgFill(new Uint8Array(b)))
         .then(b => { if (!K.dead) pic(K, shownPic(b, 'image/svg+xml'), id, {bytes: b, type: 'image/svg+xml'}, true); }, () => { if (!K.dead) pic(K, Kd.url, id, Kd.url, false); });
@@ -16058,8 +16155,10 @@ const FEED = (() => {
     }
     if (Kd.kind === 'image' && Kd.url) return pic(K, Kd.url, id, Kd.url, false);
     if (Kd.kind === 'video') return film(K, insSafeEl(Kd, id));
-    if (Kd.kind === 'audio') return sound(K, insSafeEl(Kd, id));
+    if (Kd.kind === 'audio') { const el = insSafeEl(Kd, id); return el && el.tagName === 'AUDIO' ? sound(K, el) : panel(K, el || insClosedEl(Kd, id)); }   // (17 Dec 2026: one this browser can't play says so)
     if (Kd.kind === 'text') return words(K, insSafeEl(Kd, id), /json/.test(ct));
+    if (Kd.kind === 'closed' && CODE_WORDS.test(ct)) return words(K, insSafeEl(Kd, id), true);   // (17 Dec 2026: a code file, its words only)
+    if (Kd.kind === 'closed' && FONT_T.test(ct)) return panel(K, insSafeEl(Kd, id));   // (17 Dec 2026: a font, a line written in it)
     if (!at && Kd.kind === 'closed' && OCT_RE.test(ct.split(';')[0].trim())) return typeless3(K, Kd);
     panel(K, insClosedEl(Kd, id));
   }
@@ -16263,6 +16362,10 @@ const FEED = (() => {
     if (it.id && !PROPS_DONE.has(it.id)) { const id = it.id; propsFor(it.t, id).then(P => {   // (9 Dec 2026) its title and traits, read once the facts are open, put in after its other rows
       const lk = $f.querySelector('.l'); if (!P.rows.length || !lk || !factsOn() || F.fid !== id) return;
       lk.insertAdjacentHTML('beforebegin', P.rows.map(([a, b]) => '<div class="r"><span>' + E(a) + '</span><b>' + E(b) + '</b></div>').join(''));
+    }, () => {}); }
+    if (it.id) { const id = it.id; metaFor(id).then(M => {   // (17 Dec 2026) its own metadata, when it has some, put in after its other rows
+      const lk = $f.querySelector('.l'); if (!M.rows.length || !lk || !factsOn() || F.fid !== id || $f.querySelector('[data-meta]')) return;
+      lk.insertAdjacentHTML('beforebegin', M.rows.map(([a, b]) => '<div class="r" data-meta><span>' + E(a) + '</span><b>' + E(b) + '</b></div>').join(''));
     }, () => {}); }
     if (it.id) { const id = it.id; collections(id).then(L => {   // a parent or a child: its collection as a gallery (asked once the facts are open)
       const row = $f.querySelector('.l'); if (!row || !factsOn() || F.fid !== id || row.querySelector('button')) return;
@@ -24311,7 +24414,7 @@ function ciData(tab) {
   // how to (getting into the garden and the clubs: not what is inside them)
   S.push({t: 'staying safe', p: ['Never open links people post in the chat or say out loud. A link can lead to a fake site made to empty your wallet. To visit a site, type its address yourself or use a bookmark you trust.',
     'Agent Blockhall never asks you to send, spend or approve anything, and never asks for seed words, private keys or passwords. If something does while you play, it is not us: say no.',
-    'Agent Blockhall never runs an inscription\'s code: a web page inscription is not opened here, it links to its own page instead. Never type seed words, private keys, passwords or wallet details into any inscription.',
+    'Agent Blockhall never runs an inscription\'s code in its own page: a web page inscription opens only sealed, in ordinals.com\'s own preview, where it can\'t reach this page or your wallet. Never type seed words, private keys, passwords or wallet details into any inscription.',
     'Agent Blockhall is free, for information and fun only: nothing in it is financial advice, and nothing is bought, sold, traded or priced in it. The full terms: the Ord Portal menu, then Terms and disclaimer.']});
   S.push({t: 'who is who', rows: [['people', 'real players, each on their own screen; their name floats over their head'],
     ['AI agents', 'players too, run by an AI; their name has "· AI" after it (over their head and in the chat). They play by the same rules as people, with no extra powers'],
@@ -24409,8 +24512,8 @@ function ciData(tab) {
     ['360\u00b0, in VIEW BIG', 'a 360\u00b0 photo fills the screen all round you. Offered only when a picture meets both standards: the 360\u00b0 tag is inside it, and it is twice as wide as tall with its left and right edges joining up'],
     ['looking round', 'drag (or hold an arrow key); BACK or Esc goes back to VIEW BIG']]});
   S.push({t: 'why some files open elsewhere', p: ['Some inscriptions are programs: web pages (HTML) and other files that can run code. Agent Blockhall never runs another person’s code, because a page could try to fool you or reach your wallet.',
-    'So when you pick one up, its card says NOT OPENED HERE and gives a link to its own page on ordinals.com (with ordiscan.com as a back-up), to open in a new tab if you choose.',
-    'Pictures, sound, films and plain text are shown here, because nothing in them runs. A 3D model is drawn from its shape alone.']});
+    'So when you pick one up, a web page or an SVG that draws itself with its own code opens only sealed, in ordinals.com\u2019s own preview: it runs there, shut off from this page and your wallet. In Family mode it stays closed. Anything else that can run code says NOT OPENED HERE and gives a link to its own page on ordinals.com (with ordiscan.com as a back-up), to open in a new tab if you choose.',
+    'Pictures, sound, films and plain text are shown here, because nothing in them runs. A code file is shown as its words only, and a font as a line written in it. A 3D model is drawn from its shape alone.']});
   return {where: CI_WHERE[w], sections: S};
 }
 // the list on the screen (built from the data above: words only, no markup from anywhere else)
@@ -25590,14 +25693,14 @@ window.AgentKit = window.AgentKit || (() => {
       const d = new DOMParser().parseFromString(new TextDecoder().decode(bytes.subarray(0, 400000)), 'text/html');   // (read, never run)
       d.querySelectorAll('script,style,noscript,template').forEach(e => e.remove());
       o.words = (d.body ? d.body.textContent : '').replace(/\s+/g, ' ').trim().slice(0, 1500) || undefined;
-      o.why = 'a web page inscription is not opened here (Agent Blockhall never runs an inscription\'s code): the tablet shows a note with a link to its own page. ' + (o.words ? 'Its words are read from its file.' : 'Its file has no words of its own to read (what it shows, it draws or loads as it runs).');
+      o.why = 'a web page inscription is never run in Agent Blockhall\'s own page (the card and VIEW BIG open it only sealed, in ordinals.com\'s own preview): the tablet shows a note with a link to its own page. ' + (o.words ? 'Its words are read from its file.' : 'Its file has no words of its own to read (what it shows, it draws or loads as it runs).');
     } else if (/^text\/|json|javascript|xml/.test(ty)) o.words = new TextDecoder().decode(bytes.subarray(0, 12000)).slice(0, 3000);
     else o.why = 'a ' + (ty || 'file') + ' file: nothing to see as a picture or words';
     return o;
   }
   async function bigSeen() {
     if (typeof vw === 'undefined' || !vw) return null;
-    const it = vw.items[vw.i], o = {what: text($('vwn')) || 'still reading the transaction', mode: vw.live ? 'LIVE VIEW: it runs' : 'SAFE VIEW: nothing runs'};
+    const it = vw.items[vw.i], o = {what: text($('vwn')) || 'still reading the transaction', mode: vw.live ? 'LIVE VIEW: it runs' : $vwc.querySelector('iframe[src*="/preview/"]') ? 'SAFE VIEW: it runs only sealed, in ordinals.com\u2019s own preview' : 'SAFE VIEW: nothing runs'};
     if (!it) return o;
     if (it.k === 'info') { o.words = text($('vwc')).slice(0, 1500); return o; }
     if (it.k === 'ins' && it.empty) { o.why = mdlEmptyWords(it.empty);
