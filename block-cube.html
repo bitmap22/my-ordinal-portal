@@ -6888,7 +6888,7 @@ function chime() {
     fgFlip(); };
   function fgFlip() {
  const on = FamilyGuard.setStrict(!FamilyGuard.strict()); fgSet(); if (cur && cur.scan && cur.scan.ok) loadArt(cur); for (const t of new Set([...near.slot.keys(), ...near.big.keys()])) nearRedo(t);
-  fgAgainOnScreen(); if (cm.sc) { cm.scKey = ''; cmScreen(); } if (ART.fgAgain) ART.fgAgain(); if (HX.s) hxFamAgain();   // (8 Dec 2026: the tablet, VIEW BIG, the common room's big screen, the art view, and in a headset what is out: shown or hidden again at once)
+  fgAgainOnScreen(); fgClosedAgain(); if (cm.sc) { cm.scKey = ''; cmScreen(); } if (ART.fgAgain) ART.fgAgain(); if (HX.s) hxFamAgain();   // (8 Dec 2026: the tablet, VIEW BIG, the common room's big screen, the art view, and in a headset what is out: shown or hidden again at once)
  note(on ? 'Family mode on: pictures from inscriptions stay hidden until you choose' : 'Family mode off: pictures show once checked. Anything that may be adult still stays behind an 18+ warning', 8); };
   fgSet(); }
 $tu.onclick = () => { sndOn = !sndOn; $tu.classList.toggle('on', sndOn); $tu.innerHTML = sndOn ? ICON.snd : ICON.mute; if (sndOn && audio()) tone(659.25, 0, 0.3, 0.05); };
@@ -12911,6 +12911,19 @@ const SVG_CODE = /<script\b|<svg\b[^>]*\son(load|begin|end)\s*=/i;   // (an SVG 
 const CODE_WORDS = /^(text\/(javascript|ecmascript|css|x-python|x-yaml|yaml|x-toml|toml|xml|x-[a-z0-9.+-]+)|application\/(javascript|x-javascript|ecmascript|x-ecmascript|yaml|x-yaml|toml|xml|pgp-signature))\b/i;   // (a file of code or signed words: shown as its words only, as ordinals.com shows them)
 const FONT_T = /^(font\/|application\/(font-|x-font-|vnd\.ms-fontobject))/i;   // (a font: a line written in it, as ordinals.com shows one)
 const insSeals = K => !!K && (!!K.code || /^text\/html\b/i.test(K.ct || ''));   // (opened only in ordinals.com's own preview, sealed)
+// (17 Dec 2026) what Family mode closes that the Family Guard can't check first (a sealed preview, a font), and its note when closed:
+// remembered while on screen, so switching Family mode on closes them at once, and off opens them again (fgClosedAgain, from fgFlip)
+const FG_CLOSE = new Map(), fgStrictNow = () => !!(window.FamilyGuard && FamilyGuard.strict && FamilyGuard.strict());
+function fgClosable(el, K, id, cls) { if (FG_CLOSE.size > 200) for (const e of [...FG_CLOSE.keys()]) if (!e.isConnected) FG_CLOSE.delete(e); FG_CLOSE.set(el, [K, id, cls]); return el; }
+function fgClosedAgain() {
+  const strict = fgStrictNow();
+  for (const [el, [K, id, cls]] of [...FG_CLOSE]) {
+    if (!el.isConnected) { FG_CLOSE.delete(el); continue; }
+    const open = el.tagName === 'IFRAME' || el.tagName === 'TEXTAREA';
+    if (strict && open) { FG_CLOSE.delete(el); el.replaceWith(insClosedEl(K, id)); }
+    else if (!strict && !open) { const n = insSafeEl(K, id, cls); if (n) { FG_CLOSE.delete(el); el.replaceWith(n); } }
+  }
+}
 // a web page, or an SVG that draws itself with its own code: in ordinals.com's own preview, sealed (sandbox: scripts only, so
 // nothing in it can reach this page, its cookies, its storage or the wallet), as the block feed already shows a web page. Family mode
 // keeps it closed (null: the note with links), as what it shows can't be checked first
@@ -12919,7 +12932,7 @@ function insSealEl(K, id, cls) {
   const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer'); f.setAttribute('loading', 'lazy');
   if (cls) f.className = cls;
   f.title = (K.code ? 'an SVG that draws itself' : 'a web page') + ', sealed, in ' + String(K.base || 'https://ordinals.com').replace('https://', '') + '\u2019s own preview';
-  f.src = (K.base || 'https://ordinals.com') + '/preview/' + id; return f;
+  f.src = (K.base || 'https://ordinals.com') + '/preview/' + id; return fgClosable(f, K, id, cls);
 }
 // the words of a text file, or of a code file (its code never runs: only its words are shown, as plain text)
 function insWordsEl(K, id, code) {
@@ -12938,7 +12951,7 @@ function insFontEl(K, id) {
     if (b.byteLength > 8e6) throw new Error('too big'); const name = 'insfont' + id.replace(/[^0-9a-z]/gi, '').slice(0, 24), f = new FontFace(name, b);
     return f.load().then(f => { document.fonts.add(f); ta.style.fontFamily = name + ', serif'; });
   }).catch(() => { ta.value = 'This font could not be read here.'; ta.style.fontSize = '13px'; });
-  return ta;
+  return fgClosable(ta, K, id);
 }
 // a sound this browser can't play (a MOD tracker file, say): said plainly, with its own page, not a player that does nothing
 const insCanPlay = (tag, ct) => { const e = document.createElement(tag), t = String(ct || '').trim(), b = t.split(';')[0].trim(); try { return !!(e.canPlayType(t) || e.canPlayType(b)); } catch (er) { return true; } };
@@ -12959,7 +12972,7 @@ function pxFit(im, ty) {
 function insSafeEl(K, id, cls) {   // the element that shows it, or null when it is not opened here
   if (insSeals(K)) return insSealEl(K, id, cls);
   if (K.kind === 'closed' && CODE_WORDS.test(K.ct || '')) return insWordsEl(K, id, true);
-  if (K.kind === 'closed' && FONT_T.test(K.ct || '')) return insFontEl(K, id);
+  if (K.kind === 'closed' && FONT_T.test(K.ct || '')) return fgStrictNow() ? null : insFontEl(K, id);   // (17 Dec 2026, bitmap22: "do what you think is best") a font's letters are drawings the Family Guard can't check: Family mode keeps it closed
   if (K.kind === 'image' && /^image\/svg\+xml/i.test(K.ct || '')) {   // (28 Nov 2026: an SVG is read, the pictures it names filled in (svgFill), and shown as a picture from its own bytes: checked as it is shown)
     const im = new Image(); im.alt = ''; if (cls) im.className = cls;   // (17 Dec 2026: an SVG is always smooth, never shown as sharp dots)
     const got = fetch(K.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('http ' + r.status))).then(b => svgFill(new Uint8Array(b)));
@@ -12984,9 +12997,10 @@ function insClosedEl(K, id) {
   const d = document.createElement('div'), b = document.createElement('b'), w = document.createElement('span'); d.className = 'pvm pvx';
   b.textContent = 'NOT OPENED HERE';
   const cw = closedWhat(K.ct);
-  w.textContent = K.ct ? (insSeals(K) ? 'This inscription is ' + (K.code ? 'an SVG that draws itself with its own code' : cw.words) + '. It opens here only sealed, in ordinals.com\u2019s own preview, and Family mode keeps it closed, as what it shows can\u2019t be checked first. Its own page:' : cw.code ? 'This inscription is ' + cw.words + ', which can run code. To keep you safe, Agent Blockhall never runs an inscription’s code. Open it on its own page:' : 'This inscription is ' + cw.words + ', which is not shown here. Open it on its own page:') : 'Its file type could not be checked just now, so it is not opened here. Its own page:';
+  w.textContent = K.ct ? (FONT_T.test(K.ct) ? 'This inscription is a font. Family mode keeps it closed, as the drawings of its letters can\u2019t be checked first. Its own page:' : insSeals(K) ? 'This inscription is ' + (K.code ? 'an SVG that draws itself with its own code' : cw.words) + '. It opens here only sealed, in ordinals.com\u2019s own preview, and Family mode keeps it closed, as what it shows can\u2019t be checked first. Its own page:' : cw.code ? 'This inscription is ' + cw.words + ', which can run code. To keep you safe, Agent Blockhall never runs an inscription’s code. Open it on its own page:' : 'This inscription is ' + cw.words + ', which is not shown here. Open it on its own page:') : 'Its file type could not be checked just now, so it is not opened here. Its own page:';
   d.append(b, w);
   for (const [t, u] of [['OPEN ON ORDINALS.COM \u2197', 'https://ordinals.com/inscription/' + id], ['BACK-UP: ORDISCAN \u2197', 'https://ordiscan.com/inscription/' + id]]) { const a = document.createElement('a'); a.textContent = t; a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.onclick = e => e.stopPropagation(); d.append(a); }
+  if (FONT_T.test(K.ct || '') || insSeals(K)) fgClosable(d, K, id);   // (17 Dec 2026: opened again at once when Family mode is switched off)
   return d;
 }
 function pvSafe(t, ids, k, id, base, row) {   // the card's preview of one inscription
@@ -16159,7 +16173,7 @@ const FEED = (() => {
     if (Kd.kind === 'audio') { const el = insSafeEl(Kd, id); return el && el.tagName === 'AUDIO' ? sound(K, el) : panel(K, el || insClosedEl(Kd, id)); }   // (17 Dec 2026: one this browser can't play says so)
     if (Kd.kind === 'text') return words(K, insSafeEl(Kd, id), /json/.test(ct));
     if (Kd.kind === 'closed' && CODE_WORDS.test(ct)) return words(K, insSafeEl(Kd, id), true);   // (17 Dec 2026: a code file, its words only)
-    if (Kd.kind === 'closed' && FONT_T.test(ct)) return panel(K, insSafeEl(Kd, id));   // (17 Dec 2026: a font, a line written in it)
+    if (Kd.kind === 'closed' && FONT_T.test(ct)) return panel(K, insSafeEl(Kd, id) || insClosedEl(Kd, id));   // (17 Dec 2026: a font, a line written in it; closed in Family mode)
     if (!at && Kd.kind === 'closed' && OCT_RE.test(ct.split(';')[0].trim())) return typeless3(K, Kd);
     panel(K, insClosedEl(Kd, id));
   }
@@ -24514,7 +24528,7 @@ function ciData(tab) {
     ['looking round', 'drag (or hold an arrow key); BACK or Esc goes back to VIEW BIG']]});
   S.push({t: 'why some files open elsewhere', p: ['Some inscriptions are programs: web pages (HTML) and other files that can run code. Agent Blockhall never runs another person’s code, because a page could try to fool you or reach your wallet.',
     'So when you pick one up, a web page or an SVG that draws itself with its own code opens only sealed, in ordinals.com\u2019s own preview: it runs there, shut off from this page and your wallet. In Family mode it stays closed. Anything else that can run code says NOT OPENED HERE and gives a link to its own page on ordinals.com (with ordiscan.com as a back-up), to open in a new tab if you choose.',
-    'Pictures, sound, films and plain text are shown here, because nothing in them runs. A code file is shown as its words only, and a font as a line written in it. A 3D model is drawn from its shape alone.']});
+    'Pictures, sound, films and plain text are shown here, because nothing in them runs. A code file is shown as its words only, and a font as a line written in it (in Family mode a font stays closed: the drawings of its letters can\u2019t be checked). A 3D model is drawn from its shape alone.']});
   return {where: CI_WHERE[w], sections: S};
 }
 // the list on the screen (built from the data above: words only, no markup from anywhere else)
