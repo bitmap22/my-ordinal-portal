@@ -12478,6 +12478,19 @@ function metaFor(id) {
   })().catch(() => ({rows: [], again: true}));
   META.set(id, pr); return pr;
 }
+// (17 Dec 2026) ordinals.com's own reading of an inscription's title and traits, from its inscription page, as its JSON reading is
+// switched off (HTTP 406). The page is read as data only (DOMParser: nothing in it runs, nothing it names is loaded). Same shape as the JSON
+async function ordPropsPage(id) {
+  const r = await ordFetch('/inscription/' + id, 15000), doc = new DOMParser().parseFromString(await r.text(), 'text/html'), dl = doc.querySelector('main > dl');
+  if (!dl) throw new Error('not its page');
+  let got = null, title = null; const traits = {};
+  for (const dt of dl.querySelectorAll(':scope > dt')) {
+    const dd = dt.nextElementSibling, k = dt.textContent.trim(); if (!dd || dd.tagName !== 'DD') continue;
+    if (k === 'id') got = dd.textContent.trim(); else if (k === 'title') title = dd.textContent;
+    else if (k === 'traits') { const s = dd.querySelector(':scope > dl'); if (s) for (const t of s.querySelectorAll(':scope > dt')) { const v = t.nextElementSibling; if (v && v.tagName === 'DD') traits[t.textContent] = v.textContent; } }
+  }
+  return {id: got, properties: {attributes: title != null ? {title, traits} : {traits}}};
+}
 // an inscription's title and traits for its card: {rows, title, traits, from} (rows empty when it has none)
 function propsFor(t, id, len) {
   if (PROPS.has(id)) return PROPS.get(id);
@@ -12486,12 +12499,12 @@ function propsFor(t, id, len) {
     const e = t && t.ins && t.id && id.startsWith(t.id + 'i') ? t.ins.find(x => t.id + 'i' + x.i === id) : null;
     if (e) own = propsOf(e);
     if (own === undefined && /^[0-9a-f]{64}i\d+$/.test(id) && !(len > 400000)) try {   // (not read with its block: its transaction from ord's on-chain endpoint, small ones only)
-      const hex = await (await ordFetch('/r/tx/' + id.slice(0, 64), 20000)).json(), pays = txPayloads(hexBytes(String(hex))), pay = pays[+id.slice(65)];
+      const hex = await (await ordFetch('/r/tx/' + id.slice(0, 64), 20000)).json(), pays = txPayloads(hexB(String(hex))), pay = pays[+id.slice(65)];
       if (pay) own = propsOf(payProps(pay));
     } catch (er) {}
     let ord;   // ordinals.com's reading: asked only when there is something to check, or nothing could be read here
     const ask = !(own && own.none);
-    if (ask) try { const j = await ordJson('/inscription/' + id); if (j && j.id === id) ord = propsJson(j.properties); } catch (er) {}
+    if (ask) try { const j = await ordPropsPage(id); if (j && j.id === id) ord = propsJson(j.properties); } catch (er) { try { const j = await ordJson('/inscription/' + id); if (j && j.id === id) ord = propsJson(j.properties); } catch (e2) {} }
     const found = own && !own.none && !own.big && !own.squashed;
     let P = null, from = '';
     const again = ask && ord === undefined;   // (ordinals.com did not answer: shown as it is, and asked again the next time it is picked up)
@@ -12843,9 +12856,9 @@ const vwEsc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;
 /* ---------- SAFETY: an inscription's code never runs inside this page (19 Nov 2026) ----------
    What a file really is, is asked of the site that serves it (so a delegate, or a label that says otherwise, can't slip through).
    Shown here: a picture (as a picture, where nothing can run), sound, film, plain text (in a sealed frame: no scripts), or a 3D model in ordinals.com's own viewer.
-   (17 Dec 2026, bitmap22: "Open sealed on card too") a web page, an SVG that draws itself with its own code and a PDF open in ordinals.com's
+   (17 Dec 2026, bitmap22: "Open sealed on card too") a web page and an SVG that draws itself with its own code open in ordinals.com's
    own preview, sealed (scripts only: nothing in them can reach this page), on the card and in VIEW BIG as in the block feed; Family mode
-   keeps them closed. A code file (JavaScript, CSS and the like) is shown as its words only, and a font as a line written in it.
+   keeps them closed. A PDF keeps the note with links (bitmap22's choice): ordinals.com's own PDF reader shows it blank (17 Dec 2026). A code file (JavaScript, CSS and the like) is shown as its words only, and a font as a line written in it.
    Anything else (a file whose type can't be checked, one that is neither) is not opened: a note, with links to its own page. */
 function insKindOf(id) { return insKindOf.m ? insKindOf.m.get(id) : undefined; }   // undefined: not asked yet
 function insBases(base) { const L = [base].concat(ORD_R).filter((u, i, a) => u && a.indexOf(u) === i); return self.SiteOrder ? SiteOrder.list(L, true) : L; }   // (with the Ord Portal's own node after ordinals.com, once it is set and up)
@@ -12896,15 +12909,15 @@ const mediaSrc = (el, K) => mediaCopy(K).then(u => { el.src = u; return u; }, ()
 const SVG_CODE = /<script\b|<svg\b[^>]*\son(load|begin|end)\s*=/i;   // (an SVG that runs code of its own to draw itself)
 const CODE_WORDS = /^(text\/(javascript|ecmascript|css|x-python|x-yaml|yaml|x-toml|toml|xml|x-[a-z0-9.+-]+)|application\/(javascript|x-javascript|ecmascript|x-ecmascript|yaml|x-yaml|toml|xml|pgp-signature))\b/i;   // (a file of code or signed words: shown as its words only, as ordinals.com shows them)
 const FONT_T = /^(font\/|application\/(font-|x-font-|vnd\.ms-fontobject))/i;   // (a font: a line written in it, as ordinals.com shows one)
-const insSeals = K => !!K && (!!K.code || /^text\/html\b/i.test(K.ct || '') || /^application\/pdf\b/i.test(K.ct || ''));   // (opened only in ordinals.com's own preview, sealed)
-// a web page, an SVG that draws itself with its own code, or a PDF: in ordinals.com's own preview, sealed (sandbox: scripts only, so
+const insSeals = K => !!K && (!!K.code || /^text\/html\b/i.test(K.ct || ''));   // (opened only in ordinals.com's own preview, sealed)
+// a web page, or an SVG that draws itself with its own code: in ordinals.com's own preview, sealed (sandbox: scripts only, so
 // nothing in it can reach this page, its cookies, its storage or the wallet), as the block feed already shows a web page. Family mode
 // keeps it closed (null: the note with links), as what it shows can't be checked first
 function insSealEl(K, id, cls) {
   const G = window.FamilyGuard; if (G && G.strict && G.strict()) return null;
   const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer'); f.setAttribute('loading', 'lazy');
   if (cls) f.className = cls;
-  f.title = (K.code ? 'an SVG that draws itself' : /pdf/i.test(K.ct || '') ? 'a PDF' : 'a web page') + ', sealed, in ' + String(K.base || 'https://ordinals.com').replace('https://', '') + '\u2019s own preview';
+  f.title = (K.code ? 'an SVG that draws itself' : 'a web page') + ', sealed, in ' + String(K.base || 'https://ordinals.com').replace('https://', '') + '\u2019s own preview';
   f.src = (K.base || 'https://ordinals.com') + '/preview/' + id; return f;
 }
 // the words of a text file, or of a code file (its code never runs: only its words are shown, as plain text)
@@ -16134,7 +16147,7 @@ const FEED = (() => {
     if (!ct) return bare(K, Kd);
     if (Kd.kind === 'model') return at ? (OWN3D.test(ct) ? drawn3(K, id) : turn3(K, id, ct, Kd.base)) : model3(K, Kd);
     if (/^text\/html\b/.test(ct)) { if (G && G.strict()) return panel(K, insClosedEl(Kd, id)); return seal3(K, id, Kd.base, 'page'); }
-    if (Kd.code || /^application\/pdf\b/.test(ct)) { if (G && G.strict()) return panel(K, insClosedEl(Kd, id)); return seal3(K, id, Kd.base); }   // (17 Dec 2026: an SVG that draws itself with its own code, and a PDF, sealed as a web page is)
+    if (Kd.code) { if (G && G.strict()) return panel(K, insClosedEl(Kd, id)); return seal3(K, id, Kd.base); }   // (17 Dec 2026: an SVG that draws itself with its own code, sealed as a web page is)
     if (Kd.kind === 'image' && Kd.url && /^image\/svg\+xml/i.test(ct)) {   // (28 Nov 2026: an SVG that names other inscriptions' pictures has them filled in, else they show black)
       fetch(Kd.url, {referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => svgFill(new Uint8Array(b)))
         .then(b => { if (!K.dead) pic(K, shownPic(b, 'image/svg+xml'), id, {bytes: b, type: 'image/svg+xml'}, true); }, () => { if (!K.dead) pic(K, Kd.url, id, Kd.url, false); });
@@ -24499,7 +24512,7 @@ function ciData(tab) {
     ['360\u00b0, in VIEW BIG', 'a 360\u00b0 photo fills the screen all round you. Offered only when a picture meets both standards: the 360\u00b0 tag is inside it, and it is twice as wide as tall with its left and right edges joining up'],
     ['looking round', 'drag (or hold an arrow key); BACK or Esc goes back to VIEW BIG']]});
   S.push({t: 'why some files open elsewhere', p: ['Some inscriptions are programs: web pages (HTML) and other files that can run code. Agent Blockhall never runs another person’s code, because a page could try to fool you or reach your wallet.',
-    'So when you pick one up, a web page, an SVG that draws itself with its own code, or a PDF opens only sealed, in ordinals.com\u2019s own preview: it runs there, shut off from this page and your wallet. In Family mode it stays closed. Anything else that can run code says NOT OPENED HERE and gives a link to its own page on ordinals.com (with ordiscan.com as a back-up), to open in a new tab if you choose.',
+    'So when you pick one up, a web page or an SVG that draws itself with its own code opens only sealed, in ordinals.com\u2019s own preview: it runs there, shut off from this page and your wallet. In Family mode it stays closed. Anything else that can run code says NOT OPENED HERE and gives a link to its own page on ordinals.com (with ordiscan.com as a back-up), to open in a new tab if you choose.',
     'Pictures, sound, films and plain text are shown here, because nothing in them runs. A code file is shown as its words only, and a font as a line written in it. A 3D model is drawn from its shape alone.']});
   return {where: CI_WHERE[w], sections: S};
 }
