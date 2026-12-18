@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218y';
+  const VERSION = '20261218z';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -60,7 +60,7 @@
     if (depth < 2) {
       let m = /^([\s\S]*?[^\s…✓✗–:▾▴↗])(\s*(?:…|✓|✗|–|:|▾|▴|↗)+)$/.exec(k);
       if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
-      m = /^((?:·|✓|✗|–|…|\p{Extended_Pictographic}\uFE0F?)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/u.exec(k);   // (a mark or a picture-letter before it, as "⚠️ Risky code")
+      m = /^((?:·|✓|✗|–|…|◈|⬡|\p{Extended_Pictographic}\uFE0F?)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/u.exec(k);   // (a mark or a picture-letter before it, as "⚠️ Risky code")
       if (m) { const r = find(m[2], depth + 1); if (r != null) return m[1] + r; }
     }
     // words in capitals (a sign, a chip): the same words as they are known in small letters, put in capitals
@@ -85,6 +85,11 @@
     if (depth < 2 && /[.!?)] [A-Z“"(]/.test(k)) {
       const ss = k.split(/(?<=[.!?)])\s+(?=[A-Z“"(])/);
       if (ss.length > 1) { const rs = ss.map(x => find(x, depth + 1)); if (rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '' : ' '); }
+    }
+    // (18 Dec 2026) a line of findings with ; between them ("a fetch that sends data (…); a peer-to-peer connection (…)"): the same, piece by piece
+    if (k.includes('; ') && depth < 3) {
+      let any = false; const ps = k.split('; ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
+      if (any) return ps.join(/^(zh|ja)$/.test(lang) ? '；' : '; ');
     }
     return null;
   };
