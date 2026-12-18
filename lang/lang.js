@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218f';
+  const VERSION = '20261218g';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -36,14 +36,26 @@
     if (!seenDirty) seenDirty = setTimeout(() => { seenDirty = 0; store(SKEY, JSON.stringify(Object.fromEntries(seen))); }, 1500);
   };
   // the translation of a whole piece of text (no spaces round it): exact, then with its numbers as #, then with a name in it as *
-  const find = k => {
+  const find = (k, depth = 0) => {
     let t = D && D.get(k); if (t != null) return t;
     const nums = k.match(NUM);
     if (nums && N) { const f = N.get(k.replace(NUM, '#')); if (f != null) return f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x); }
     for (const [re, kinds, tr] of W) {
       const m = re.exec(k); if (!m) continue;
-      const got = {'#': [], '*': []}; kinds.forEach((kd, i) => got[kd].push(m[i + 1]));
+      // (a * is a name or a piece that changes: kept as it is, or put in the language too where it is one of the known pieces, as "19 min ago" or "DEC")
+      const got = {'#': [], '*': []}; kinds.forEach((kd, i) => { const v = m[i + 1], tv = kd === '*' && depth < 2 ? find(v, depth + 1) : null; got[kd].push(tv != null ? tv : v); });
       return tr.replace(/([#*])(\d+)/g, (x, kd, i) => got[kd][i - 1] != null ? got[kd][i - 1] : x);
+    }
+    if (depth > 2) return null;
+    // words in capitals (a sign, a chip): the same words as they are known in small letters, put in capitals
+    if (/[A-Z]{2}/.test(k) && !/[a-z]/.test(k)) {
+      const lo = k.toLowerCase(), r = find(lo, depth + 1) ?? find(lo.charAt(0).toUpperCase() + lo.slice(1), depth + 1);
+      if (r != null) return r.toLocaleUpperCase(code(lang));
+    }
+    // a line made of pieces with · between them: each piece the language knows is put in it, the others stay as they are
+    if (k.includes(' · ')) {
+      let any = false; const ps = k.split(' · ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
+      if (any) return ps.join(' · ');
     }
     return null;
   };
@@ -80,12 +92,14 @@
       else if (c.nodeType === 1) {
         if (!INLINE.has(c.tagName)) return null;
         const keep = c.matches(SKIP); if (keep && c.tagName !== 'CODE' && !c.hasAttribute('data-noi18n')) return null;
-        if (c.tagName === 'BR') { inl.push(c); key += '<' + inl.length + '/>'; continue; }
+        if (inl.length >= 26) return null;
+        const L = String.fromCharCode(65 + inl.length);   // (the pieces are lettered A, B, C…, so no number in a tag is mistaken for a number in the words)
+        if (c.tagName === 'BR') { inl.push(c); key += '<' + L + '/>'; continue; }
         if (c.children.length) return null;
-        inl.push(c); key += '<' + inl.length + '>' + c.textContent + '</' + inl.length + '>';
+        inl.push(c); key += '<' + L + '>' + c.textContent + '</' + L + '>';
       } else if (c.nodeType !== 8) return null;
     }
-    if (!inl.length || !hasText) return null;
+    if (!inl.length || !hasText || inl.every(e => e.tagName !== 'BR' && !/[A-Za-z]{2}/.test(e.textContent)) && !/<[A-Z]>[^<]*[0-9A-Za-z][^<]*<\/[A-Z]>/.test(key) && inl.length === 1) return null;
     return {key: norm(key), inl};
   }
   const sig = el => el.childNodes.length + '|' + el.textContent;
@@ -101,11 +115,11 @@
     const s = sentKey(el); if (!s) return false;
     const tr = find(s.key); if (tr == null) { note(s.key, el, 'S:'); return false; }
     if (!writing()) return false;
-    const parts = [], used = new Set(), re = /<(\d+)>([\s\S]*?)<\/\1>|<(\d+)\/>/g; let m, i = 0;
-    while ((m = re.exec(tr))) { if (m.index > i) parts.push(tr.slice(i, m.index)); const k = +(m[1] || m[3]), e = s.inl[k - 1]; if (!e || used.has(k)) return false; used.add(k); parts.push([e, m[1] ? m[2] : null]); i = re.lastIndex; }
+    const parts = [], used = new Set(), re = /<([A-Z])>([\s\S]*?)<\/\1>|<([A-Z])\/>/g; let m, i = 0;
+    while ((m = re.exec(tr))) { if (m.index > i) parts.push(tr.slice(i, m.index)); const k = (m[1] || m[3]).charCodeAt(0) - 65, e = s.inl[k]; if (!e || used.has(k)) return false; used.add(k); parts.push([e, m[1] ? m[2] : null]); i = re.lastIndex; }
     if (i < tr.length) parts.push(tr.slice(i));
     if (used.size !== s.inl.length) return false;
-    const kids = [...el.childNodes], inner = new Map(), en = s.key.replace(/<\/?\d+\/?>/g, '');
+    const kids = [...el.childNodes], inner = new Map(), en = s.key.replace(/<\/?[A-Z]\/?>/g, '');
     const out = parts.map(p => { if (typeof p === 'string') return document.createTextNode(p); const [e, t] = p; if (t != null && !e.matches(SKIP) && e.textContent !== t) { inner.set(e, [e.textContent, t]); e.textContent = t; } return e; });
     el.replaceChildren(...out);
     SENT.set(el, {kids, inner, en, sig: sig(el)});
@@ -170,7 +184,8 @@
     if (l === 'en') { D = N = null; W = []; ready = true; return; }
     const r = await fetch(BASE + l + '.json?v=' + VERSION, {cache: 'force-cache'}); if (!r.ok) throw new Error('http ' + r.status);
     const j = await r.json(); D = new Map(Object.entries(j.t || {})); N = new Map(Object.entries(j.n || {}));
-    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/([#*])/).map(x => x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), '(.+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
+    // (in a line with a name in it: # is a number, * a name or a piece that changes, and ## a # sign before a number, as in #1000)
+    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), '(.+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
     ready = true;
   }
   const listeners = new Set();
