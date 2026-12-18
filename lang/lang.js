@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218x';
+  const VERSION = '20261218y';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -60,7 +60,7 @@
     if (depth < 2) {
       let m = /^([\s\S]*?[^\s…✓✗–:▾▴↗])(\s*(?:…|✓|✗|–|:|▾|▴|↗)+)$/.exec(k);
       if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
-      m = /^((?:·|✓|✗|–|…)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/.exec(k);
+      m = /^((?:·|✓|✗|–|…|\p{Extended_Pictographic}\uFE0F?)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/u.exec(k);   // (a mark or a picture-letter before it, as "⚠️ Risky code")
       if (m) { const r = find(m[2], depth + 1); if (r != null) return m[1] + r; }
     }
     // words in capitals (a sign, a chip): the same words as they are known in small letters, put in capitals
@@ -111,6 +111,11 @@
       ORIG.delete(n);
     }
     if (!active() || skipped(n.parentElement) || inSent(n.parentElement)) return;
+    // (18 Dec 2026) words a chart cut short to fit ("inscripti…"): its whole English put in the language, then cut to the same room
+    const pe = n.parentElement, full = pe && pe.getAttribute && pe.getAttribute('data-i18n-full');
+    if (full) { const r = look(full, pe), max = +pe.getAttribute('data-i18n-max') || 0; if (r == null || !writing()) return;
+      let w = 0, cut = ''; for (const ch of r) { const cw = /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 1.8 : 1; if (w + cw > max) { cut = cut.slice(0, -1) + '…'; break; } w += cw; cut += ch; }
+      if (max > 3 || cut === r) { ORIG.set(n, v); SET.set(n, cut); n.data = cut; } return; }
     const t = look(v, n.parentElement); if (t == null || !writing()) return;
     ORIG.set(n, v); SET.set(n, t); n.data = t;
   }

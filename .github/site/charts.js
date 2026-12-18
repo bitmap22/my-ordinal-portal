@@ -38,7 +38,7 @@ function defs(id, colours) {
 }
 const fill = (id, c) => `url(#${id}${c.replace('#', '')})`;
 const svg = (id, w, h, label, body) => `<svg class="pdc" viewBox="0 0 ${w} ${h}" role="img" aria-labelledby="${id}t"><title id="${id}t">${esc(label)}</title>${body}</svg>`;
-const T = (x, y, s, o = {}) => `<text x="${fx(x)}" y="${fx(y)}"${o.a ? ` text-anchor="${o.a}"` : ''}${o.c ? ` class="${o.c}"` : ''}${o.s ? ` font-size="${o.s}"` : ''}${o.f ? ` fill="${o.f}"` : ''}>${esc(s)}</text>`;
+const T = (x, y, s, o = {}) => `<text x="${fx(x)}" y="${fx(y)}"${o.a ? ` text-anchor="${o.a}"` : ''}${o.c ? ` class="${o.c}"` : ''}${o.s ? ` font-size="${o.s}"` : ''}${o.f ? ` fill="${o.f}"` : ''}${o.full != null && o.full !== s ? ` data-i18n-full="${esc(o.full)}" data-i18n-max="${o.max}"` : ''}>${esc(s)}</text>`;   // (18 Dec 2026: words cut short to fit keep their whole English, so a language picked can fit its own words)
 
 /* A rose (Florence Nightingale's kind): one wedge per slice of a cycle, each wedge's AREA showing its number (so its radius
    grows with the square root). The wedges start at the edge of the middle circle (where the total is written), so no wedge is
@@ -108,7 +108,7 @@ function boxes({items, label, unit = '', W = 360, H = 250, fmt = n0}) {
     if (rw > 50 && rh > 34) {
       let fs = big; while (fs > 10.5 && fit(r.name, fs) !== r.name) fs -= .5;
       const fs2 = Math.max(10, fs - 2.5);
-      b += T(rx + 6, ry + fs + 5, fit(r.name, fs), {c: 'tb ' + dark, s: fx(fs)});
+      b += T(rx + 6, ry + fs + 5, fit(r.name, fs), {c: 'tb ' + dark, s: fx(fs), full: r.name, max: Math.floor((rw - 10) / (fs * .6))});
       b += T(rx + 6, ry + fs + fs2 + 9, fit(line2, fs2) === line2 ? line2 : fit(pcOnly, fs2), {c: 'ts ' + dark, s: fx(fs2)});
     } else { if (rw > 26 && rh > 16 && fit(pcOnly, 10)) b += T(rx + 4, ry + 13, pcOnly, {c: 'ts ' + dark, s: '10'}); small.push({r, line2}); }
     b += '</g>';
@@ -119,7 +119,7 @@ function boxes({items, label, unit = '', W = 360, H = 250, fmt = n0}) {
   const m = Math.floor((W - 26) / 6.6), row = 17;
   small.forEach(({r, line2}, i) => {
     const y = H + 8 + i * row, full = `${r.name} · ${line2}`, shown = full.length <= m ? full : full.slice(0, m - 1) + '…';
-    b += `<g><title>${esc(r.tip || full)}</title><rect x="4" y="${fx(y)}" width="11" height="11" rx="3" fill="${fill(id, r.colour)}" stroke="rgba(255,255,255,.18)"/>${T(21, y + 9.5, shown)}</g>`;
+    b += `<g><title>${esc(r.tip || full)}</title><rect x="4" y="${fx(y)}" width="11" height="11" rx="3" fill="${fill(id, r.colour)}" stroke="rgba(255,255,255,.18)"/>${T(21, y + 9.5, shown, {full, max: m})}</g>`;
   });
   return svg(id, W, H + 8 + small.length * row, label, b);
 }
