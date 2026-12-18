@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218l';
+  const VERSION = '20261218m';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -36,10 +36,12 @@
     if (!seenDirty) seenDirty = setTimeout(() => { seenDirty = 0; store(SKEY, JSON.stringify(Object.fromEntries(seen))); }, 1500);
   };
   // the translation of a whole piece of text (no spaces round it): exact, then with its numbers as #, then with a name in it as *
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const DATE = /^(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)(?: (\d{4}))?(?:,? (\d{1,2}):(\d{2})( UTC)?)?$/;
   const find = (k, depth = 0) => {
     let t = D && D.get(k); if (t != null) return t;
-    const nums = k.match(NUM);
-    if (nums && N) { const f = N.get(k.replace(NUM, '#')); if (f != null) return f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x); }
+    const nums = k.match(NUM) || [];
+    if (N) { const f = N.get(nums.length ? k.replace(NUM, '#') : k); if (f != null) return nums.length ? f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x) : f; }
     for (const [re, kinds, tr] of W) {
       const m = re.exec(k); if (!m) continue;
       // (a * is a name or a piece that changes: kept as it is, or put in the language too where it is one of the known pieces, as "19 min ago" or "DEC")
@@ -47,6 +49,18 @@
       return tr.replace(/([#*])(\d+)/g, (x, kd, i) => got[kd][i - 1] != null ? got[kd][i - 1] : x);
     }
     if (depth > 2) return null;
+    // a date ("14 Dec 2022, 20:32 UTC"): written the language's own way
+    const dm = DATE.exec(k);
+    if (dm) { const mo = MONTHS.indexOf(dm[2].slice(0, 3)), long = dm[2].length > 3, y = dm[3] ? +dm[3] : 2000, hm = dm[4] != null;
+      try { const f = new Intl.DateTimeFormat(code(lang), {day: 'numeric', month: long ? 'long' : 'short', ...(dm[3] ? {year: 'numeric'} : {}), timeZone: 'UTC'}).format(new Date(Date.UTC(y, mo, +dm[1])));
+        return f + (hm ? (/^(zh|ja|ko)$/.test(lang) ? ' ' : ', ') + dm[4] + ':' + dm[5] + (dm[6] || '') : ''); } catch (e) {} }
+    // a known piece with a mark after it ("Found it ✓", "Reading…", "Its claim:") or a mark before it ("· in #12"): the piece put in the language, the mark kept
+    if (depth < 2) {
+      let m = /^([\s\S]*?[^\s…✓✗–:])(\s*(?:…|✓|✗|–|:)+)$/.exec(k);
+      if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
+      m = /^((?:·|✓|✗|–)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/.exec(k);
+      if (m) { const r = find(m[2], depth + 1); if (r != null) return m[1] + r; }
+    }
     // words in capitals (a sign, a chip): the same words as they are known in small letters, put in capitals
     if (/[A-Z]{2}/.test(k) && !/[a-z]/.test(k)) {
       const lo = k.toLowerCase(), r = find(lo, depth + 1) ?? find(lo.charAt(0).toUpperCase() + lo.slice(1), depth + 1);
@@ -56,6 +70,11 @@
     if (k.includes(' · ')) {
       let any = false; const ps = k.split(' · ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
       if (any) return ps.join(' · ');
+    }
+    // a run of whole sentences ("Read block 5. Every check agreed."): put in the language one by one, when every one of them is known
+    if (depth < 2 && /[.!?)] [A-Z“"(]/.test(k)) {
+      const ss = k.split(/(?<=[.!?)])\s+(?=[A-Z“"(])/);
+      if (ss.length > 1) { const rs = ss.map(x => find(x, depth + 1)); if (rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '' : ' '); }
     }
     return null;
   };
@@ -84,11 +103,13 @@
   }
   // a whole sentence: text with links, bold words or line breaks inside it, looked up as one ("Read <1>the guide</1> first."),
   // its own elements kept (and moved to where the language puts them), so nothing the page does with them is lost
+  // (the English of a piece already put in the language on its own, so a sentence is always looked up by its English)
+  const enText = n => ORIG.has(n) && SET.get(n) === n.data ? ORIG.get(n) : n.data;
   function sentKey(el) {
     if (!el.firstChild || el.childNodes.length > 80) return null;
     let key = '', hasText = false; const inl = [];
     for (const c of el.childNodes) {
-      if (c.nodeType === 3) { if (/[A-Za-z]{2}/.test(c.data)) hasText = true; key += c.data; }
+      if (c.nodeType === 3) { const d = enText(c); if (/[A-Za-z]{2}/.test(d)) hasText = true; key += d; }
       else if (c.nodeType === 1) {
         if (!INLINE.has(c.tagName)) return null;
         const keep = c.matches(SKIP); if (keep && c.tagName !== 'CODE' && !c.hasAttribute('data-noi18n')) return null;
@@ -96,7 +117,7 @@
         const L = String.fromCharCode(65 + inl.length);   // (the pieces are lettered A, B, C…, so no number in a tag is mistaken for a number in the words)
         if (c.tagName === 'BR') { inl.push(c); key += '<' + L + '/>'; continue; }
         if (c.children.length) return null;
-        inl.push(c); key += '<' + L + '>' + c.textContent + '</' + L + '>';
+        inl.push(c); key += '<' + L + '>' + (c.childNodes.length === 1 && c.firstChild.nodeType === 3 ? enText(c.firstChild) : c.textContent) + '</' + L + '>';
       } else if (c.nodeType !== 8) return null;
     }
     if (!inl.length || !hasText || inl.every(e => e.tagName !== 'BR' && !/[A-Za-z]{2}/.test(e.textContent)) && !/<[A-Z]>[^<]*[0-9A-Za-z][^<]*<\/[A-Z]>/.test(key) && inl.length === 1) return null;
@@ -120,7 +141,7 @@
     if (i < tr.length) parts.push(tr.slice(i));
     if (used.size !== s.inl.length) return false;
     const kids = [...el.childNodes], inner = new Map(), en = s.key.replace(/<\/?[A-Z]\/?>/g, '');
-    const out = parts.map(p => { if (typeof p === 'string') return document.createTextNode(p); const [e, t] = p; if (t != null && !e.matches(SKIP) && e.textContent !== t) { inner.set(e, [e.textContent, t]); e.textContent = t; } return e; });
+    const out = parts.map(p => { if (typeof p === 'string') return document.createTextNode(p); const [e, t] = p; if (t != null && !e.matches(SKIP) && e.textContent !== t) { inner.set(e, [e.childNodes.length === 1 && e.firstChild.nodeType === 3 ? enText(e.firstChild) : e.textContent, t]); e.textContent = t; } return e; });
     el.replaceChildren(...out);
     SENT.set(el, {kids, inner, en, sig: sig(el)});
     return true;
@@ -185,7 +206,7 @@
     const r = await fetch(BASE + l + '.json?v=' + VERSION, {cache: 'force-cache'}); if (!r.ok) throw new Error('http ' + r.status);
     const j = await r.json(); D = new Map(Object.entries(j.t || {})); N = new Map(Object.entries(j.n || {}));
     // (in a line with a name in it: # is a number, * a name or a piece that changes, and ## a # sign before a number, as in #1000)
-    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), '(.+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
+    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), '((?:(?!\\. ).)+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
     ready = true;
   }
   const listeners = new Set();
