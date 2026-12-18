@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218za';
+  const VERSION = '20261218zb';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -58,7 +58,7 @@
         return f + (hm ? (/^(zh|ja|ko)$/.test(lang) ? ' ' : ', ') + dm[5] + ':' + dm[6] + (dm[7] || '') : '') + (dm[8] || ''); } catch (e) {} }
     // a known piece with a mark after it ("Found it ✓", "Reading…", "Its claim:") or a mark before it ("· in #12"): the piece put in the language, the mark kept
     if (depth < 2) {
-      let m = /^([\s\S]*?[^\s…✓✗–:▾▴↗])(\s*(?:…|✓|✗|–|:|▾|▴|↗)+)$/.exec(k);
+      let m = /^([\s\S]*?[^\s…✓✗–:▾▴↗])(\s*(?:…|✓|✗|–|:|▾|▴|↗|×\d[\d,]*)+)$/.exec(k);   // (a count after it, as "May be adult ×2", is kept too)
       if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
       m = /^((?:·|✓|✗|–|…|◈|⬡|\p{Extended_Pictographic}\uFE0F?)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/u.exec(k);   // (a mark or a picture-letter before it, as "⚠️ Risky code")
       if (m) { const r = find(m[2], depth + 1); if (r != null) return m[1] + r; }
