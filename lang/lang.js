@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218o';
+  const VERSION = '20261218p';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -46,7 +46,7 @@
     for (const [re, kinds, tr] of W) {
       const m = re.exec(k); if (!m) continue;
       // (a * is a name or a piece that changes: kept as it is, or put in the language too where it is one of the known pieces, as "19 min ago" or "DEC")
-      const got = {'#': [], '*': []}; kinds.forEach((kd, i) => { const v = m[i + 1], tv = kd === '*' && depth < 2 ? find(v, depth + 1) : null; got[kd].push(tv != null ? tv : v); });
+      const got = {'#': [], '*': []}; kinds.forEach((kd, i) => { const v = m[i + 1], tv = kd === '*' && depth < 3 ? find(v, depth + 1) : null; got[kd].push(tv != null ? tv : v); });
       return tr.replace(/([#*])(\d+)/g, (x, kd, i) => got[kd][i - 1] != null ? got[kd][i - 1] : x);
     }
     if (depth > 2) return null;
@@ -73,7 +73,7 @@
       if (any) return ps.join(' · ');
     }
     // a short list ("taproot payments, segwit payments and messages"): each item the language knows is put in it
-    if (depth < 2 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, ''))) {
+    if (depth < 3 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, ''))) {
       const items = k.split(/, and |, | and /);
       if (items.length > 1 && items.every(x => x.split(' ').length <= 5)) {
         let any = false; const rs = items.map(x => { const r = /[A-Za-z]{2}/.test(x) ? find(x, depth + 1) : null; if (r != null) any = true; return r != null ? r : x; });
