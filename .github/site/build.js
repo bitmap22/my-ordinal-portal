@@ -62,6 +62,10 @@ function menu(site) {
 // file name alone, which many reports share. If the counter's own lines ever change so that this can't be done, the report
 // pages go without one (never with one that counts them under the wrong page).
 let COUNTER = '';
+// (18 Dec 2026) The language switch every tool page carries (lang/lang.js), taken from a tool page, so a report page can be read in the
+// language a person picked too, and its menu's Language button works. If a tool page ever has none, the report pages go without it.
+let LANG = '';
+function langTag(site) { const m = fs.readFileSync(path.join(site, 'daily.html'), 'utf8').match(/<script src="lang\/lang\.js\?v=[0-9a-z]+"><\/script>/); return m ? m[0] : ''; }
 function counter(site) {
   const s = fs.readFileSync(path.join(site, 'daily.html'), 'utf8');
   const a = s.indexOf('<!-- visitor counter: start -->'), b = s.indexOf('<!-- visitor counter: end -->');
@@ -93,6 +97,7 @@ function page({title, desc, canonical, h1, sub, crumbs, body, nav, menuHtml, dep
 <link rel="stylesheet" href="${'../'.repeat(depth - 1)}look.css">
 </head>
 <body>
+${LANG.replace('src="lang/', 'src="' + up + 'lang/')}
 ${menuHtml}
 <main class="rp">
 <p class="crumbs">${crumbs}</p>
@@ -187,6 +192,7 @@ function main() {
   if (!site || !src) { console.error('Usage: node build.js <site folder> <data folder>'); process.exit(2); }
   const menuHtml = menu(site);
   try { COUNTER = counter(site); } catch (e) { COUNTER = ''; }
+  try { LANG = langTag(site); } catch (e) { LANG = ''; }
   write(path.join(site, 'reports', 'look.css'), '/* The look of the Ord Portal\'s report pages. © 2026 bitmap22. All rights reserved. */\n' + L.PAGE_CSS + L.CSS);
   const tools = [T.dailyData(src), T.blockspace(src), T.safetyScan(src), T.sourceHealth(src), T.truthLeague(src), T.hallVisits(src)];
   const hl = T.highlights(src);
