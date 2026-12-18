@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218t';
+  const VERSION = '20261218u';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -40,6 +40,7 @@
   const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const DATE = /^(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*, )?(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)(?: (\d{4}))?(?:,? (\d{1,2}):(\d{2})( UTC)?)?( \(UTC\))?$/;
   const find = (k, depth = 0) => {
+    if (k.charCodeAt(0) === 0x2060) return null;   // (18 Dec 2026: words from the chain marked by the page, as a rune's name in a line of its own words: kept as they are)
     let t = D && D.get(k); if (t != null) return t;
     const nums = k.match(NUM) || [];
     if (N) { const f = N.get(nums.length ? k.replace(NUM, '#') : k); if (f != null) return nums.length ? f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x) : f; }
@@ -57,7 +58,7 @@
         return f + (hm ? (/^(zh|ja|ko)$/.test(lang) ? ' ' : ', ') + dm[5] + ':' + dm[6] + (dm[7] || '') : '') + (dm[8] || ''); } catch (e) {} }
     // a known piece with a mark after it ("Found it ✓", "Reading…", "Its claim:") or a mark before it ("· in #12"): the piece put in the language, the mark kept
     if (depth < 2) {
-      let m = /^([\s\S]*?[^\s…✓✗–:])(\s*(?:…|✓|✗|–|:)+)$/.exec(k);
+      let m = /^([\s\S]*?[^\s…✓✗–:▾▴↗])(\s*(?:…|✓|✗|–|:|▾|▴|↗)+)$/.exec(k);
       if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
       m = /^((?:·|✓|✗|–|…)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/.exec(k);
       if (m) { const r = find(m[2], depth + 1); if (r != null) return m[1] + r; }
@@ -166,13 +167,17 @@
     SENT.set(el, {kids, inner, en, sig: sig(el)});
     return true;
   }
-  const accept = x => x.nodeType === 1 && (x.matches(SKIP) || trySent(x)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+  // (18 Dec 2026) a text box or a pick list: what is typed or picked in it stays as it is, but its label and its hint ("Paste the invite code") are put in the language
+  const FIELD = 'textarea,select', SKIP_NF = SKIP.replace('textarea,', '').replace('select,option,', '');
+  const fieldAttrs = x => { if (x.matches(FIELD) && !x.matches(SKIP_NF) && !(x.parentElement && x.parentElement.closest(SKIP))) for (const a of ATTRS) if (x.hasAttribute(a)) doAttr(x, a); };
+  const accept = x => { if (x.nodeType !== 1) return NodeFilter.FILTER_ACCEPT; if (x.matches(SKIP)) { fieldAttrs(x); return NodeFilter.FILTER_REJECT; } return trySent(x) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; };
   function walk(root) {
     if (!root) return;
     if (root.nodeType === 3) { doText(root); return; }
     if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
     const el = root.nodeType === 1 ? root : null;
-    if (el && (el.closest(SKIP) || trySent(el))) return;
+    if (el && el.closest(SKIP)) { fieldAttrs(el); return; }
+    if (el && trySent(el)) return;
     if (el && inSent(el.parentElement)) { const c = sentOf(el.parentElement); if (c) { trySent(c); return; } }
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {acceptNode: accept});
     if (el) for (const a of ATTRS) if (el.hasAttribute(a)) doAttr(el, a);
@@ -209,12 +214,14 @@
   }
   // words drawn on a canvas (the 3D hall's signs and boards): on pages that ask for it, every piece of text drawn, measured or
   // outlined is looked up whole, as any other piece of text is
+  // (18 Dec 2026) portalLang.raw(fn): what fn draws is drawn as it is (a parcel's own words, a person's name, words already in the language)
+  let RAW = 0;
   if (window.PORTAL_LANG_CANVAS) for (const C of [window.CanvasRenderingContext2D, window.OffscreenCanvasRenderingContext2D]) {
     if (!C || !C.prototype) continue;
     for (const m of ['fillText', 'strokeText', 'measureText']) {
       const f = C.prototype[m]; if (typeof f !== 'function') continue;
       C.prototype[m] = function (t, ...a) {
-        if (t != null && t !== '' && active()) { const s = String(t), k = norm(s); if (k && /[A-Za-z]{2}/.test(k)) { const r = find(k); if (r == null) note(k, null, 'C:'); else if (writing()) t = r; } }
+        if (t != null && t !== '' && !RAW && active()) { const s = String(t), k = norm(s); if (k && /[A-Za-z]{2}/.test(k)) { const r = find(k); if (r == null) note(k, null, 'C:'); else if (writing()) t = r; } }
         return f.call(this, t, ...a);
       };
     }
@@ -313,6 +320,7 @@
     attr(el, a) { if (!el) return null; const v = el.getAttribute(a), o = AORIG.get(el); return o && o[a] && o[a][1] === v ? o[a][0] : v; },
     // for pages that draw words themselves: the translation of one piece of text (or the text itself)
     t(s) { if (lang === 'en' || !ready || s == null) return s; const t = look(String(s)); return t == null ? s : t; },
+    raw(fn) { RAW++; try { return fn(); } finally { RAW--; } },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     seen() { return seen ? Object.fromEntries(seen) : null; },
     clearSeen() { if (seen) { seen.clear(); store(SKEY, null); } }
