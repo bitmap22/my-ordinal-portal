@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218m';
+  const VERSION = '20261218n';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -31,13 +31,14 @@
   const seen = collecting ? (() => { try { return new Map(Object.entries(JSON.parse(read(SKEY) || '{}'))); } catch (e) { return new Map(); } })() : null;
   let seenDirty = 0;
   const note = (k, el, tag) => {
-    if (!seen || seen.has(k) || k.length > 2500 || !/[A-Za-z]{2}/.test(k)) return;
+    if (!seen || seen.has(k) || k.length > 2500 || !/[A-Za-z]{2}/.test(k) || (lang !== 'en' && !ready)) return;
     seen.set(k, (tag || '') + (location.pathname.split('/').pop() || 'index.html') + (el && el.id ? '#' + el.id : el && el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
     if (!seenDirty) seenDirty = setTimeout(() => { seenDirty = 0; store(SKEY, JSON.stringify(Object.fromEntries(seen))); }, 1500);
   };
   // the translation of a whole piece of text (no spaces round it): exact, then with its numbers as #, then with a name in it as *
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const DATE = /^(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)(?: (\d{4}))?(?:,? (\d{1,2}):(\d{2})( UTC)?)?$/;
+  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const DATE = /^(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*, )?(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)(?: (\d{4}))?(?:,? (\d{1,2}):(\d{2})( UTC)?)?( \(UTC\))?$/;
   const find = (k, depth = 0) => {
     let t = D && D.get(k); if (t != null) return t;
     const nums = k.match(NUM) || [];
@@ -51,14 +52,14 @@
     if (depth > 2) return null;
     // a date ("14 Dec 2022, 20:32 UTC"): written the language's own way
     const dm = DATE.exec(k);
-    if (dm) { const mo = MONTHS.indexOf(dm[2].slice(0, 3)), long = dm[2].length > 3, y = dm[3] ? +dm[3] : 2000, hm = dm[4] != null;
-      try { const f = new Intl.DateTimeFormat(code(lang), {day: 'numeric', month: long ? 'long' : 'short', ...(dm[3] ? {year: 'numeric'} : {}), timeZone: 'UTC'}).format(new Date(Date.UTC(y, mo, +dm[1])));
-        return f + (hm ? (/^(zh|ja|ko)$/.test(lang) ? ' ' : ', ') + dm[4] + ':' + dm[5] + (dm[6] || '') : ''); } catch (e) {} }
+    if (dm) { const wd = dm[1], mo = MONTHS.indexOf(dm[3].slice(0, 3)), long = dm[3].length > 3, y = dm[4] ? +dm[4] : 2000, hm = dm[5] != null;
+      try { const f = new Intl.DateTimeFormat(code(lang), {day: 'numeric', month: long ? 'long' : 'short', ...(dm[4] ? {year: 'numeric'} : {}), ...(wd ? {weekday: /^[A-Z][a-z]{2},/.test(k) ? 'short' : 'long'} : {}), timeZone: 'UTC'}).format(new Date(Date.UTC(y, mo, +dm[2])));
+        return f + (hm ? (/^(zh|ja|ko)$/.test(lang) ? ' ' : ', ') + dm[5] + ':' + dm[6] + (dm[7] || '') : '') + (dm[8] || ''); } catch (e) {} }
     // a known piece with a mark after it ("Found it ✓", "Reading…", "Its claim:") or a mark before it ("· in #12"): the piece put in the language, the mark kept
     if (depth < 2) {
       let m = /^([\s\S]*?[^\s…✓✗–:])(\s*(?:…|✓|✗|–|:)+)$/.exec(k);
       if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
-      m = /^((?:·|✓|✗|–)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/.exec(k);
+      m = /^((?:·|✓|✗|–|…)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/.exec(k);
       if (m) { const r = find(m[2], depth + 1); if (r != null) return m[1] + r; }
     }
     // words in capitals (a sign, a chip): the same words as they are known in small letters, put in capitals
@@ -70,6 +71,14 @@
     if (k.includes(' · ')) {
       let any = false; const ps = k.split(' · ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
       if (any) return ps.join(' · ');
+    }
+    // a short list ("taproot payments, segwit payments and messages"): each item the language knows is put in it
+    if (depth < 2 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, ''))) {
+      const items = k.split(/, and |, | and /);
+      if (items.length > 1 && items.every(x => x.split(' ').length <= 5)) {
+        let any = false; const rs = items.map(x => { const r = /[A-Za-z]{2}/.test(x) ? find(x, depth + 1) : null; if (r != null) any = true; return r != null ? r : x; });
+        if (any) { const sep = {es: [', ', ' y '], pt: [', ', ' e '], zh: ['、', '和'], ja: ['、', 'と'], ko: [', ', ', ']}[lang] || [', ', ' and ']; return rs.length > 1 ? rs.slice(0, -1).join(sep[0]) + sep[1] + rs[rs.length - 1] : rs[0]; }
+      }
     }
     // a run of whole sentences ("Read block 5. Every check agreed."): put in the language one by one, when every one of them is known
     if (depth < 2 && /[.!?)] [A-Z“"(]/.test(k)) {
@@ -88,8 +97,13 @@
   const active = () => collecting || (lang !== 'en' && ready);
   const writing = () => lang !== 'en' && ready;
   function doText(n) {
-    const v = n.data; if (SET.get(n) === v) return;   // our own words
-    if (ORIG.has(n)) ORIG.delete(n);                 // the page wrote new words: those are the English now
+    let v = n.data; if (SET.get(n) === v) return;   // our own words
+    if (ORIG.has(n)) {                                // the page wrote new words: those are the English now,
+      // unless it only added a mark to our words ("Found it" made "Found it ✓"): then the English gets the same mark
+      const o = ORIG.get(n), t = SET.get(n), cut = x => x.replace(/\s*(?:…|✓|✗|–)+\s*$/, '');
+      const tb = cut(t); if (tb && v.startsWith(tb) && /^[\s…✓✗–]+$/.test(v.slice(tb.length))) v = cut(o) + v.slice(tb.length);
+      ORIG.delete(n);
+    }
     if (!active() || skipped(n.parentElement) || inSent(n.parentElement)) return;
     const t = look(v, n.parentElement); if (t == null || !writing()) return;
     ORIG.set(n, v); SET.set(n, t); n.data = t;
