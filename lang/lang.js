@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218h';
+  const VERSION = '20261218i';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -273,7 +273,8 @@
     // for pages that draw words themselves: the translation of one piece of text (or the text itself)
     t(s) { if (lang === 'en' || !ready || s == null) return s; const t = look(String(s)); return t == null ? s : t; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
-    seen() { return seen ? Object.fromEntries(seen) : null; }
+    seen() { return seen ? Object.fromEntries(seen) : null; },
+    clearSeen() { if (seen) { seen.clear(); store(SKEY, null); } }
   };
   addEventListener('storage', e => { if (e.key !== KEY) return; const l = LANGS.some(x => x[0] === e.newValue) ? e.newValue : 'en'; if (l !== lang) set(l); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();
