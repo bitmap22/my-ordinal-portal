@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218v';
+  const VERSION = '20261218w';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -118,7 +118,7 @@
     const v = el.getAttribute(a); if (v == null) return;
     const o = AORIG.get(el) || {}; if (o[a] && o[a][1] === v) return;
     delete o[a];
-    if (active() && !skipped(el)) { const t = look(v, el); if (t != null && writing()) { o[a] = [v, t]; AORIG.set(el, o); el.setAttribute(a, t); return; } }
+    if (active() && !(el.matches && el.matches(FIELD) ? el.matches(SKIP_NF) || skipped(el.parentElement) : skipped(el))) { const t = look(v, el); if (t != null && writing()) { o[a] = [v, t]; AORIG.set(el, o); el.setAttribute(a, t); return; } }
     AORIG.set(el, o);
   }
   // a whole sentence: text with links, bold words or line breaks inside it, looked up as one ("Read <1>the guide</1> first."),
@@ -237,6 +237,14 @@
     W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), p.includes(' · ') ? '((?:(?!\\. ).)+?)' : '((?:(?!\\. | · ).)+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
     ready = true;
   }
+  // (18 Dec 2026) the page's name in the browser's tab: "Name: what it does | Ord Portal", each piece the language knows put in it
+  let TITLE0 = null, TITLE1 = null;
+  function doTitle() {
+    if (TITLE0 == null || document.title !== TITLE1) TITLE0 = document.title;   // (a page that renames itself: its new name is the English one)
+    if (lang === 'en' || !ready || !D) { if (TITLE1 != null && document.title === TITLE1) document.title = TITLE0; TITLE1 = document.title; return; }
+    const one = p => { const k = norm(p), r = k ? find(k) : null; if (r != null) return r; const i = k.indexOf(': '); if (i > 0) { const a = find(k.slice(0, i)), b = find(k.slice(i + 2)); if (a != null || b != null) return (a != null ? a : k.slice(0, i)) + (/^(zh|ja)$/.test(lang) ? '：' : ': ') + (b != null ? b : k.slice(i + 2)); } return p; };
+    document.title = TITLE0.split(' | ').map(one).join(' | '); TITLE1 = document.title;
+  }
   const listeners = new Set();
   async function set(l) {
     if (!LANGS.some(x => x[0] === l)) return false;
@@ -245,6 +253,7 @@
     try { await load(l); } catch (e) { lang = 'en'; D = N = null; W = []; ready = true; }
     document.documentElement.lang = code(lang);
     if (document.body) walk(document.body);
+    try { doTitle(); } catch (e) {}
     for (const f of listeners) try { f(lang); } catch (e) {}
     try { window.dispatchEvent(new CustomEvent('portal-lang', {detail: {lang}})); } catch (e) {}
     return true;
@@ -303,7 +312,7 @@
     document.documentElement.lang = code(lang);
     intoMenu(); mount(document.body); watch();
     if (collecting && lang === 'en') walk(document.body);
-    if (lang !== 'en') load(lang).then(() => { walk(document.body); for (const f of listeners) try { f(lang); } catch (e) {} try { window.dispatchEvent(new CustomEvent('portal-lang', {detail: {lang}})); } catch (e) {} }, () => { lang = 'en'; ready = true; });
+    if (lang !== 'en') load(lang).then(() => { walk(document.body); try { doTitle(); } catch (e) {} for (const f of listeners) try { f(lang); } catch (e) {} try { window.dispatchEvent(new CustomEvent('portal-lang', {detail: {lang}})); } catch (e) {} }, () => { lang = 'en'; ready = true; });
     else ready = true;
   }
   window.portalLang = {
