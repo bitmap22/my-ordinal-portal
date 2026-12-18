@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218i';
+  const VERSION = '20261218j';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -24,7 +24,7 @@
   let D = null, N = null, W = [], ready = false;   // the words; the words with their numbers as #; the words with a name in them as *
   const ORIG = new WeakMap(), SET = new WeakMap(), AORIG = new WeakMap(), SENT = new Map();
   const ATTRS = ['title', 'aria-label', 'placeholder'];
-  const SKIP = 'script,style,noscript,textarea,pre,code,select,option,[data-noi18n],[contenteditable=""],[contenteditable="true"],[data-agentbox]' + (window.PORTAL_LANG_SKIP ? ',' + window.PORTAL_LANG_SKIP : '');
+  const SKIP = 'script,style,noscript,textarea,pre,code,select,option,[data-noi18n],#for-ai-agents,[contenteditable=""],[contenteditable="true"],[data-agentbox]' + (window.PORTAL_LANG_SKIP ? ',' + window.PORTAL_LANG_SKIP : '');
   const INLINE = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'SPAN', 'SMALL', 'KBD', 'SUP', 'SUB', 'MARK', 'U', 'S', 'TIME', 'ABBR', 'Q', 'BR']);
   const NUM = /\d[\d,.]*\d|\d/g;
   const norm = s => s.replace(/\s+/g, ' ').trim();
