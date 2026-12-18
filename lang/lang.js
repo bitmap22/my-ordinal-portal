@@ -11,7 +11,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218c';
+  const VERSION = '20261218d';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -167,8 +167,8 @@
     // the English words of an element and its children, and of one of its labels: what the agent kits read
     text(el) {
       if (!el) return ''; if (lang === 'en') return el.innerText || el.textContent || '';
-      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let s = '', n;
-      while ((n = w.nextNode())) s += ORIG.has(n) && SET.get(n) === n.data ? ORIG.get(n) : n.data;
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let s = '', n, last = null;
+      while ((n = w.nextNode())) { const t = ORIG.has(n) && SET.get(n) === n.data ? ORIG.get(n) : n.data; if (s && last !== n.parentElement && !/\s$/.test(s) && !/^\s/.test(t)) s += ' '; s += t; last = n.parentElement; }
       return s;
     },
     attr(el, a) { if (!el) return null; const v = el.getAttribute(a), o = AORIG.get(el); return o && o[a] && o[a][1] === v ? o[a][0] : v; },
