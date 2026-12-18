@@ -77,6 +77,7 @@
   function watch() {
     if (mo || !document.body) return;
     mo = new MutationObserver(list => {
+      for (const r of list) for (const n of r.addedNodes) if (n.nodeType === 1) mount(n);
       if (!active()) return;
       for (const r of list) {
         if (r.type === 'characterData') doText(r.target);
@@ -107,8 +108,8 @@
   // a language choice: a heading, the six languages each in its own words, and the line that English is the main language
   function picker(o = {}) {
     const box = document.createElement(o.tag || 'div'); if (o.cls) box.className = o.cls;
-    const h = document.createElement(o.headTag || 'b'); if (o.headCls) h.className = o.headCls; h.textContent = 'Language';
-    const g = document.createElement('div'); if (o.groupCls) g.className = o.groupCls; g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Language');
+    const h = document.createElement(o.headTag || 'b'); if (o.headCls) h.className = o.headCls; h.textContent = o.head || 'Language';
+    const g = document.createElement('div'); if (o.groupCls) g.className = o.groupCls; if (o.groupStyle) g.style.cssText = o.groupStyle; g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Language');
     const bs = [];
     for (const [k, name] of LANGS) {
       const b = document.createElement('button'); b.type = 'button'; if (o.btnCls) b.className = o.btnCls; b.lang = code(k);
@@ -130,9 +131,33 @@
     const box = picker({groupCls: 'lgp', noteCls: 'lgn', tag: 'div'}); box.dataset.langpick = '1'; box.style.display = 'contents';
     m.append(box);
   }
+  // where a page asks for a language choice in its own markup (data-langhere), also when it draws that markup later (the hall's settings)
+  function drop() {
+    const w = document.createElement('div'); w.style.cssText = 'position:relative;display:inline-block';
+    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', 'false');
+    b.style.cssText = 'font:600 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f7c58a;background:rgba(10,8,14,.92);border:1px solid rgba(247,147,26,.65);border-radius:999px;padding:6px 11px;cursor:pointer;white-space:nowrap';
+    const name = () => { b.textContent = '\u{1F310} ' + (LANGS.find(x => x[0] === lang) || LANGS[0])[1]; b.setAttribute('aria-label', 'Language'); };
+    b.setAttribute('data-noi18n', ''); name(); listeners.add(name);
+    const p = picker({groupStyle: 'display:flex;flex-wrap:wrap;gap:5px;margin-top:6px', head: 'Language'}); p.hidden = true;
+    p.style.cssText = 'position:absolute;right:0;top:calc(100% + 6px);z-index:80;width:250px;padding:10px 12px;border:1px solid rgba(247,147,26,.5);border-radius:12px;background:rgba(10,8,14,.98);box-shadow:0 10px 30px rgba(0,0,0,.6);color:#f0e6d6;font:600 12px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left';
+    for (const x of p.querySelectorAll('button')) x.style.cssText = 'font:inherit;color:#f0e6d6;background:transparent;border:1px solid rgba(247,147,26,.35);border-radius:999px;padding:4px 9px;cursor:pointer';
+    const mark = () => { for (const x of p.querySelectorAll('button')) x.style.borderColor = x.dataset.lang === lang ? '#f7931a' : 'rgba(247,147,26,.35)'; }; mark(); listeners.add(mark);
+    b.onclick = e => { e.stopPropagation(); p.hidden = !p.hidden; b.setAttribute('aria-expanded', String(!p.hidden)); };
+    document.addEventListener('click', e => { if (!p.hidden && !w.contains(e.target)) { p.hidden = true; b.setAttribute('aria-expanded', 'false'); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !p.hidden) { p.hidden = true; b.setAttribute('aria-expanded', 'false'); } });
+    w.append(b, p); return w;
+  }
+  function mount(root) {
+    if (!root || !root.querySelectorAll) return;
+    const list = root.matches && root.matches('[data-langhere]') ? [root] : [...root.querySelectorAll('[data-langhere]')];
+    for (const at of list) {
+      const d = at.dataset, el = d.kind === 'drop' ? drop() : picker({head: d.head, headCls: d.headCls, groupCls: d.groupCls, btnCls: d.btnCls, noteCls: d.noteCls, groupStyle: d.groupStyle, onCls: d.onCls});
+      at.replaceWith(el);
+    }
+  }
   function start() {
     document.documentElement.lang = code(lang);
-    intoMenu(); watch();
+    intoMenu(); mount(document.body); watch();
     if (collecting) walk(document.body);
     if (lang !== 'en') load(lang).then(() => { walk(document.body); for (const f of listeners) try { f(lang); } catch (e) {} }, () => { lang = 'en'; ready = true; });
     else ready = true;
@@ -152,5 +177,6 @@
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     seen() { return seen ? Object.fromEntries(seen) : null; }
   };
+  addEventListener('storage', e => { if (e.key !== KEY) return; const l = LANGS.some(x => x[0] === e.newValue) ? e.newValue : 'en'; if (l !== lang) set(l); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();
 })();
