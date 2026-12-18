@@ -11,7 +11,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218d';
+  const VERSION = '20261218e';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -96,7 +96,7 @@
   const listeners = new Set();
   async function set(l) {
     if (!LANGS.some(x => x[0] === l)) return false;
-    lang = l; store(KEY, l === 'en' ? null : l); ready = false;
+    lang = l; store(KEY, l === 'en' ? null : l); ready = false; D = N = null;   // (no words from the language before can come back while the new one loads)
     restore();
     try { await load(l); } catch (e) { lang = 'en'; D = N = null; ready = true; }
     document.documentElement.lang = code(lang);
