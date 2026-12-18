@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218n';
+  const VERSION = '20261218o';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -139,8 +139,9 @@
   }
   const sig = el => el.childNodes.length + '|' + el.textContent;
   function undoSent(el, st) {
+    const same = sig(el) === st.sig;   // (looked at before its links get their English back, which changes it)
     for (const [e, [o, t]] of st.inner) if (e.textContent === t) e.textContent = o;
-    if (sig(el) === st.sig) el.replaceChildren(...st.kids);
+    if (same) el.replaceChildren(...st.kids);
     SENT.delete(el);
   }
   function inSent(el) { for (let p = el, i = 0; p && i < 3; p = p.parentElement, i++) if (SENT.has(p)) return true; return false; }
