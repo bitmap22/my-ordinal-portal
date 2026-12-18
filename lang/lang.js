@@ -1,9 +1,12 @@
 /* Ord Portal languages. Copyright (c) 2026 bitmap22. All rights reserved.
-   (18 Dec 2026, bitmap22) the menus, buttons, settings, labels and short notes of every page can be shown in Spanish, Chinese,
-   Korean, Japanese or Portuguese. English is the main language: the translations are made with Claude and may not be 100% accurate.
+   (18 Dec 2026, bitmap22: "obviously translation means translation") every word of every page a person sees can be shown in
+   Spanish, Chinese, Korean, Japanese or Portuguese. English is the main language: the translations are made with Claude and may
+   not be 100% accurate.
    - One choice for the whole portal, kept in this browser (localStorage "ordportal.lang"); English until a person picks another.
-   - Only the page's own words change, and only where a whole piece of text matches one this file knows (lang/<code>.json), so
-     words from the blockchain, names, chat, metadata and anything typed are never touched (and text in [data-noi18n] never).
+   - Only the page's own words change, and only where a whole piece of text matches one this file knows (lang/<code>.json):
+     a label, a whole sentence (its links and bold words kept, moved to where the language puts them), or a word drawn on a
+     canvas (the 3D hall's signs: pages that set window.PORTAL_LANG_CANVAS). So words from the blockchain, names, chat,
+     metadata and anything typed are never touched (and text in [data-noi18n] never).
    - AI agents keep English: portalLang.text(el) and portalLang.attr(el, name) give the English a button had, so the agent kits'
      press() and their person-only locks read the same English words in every language.
    - In "collect" mode (localStorage "ordportal.i18nCollect" = "1", for building the word lists) the words it would look up are
@@ -11,62 +14,120 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218e';
+  const VERSION = '20261218f';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
   const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   let lang = read(KEY); if (!LANGS.some(l => l[0] === lang)) lang = 'en';
   const collecting = read(CKEY) === '1';
-  let D = null, N = null, ready = false;   // the words, and the words with their numbers as # (filled back in order)
-  const ORIG = new WeakMap(), SET = new WeakMap(), AORIG = new WeakMap();
+  let D = null, N = null, W = [], ready = false;   // the words; the words with their numbers as #; the words with a name in them as *
+  const ORIG = new WeakMap(), SET = new WeakMap(), AORIG = new WeakMap(), SENT = new Map();
   const ATTRS = ['title', 'aria-label', 'placeholder'];
   const SKIP = 'script,style,noscript,textarea,pre,code,select,option,[data-noi18n],[contenteditable=""],[contenteditable="true"],[data-agentbox]' + (window.PORTAL_LANG_SKIP ? ',' + window.PORTAL_LANG_SKIP : '');
+  const INLINE = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'SPAN', 'SMALL', 'KBD', 'SUP', 'SUB', 'MARK', 'U', 'S', 'TIME', 'ABBR', 'Q', 'BR']);
   const NUM = /\d[\d,.]*\d|\d/g;
   const norm = s => s.replace(/\s+/g, ' ').trim();
   const seen = collecting ? (() => { try { return new Map(Object.entries(JSON.parse(read(SKEY) || '{}'))); } catch (e) { return new Map(); } })() : null;
   let seenDirty = 0;
-  const note = (k, el) => {
-    if (!seen || seen.has(k) || k.length > 160 || k.split(' ').length > 16 || !/[A-Za-z]{2}/.test(k)) return;
-    seen.set(k, (location.pathname.split('/').pop() || 'index.html') + (el && el.id ? '#' + el.id : el && el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
+  const note = (k, el, tag) => {
+    if (!seen || seen.has(k) || k.length > 2500 || !/[A-Za-z]{2}/.test(k)) return;
+    seen.set(k, (tag || '') + (location.pathname.split('/').pop() || 'index.html') + (el && el.id ? '#' + el.id : el && el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
     if (!seenDirty) seenDirty = setTimeout(() => { seenDirty = 0; store(SKEY, JSON.stringify(Object.fromEntries(seen))); }, 1500);
   };
-  // the translation of one piece of text, keeping its spaces around it; null when it has none
-  const look = (v, el) => {
+  // the translation of a whole piece of text (no spaces round it): exact, then with its numbers as #, then with a name in it as *
+  const find = k => {
+    let t = D && D.get(k); if (t != null) return t;
+    const nums = k.match(NUM);
+    if (nums && N) { const f = N.get(k.replace(NUM, '#')); if (f != null) return f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x); }
+    for (const [re, kinds, tr] of W) {
+      const m = re.exec(k); if (!m) continue;
+      const got = {'#': [], '*': []}; kinds.forEach((kd, i) => got[kd].push(m[i + 1]));
+      return tr.replace(/([#*])(\d+)/g, (x, kd, i) => got[kd][i - 1] != null ? got[kd][i - 1] : x);
+    }
+    return null;
+  };
+  // the translation of one piece of text, keeping its spaces round it; null when it has none
+  const look = (v, el, tag) => {
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(v), k = norm(m[2]); if (!k) return null;
-    let t = D && D.get(k);
-    if (t == null && N) { const nums = k.match(NUM); if (nums) { const f = N.get(k.replace(NUM, '#')); if (f != null) t = f.replace(/#(\d)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x); } }
-    if (t == null) { note(k, el); return null; }
+    const t = find(k); if (t == null) { note(k, el, tag); return null; }
     return m[1] + t + m[3];
   };
   const skipped = el => !el || !!el.closest(SKIP);
   const active = () => collecting || (lang !== 'en' && ready);
+  const writing = () => lang !== 'en' && ready;
   function doText(n) {
     const v = n.data; if (SET.get(n) === v) return;   // our own words
     if (ORIG.has(n)) ORIG.delete(n);                 // the page wrote new words: those are the English now
-    if (!active() || skipped(n.parentElement)) return;
-    const t = look(v, n.parentElement); if (t == null || collecting && lang === 'en') return;
+    if (!active() || skipped(n.parentElement) || inSent(n.parentElement)) return;
+    const t = look(v, n.parentElement); if (t == null || !writing()) return;
     ORIG.set(n, v); SET.set(n, t); n.data = t;
   }
   function doAttr(el, a) {
     const v = el.getAttribute(a); if (v == null) return;
     const o = AORIG.get(el) || {}; if (o[a] && o[a][1] === v) return;
     delete o[a];
-    if (active() && !skipped(el)) { const t = look(v, el); if (t != null && !(collecting && lang === 'en')) { o[a] = [v, t]; AORIG.set(el, o); el.setAttribute(a, t); return; } }
+    if (active() && !skipped(el)) { const t = look(v, el); if (t != null && writing()) { o[a] = [v, t]; AORIG.set(el, o); el.setAttribute(a, t); return; } }
     AORIG.set(el, o);
   }
+  // a whole sentence: text with links, bold words or line breaks inside it, looked up as one ("Read <1>the guide</1> first."),
+  // its own elements kept (and moved to where the language puts them), so nothing the page does with them is lost
+  function sentKey(el) {
+    if (!el.firstChild || el.childNodes.length > 80) return null;
+    let key = '', hasText = false; const inl = [];
+    for (const c of el.childNodes) {
+      if (c.nodeType === 3) { if (/[A-Za-z]{2}/.test(c.data)) hasText = true; key += c.data; }
+      else if (c.nodeType === 1) {
+        if (!INLINE.has(c.tagName)) return null;
+        const keep = c.matches(SKIP); if (keep && c.tagName !== 'CODE' && !c.hasAttribute('data-noi18n')) return null;
+        if (c.tagName === 'BR') { inl.push(c); key += '<' + inl.length + '/>'; continue; }
+        if (c.children.length) return null;
+        inl.push(c); key += '<' + inl.length + '>' + c.textContent + '</' + inl.length + '>';
+      } else if (c.nodeType !== 8) return null;
+    }
+    if (!inl.length || !hasText) return null;
+    return {key: norm(key), inl};
+  }
+  const sig = el => el.childNodes.length + '|' + el.textContent;
+  function undoSent(el, st) {
+    for (const [e, [o, t]] of st.inner) if (e.textContent === t) e.textContent = o;
+    if (sig(el) === st.sig) el.replaceChildren(...st.kids);
+    SENT.delete(el);
+  }
+  function inSent(el) { for (let p = el, i = 0; p && i < 3; p = p.parentElement, i++) if (SENT.has(p)) return true; return false; }
+  function trySent(el) {
+    if (!active()) return false;
+    const st = SENT.get(el); if (st) { if (sig(el) === st.sig) return true; undoSent(el, st); }
+    const s = sentKey(el); if (!s) return false;
+    const tr = find(s.key); if (tr == null) { note(s.key, el, 'S:'); return false; }
+    if (!writing()) return false;
+    const parts = [], used = new Set(), re = /<(\d+)>([\s\S]*?)<\/\1>|<(\d+)\/>/g; let m, i = 0;
+    while ((m = re.exec(tr))) { if (m.index > i) parts.push(tr.slice(i, m.index)); const k = +(m[1] || m[3]), e = s.inl[k - 1]; if (!e || used.has(k)) return false; used.add(k); parts.push([e, m[1] ? m[2] : null]); i = re.lastIndex; }
+    if (i < tr.length) parts.push(tr.slice(i));
+    if (used.size !== s.inl.length) return false;
+    const kids = [...el.childNodes], inner = new Map(), en = s.key.replace(/<\/?\d+\/?>/g, '');
+    const out = parts.map(p => { if (typeof p === 'string') return document.createTextNode(p); const [e, t] = p; if (t != null && !e.matches(SKIP) && e.textContent !== t) { inner.set(e, [e.textContent, t]); e.textContent = t; } return e; });
+    el.replaceChildren(...out);
+    SENT.set(el, {kids, inner, en, sig: sig(el)});
+    return true;
+  }
+  const accept = x => x.nodeType === 1 && (x.matches(SKIP) || trySent(x)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
   function walk(root) {
     if (!root) return;
     if (root.nodeType === 3) { doText(root); return; }
     if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
     const el = root.nodeType === 1 ? root : null;
-    if (el && el.closest(SKIP)) return;
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {acceptNode: x => x.nodeType === 1 && x.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
+    if (el && (el.closest(SKIP) || trySent(el))) return;
+    if (el && inSent(el.parentElement)) { const c = sentOf(el.parentElement); if (c) { trySent(c); return; } }
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {acceptNode: accept});
     if (el) for (const a of ATTRS) if (el.hasAttribute(a)) doAttr(el, a);
     let x; while ((x = w.nextNode())) { if (x.nodeType === 3) doText(x); else for (const a of ATTRS) if (x.hasAttribute(a)) doAttr(x, a); }
   }
+  function sentOf(el) { for (let p = el, i = 0; p && i < 3; p = p.parentElement, i++) if (SENT.has(p)) return p; return null; }
   // back to the English everywhere (before showing another language, or English)
   function restore() {
+    for (const [el, st] of [...SENT]) undoSent(el, st);
+    SENT.clear();
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT); let x;
     while ((x = w.nextNode())) {
       if (x.nodeType === 3) { if (ORIG.has(x) && SET.get(x) === x.data) x.data = ORIG.get(x); ORIG.delete(x); SET.delete(x); }
@@ -79,26 +140,45 @@
     mo = new MutationObserver(list => {
       for (const r of list) for (const n of r.addedNodes) if (n.nodeType === 1) mount(n);
       if (!active()) return;
+      const again = new Set();
       for (const r of list) {
-        if (r.type === 'characterData') doText(r.target);
-        else if (r.type === 'attributes') { if (!skipped(r.target)) doAttr(r.target, r.attributeName); }
-        else for (const n of r.addedNodes) walk(n);
+        const t = r.target, host = t.nodeType === 3 ? t.parentElement : t, c = host && sentOf(host);
+        if (c) { again.add(c); continue; }
+        if (r.type === 'characterData') { doText(t); if (host && host.parentElement) again.add(host.parentElement); }
+        else if (r.type === 'attributes') { if (!skipped(t)) doAttr(t, r.attributeName); }
+        else { for (const n of r.addedNodes) walk(n); if (t.nodeType === 1 && r.addedNodes.length) again.add(t); }
       }
+      for (const c of again) if (c.isConnected && !skipped(c)) { if (!trySent(c) && SENT.has(c)) SENT.delete(c); }
     });
     mo.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS});
   }
+  // words drawn on a canvas (the 3D hall's signs and boards): on pages that ask for it, every piece of text drawn, measured or
+  // outlined is looked up whole, as any other piece of text is
+  if (window.PORTAL_LANG_CANVAS) for (const C of [window.CanvasRenderingContext2D, window.OffscreenCanvasRenderingContext2D]) {
+    if (!C || !C.prototype) continue;
+    for (const m of ['fillText', 'strokeText', 'measureText']) {
+      const f = C.prototype[m]; if (typeof f !== 'function') continue;
+      C.prototype[m] = function (t, ...a) {
+        if (t != null && t !== '' && active()) { const s = String(t), k = norm(s); if (k && /[A-Za-z]{2}/.test(k)) { const r = find(k); if (r == null) note(k, null, 'C:'); else if (writing()) t = r; } }
+        return f.call(this, t, ...a);
+      };
+    }
+  }
   const code = l => (LANGS.find(x => x[0] === l) || LANGS[0])[2];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   async function load(l) {
-    if (l === 'en') { D = N = null; ready = true; return; }
+    if (l === 'en') { D = N = null; W = []; ready = true; return; }
     const r = await fetch(BASE + l + '.json?v=' + VERSION, {cache: 'force-cache'}); if (!r.ok) throw new Error('http ' + r.status);
-    const j = await r.json(); D = new Map(Object.entries(j.t || {})); N = new Map(Object.entries(j.n || {})); ready = true;
+    const j = await r.json(); D = new Map(Object.entries(j.t || {})); N = new Map(Object.entries(j.n || {}));
+    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/([#*])/).map(x => x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), '(.+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
+    ready = true;
   }
   const listeners = new Set();
   async function set(l) {
     if (!LANGS.some(x => x[0] === l)) return false;
-    lang = l; store(KEY, l === 'en' ? null : l); ready = false; D = N = null;   // (no words from the language before can come back while the new one loads)
+    lang = l; store(KEY, l === 'en' ? null : l); ready = false; D = N = null; W = [];   // (no words from the language before can come back while the new one loads)
     restore();
-    try { await load(l); } catch (e) { lang = 'en'; D = N = null; ready = true; }
+    try { await load(l); } catch (e) { lang = 'en'; D = N = null; W = []; ready = true; }
     document.documentElement.lang = code(lang);
     if (document.body) walk(document.body);
     for (const f of listeners) try { f(lang); } catch (e) {}
@@ -159,7 +239,7 @@
     document.documentElement.lang = code(lang);
     intoMenu(); mount(document.body); watch();
     if (collecting) walk(document.body);
-    if (lang !== 'en') load(lang).then(() => { walk(document.body); for (const f of listeners) try { f(lang); } catch (e) {} }, () => { lang = 'en'; ready = true; });
+    if (lang !== 'en') load(lang).then(() => { walk(document.body); for (const f of listeners) try { f(lang); } catch (e) {} try { window.dispatchEvent(new CustomEvent('portal-lang', {detail: {lang}})); } catch (e) {} }, () => { lang = 'en'; ready = true; });
     else ready = true;
   }
   window.portalLang = {
@@ -167,12 +247,15 @@
     // the English words of an element and its children, and of one of its labels: what the agent kits read
     text(el) {
       if (!el) return ''; if (lang === 'en') return el.innerText || el.textContent || '';
-      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let s = '', n, last = null;
-      while ((n = w.nextNode())) { const t = ORIG.has(n) && SET.get(n) === n.data ? ORIG.get(n) : n.data; if (s && last !== n.parentElement && !/\s$/.test(s) && !/^\s/.test(t)) s += ' '; s += t; last = n.parentElement; }
+      let s = '', last = null;
+      const add = (t, p) => { if (s && last !== p && !/\s$/.test(s) && !/^\s/.test(t)) s += ' '; s += t; last = p; };
+      if (SENT.has(el)) return SENT.get(el).en;
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {acceptNode: x => { if (x.nodeType === 1 && SENT.has(x)) { add(SENT.get(x).en, x); return NodeFilter.FILTER_REJECT; } return NodeFilter.FILTER_ACCEPT; }});
+      let n; while ((n = w.nextNode())) if (n.nodeType === 3) add(ORIG.has(n) && SET.get(n) === n.data ? ORIG.get(n) : n.data, n.parentElement);
       return s;
     },
     attr(el, a) { if (!el) return null; const v = el.getAttribute(a), o = AORIG.get(el); return o && o[a] && o[a][1] === v ? o[a][0] : v; },
-    // for the 3D hall and pages that draw words themselves: the translation of one piece of text (or the text itself)
+    // for pages that draw words themselves: the translation of one piece of text (or the text itself)
     t(s) { if (lang === 'en' || !ready || s == null) return s; const t = look(String(s)); return t == null ? s : t; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     seen() { return seen ? Object.fromEntries(seen) : null; }
