@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218r';
+  const VERSION = '20261218s';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -90,7 +90,12 @@
   // the translation of one piece of text, keeping its spaces round it; null when it has none
   const look = (v, el, tag) => {
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(v), k = norm(m[2]); if (!k) return null;
-    const t = find(k); if (t == null) { note(k, el, tag); return null; }
+    const t = find(k);
+    if (t == null && m[2].includes('\n')) {   // (words on several lines, "Chain: …" over "ordinals.com: …": each line the language knows put in it, the lines kept)
+      const ls = m[2].split('\n'), rs = ls.map(l => { const q = norm(l); return q && /[A-Za-z]{2}/.test(q) ? find(q) : null; });
+      if (rs.some(r => r != null)) return m[1] + ls.map((l, i) => rs[i] != null ? l.match(/^\s*/)[0] + rs[i] : l).join('\n') + m[3];
+    }
+    if (t == null) { note(k, el, tag); return null; }
     return m[1] + t + m[3];
   };
   const skipped = el => !el || !!el.closest(SKIP);
@@ -271,7 +276,7 @@
     b.setAttribute('data-noi18n', ''); name(); listeners.add(name);
     const p = picker({groupStyle: 'display:flex;flex-wrap:wrap;gap:5px;margin-top:6px', head: 'Language'}); p.hidden = true;
     p.style.cssText = 'position:absolute;right:0;top:calc(100% + 6px);z-index:80;width:250px;padding:10px 12px;border:1px solid rgba(247,147,26,.5);border-radius:12px;background:rgba(10,8,14,.98);box-shadow:0 10px 30px rgba(0,0,0,.6);color:#f0e6d6;font:600 12px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left';
-    for (const x of p.querySelectorAll('button')) x.style.cssText = 'font:inherit;color:#f0e6d6;background:transparent;border:1px solid rgba(247,147,26,.35);border-radius:999px;padding:4px 9px;cursor:pointer';
+    for (const x of p.querySelectorAll('button')) { x.style.cssText = 'font:inherit;color:#f0e6d6;background:transparent;border:1px solid rgba(247,147,26,.35);border-radius:999px;padding:4px 9px;cursor:pointer'; x.addEventListener('click', () => { p.hidden = true; b.setAttribute('aria-expanded', 'false'); }); }   // (a language picked: the list closes)
     const mark = () => { for (const x of p.querySelectorAll('button')) x.style.borderColor = x.dataset.lang === lang ? '#f7931a' : 'rgba(247,147,26,.35)'; }; mark(); listeners.add(mark);
     b.onclick = e => { e.stopPropagation(); p.hidden = !p.hidden; b.setAttribute('aria-expanded', String(!p.hidden)); };
     document.addEventListener('click', e => { if (!p.hidden && !w.contains(e.target)) { p.hidden = true; b.setAttribute('aria-expanded', 'false'); } });
