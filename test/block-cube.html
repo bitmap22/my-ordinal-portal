@@ -5459,8 +5459,11 @@ function addRows(rows) {
       continue;
     }
     const enTx = el => window.portalLang ? portalLang.text(el) : el.textContent;   // (18 Dec 2026: compared in English, whatever language it is shown in)
-    if ([...$cr.children].some(r => r.className === 'r' && r.firstChild && enTx(r.firstChild) === String(k) && r.lastChild && enTx(r.lastChild) === String(v))) continue;
-    const d = document.createElement('div'); d.className = 'r'; d.innerHTML = '<span></span><b></b>'; if (row.noi18n) d.setAttribute('data-noi18n', '');
+    // (19 Dec 2026) a line already on the card is not shown twice. A line that belongs to one inscription of the parcel (row.of: its
+    // id) is a repeat only of the same line for that inscription, or of one for the whole parcel: a second inscription keeps its own
+    // "owned by" or "shows … (a delegate)" when they match the first one's
+    if ([...$cr.children].some(r => r.className === 'r' && r.firstChild && enTx(r.firstChild) === String(k) && r.lastChild && enTx(r.lastChild) === String(v) && (!row.of || !r.dataset.of || r.dataset.of === row.of))) continue;
+    const d = document.createElement('div'); d.className = 'r'; d.innerHTML = '<span></span><b></b>'; if (row.noi18n) d.setAttribute('data-noi18n', ''); if (row.of) d.dataset.of = row.of;
     d.firstChild.textContent = k; d.lastChild.textContent = v;
     if (sw) { const i = document.createElement('i'); i.style.background = sw; d.lastChild.prepend(i); }
     $cr.appendChild(d);
@@ -12576,9 +12579,25 @@ async function heldInfo(t) {
   } catch (e) {}
   const ids = t.ordIds || (t.id && t.ins && t.ins.length ? t.ins.map(e => t.id + 'i' + e.i) : []);
   if (ids.length && !t._tck) { t._tck = ids[0]; if (still()) tckShow(t); }
-  for (const id of ids.slice(0, 2)) {   // each inscription in it (the first two), from ordinals.com's recursive endpoint
+  // (19 Dec 2026, bitmap22) each inscription's lines stay together under its own heading: its record, then its title and traits, its
+  // metadata and (for the first one) what is in its file. All are asked at once and shown in that order. Before, the first one's file
+  // lines came in under the second one's heading, and the second lost the lines that matched the first's (addRows: row.of)
+  const own = (id, rows) => { for (const r of rows) r.of = id; return rows; };
+  const asks = ids.slice(0, 2).map((id, k) => {   // each inscription in it (the first two), from ordinals.com's recursive endpoint
+    const rec = ordFetch('/r/inscription/' + id, 15000).then(r => r.json());
+    const A = {id, rec, props: rec.then(d => propsFor(t, id, d.content_length)), meta: rec.then(() => metaFor(id)),
+      file: k === 0 ? (async () => {   // (15 Nov 2026) what is in its file, tuned in: the first inscription's file, read from its own bytes
+        const resp = await ordFetch('/content/' + id, 60000), n = +resp.headers.get('content-length');
+        if (n > 4200000) return [];
+        const u = new Uint8Array(await resp.arrayBuffer()); return u.length <= 4200000 ? await mediaRows(u, resp.headers.get('content-type')) : [];
+      })() : null};
+    for (const q of [A.rec, A.props, A.meta, A.file]) if (q) q.catch(() => {});   // (each is waited for in turn below)
+    return A;
+  });
+  for (const A of asks) {
+    const id = A.id;
     try {
-      const d = await (await ordFetch('/r/inscription/' + id, 15000)).json();
+      const d = await A.rec;
       const rows = [['inscription', '#' + fmt(d.number) + ' · ' + (d.content_type || 'no file type') + (d.content_length ? ' · ' + fmt(d.content_length) + ' bytes' : '')]];
       if (d.sat != null) rows.push(['on sat', fmt(d.sat)]);
       const S = d.address === NUMS_ADDR ? await shordOf(id) : null;   // (a Shielded Ordinals piece: see shordOf)
@@ -12586,16 +12605,12 @@ async function heldInfo(t) {
       else if (d.address) rows.push(['owned by', shortA(d.address)]);
       if (d.delegate) rows.push(['shows', shortA(d.delegate) + ' (a delegate)']);
       if (d.charms && d.charms.length) rows.push(['charms', d.charms.join(', ')]);
-      show(rows);
-      propsFor(t, id, d.content_length).then(P => show(P.rows), () => {});   // (9 Dec 2026) its own title and traits, when it has them
-      metaFor(id).then(M => show(M.rows), () => {});   // (17 Dec 2026) its own metadata, when it has some
+      show(own(id, rows));
     } catch (e) {}
+    try { show(own(id, (await A.props).rows)); } catch (e) {}   // (9 Dec 2026) its own title and traits, when it has them
+    try { show(own(id, (await A.meta).rows)); } catch (e) {}   // (17 Dec 2026) its own metadata, when it has some
+    if (A.file) try { show(own(id, await A.file)); } catch (e) {}
   }
-  // (15 Nov 2026) what is in its file, tuned in: the first inscription's file, read from its own bytes
-  if (ids.length) try {
-    const resp = await ordFetch('/content/' + ids[0], 60000), n = +resp.headers.get('content-length');
-    if (!(n > 4200000)) { const u = new Uint8Array(await resp.arrayBuffer()); if (u.length <= 4200000) show(await mediaRows(u, resp.headers.get('content-type'))); }
-  } catch (e) {}
   const has = f => t.sc != null && ((t.sc >> f) & 1) === 1;
   // (22 Nov 2026) BRC-20, checked as you pick it up: ord's own marks on the inscription. BRC-20 does not count one ord marks cursed,
   // vindicated (it would have been cursed before the jubilee) or a re-inscription (its sat already held an inscription)
