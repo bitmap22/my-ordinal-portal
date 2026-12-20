@@ -2580,7 +2580,7 @@ async function decodeArt0(a) {
   return img;
 }
 // can the page read this picture back once it is drawn? Tried on a small surface of its own, thrown away after.
-function picReads(img) { try { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1); x.getImageData(0, 0, 1, 1); return true; } catch (e) { return false; } }
+function picReads(img) { try { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(img, 0, 0, 1, 1); x.getImageData(0, 0, 1, 1); return true; } catch (e) { return false; } }
 // a picture from someone else's bytes, for an <img> people can see. A blob: link made here belongs to ordportal.com, so an SVG
 // (which can hold script) opened from it in a tab of its own would run as this site. Anything that isn't a plain picture goes in
 // as a data: link instead, which belongs to no site: opened on its own, nothing in it can reach this one. Plain pictures stay blob: links.
@@ -4362,6 +4362,26 @@ async function loadArt(B) {
     list.forEach((x, j) => { const c = free[cell + Math.floor(j / inCell)], k = j % inCell; x.x = (c % G) * CS + (k % per) * n; x.y = Math.floor(c / G) * CS + Math.floor(k / per) * n; });
     cell += Math.ceil(list.length / inCell);
   });
+  // (20 Dec 2026, bitmap22: "a great solution without ruining the experience") word tiles that share a cell of the sheet (a 128
+  // square: four 64 tiles, sixteen 32s) are painted onto one cell-sized canvas and sent to the graphics card in one go once all
+  // of that cell's tiles are painted, instead of one at a time. Measured on a PC (RTX 3050, 180 Hz screen): hundreds of small
+  // tiles sent one by one in a moment froze the picture for 40 to 80 ms, 4 to 20 times in the first seconds of a hall. Only cells
+  // that hold word tiles alone are done this way (a picture is still sent on its own), and every tile is drawn exactly as before.
+  const cellN = new Map(), mixed = new Set();
+  for (const x of items) if (!x.skip && x.s <= 64 && x.x != null) { const c = (x.y / CS | 0) * G + (x.x / CS | 0); cellN.set(c, (cellN.get(c) || 0) + 1); if (x.pic) mixed.add(c); }
+  const open = new Map(), pool = [];   // open: a cell being filled -> {cv, cx, n: its tiles painted, sent: how many of them are on the graphics card}
+  let upN = 0;   // pictures sent to the graphics card since the last pause
+  const sendCell = O => { gl.bindTexture(gl.TEXTURE_2D, artTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, O.x, O.y, gl.RGBA, gl.UNSIGNED_BYTE, O.cv); artDirtyR.push([O.x, O.y, CS, CS]); O.sent = O.n; upN++; };
+  const flushOpen = () => { for (const O of open.values()) if (O.sent !== O.n) sendCell(O); };   // (before the sheet is shown: every tile painted so far is on it)
+  const putWord = (x, cvs) => {
+    const c = (x.y / CS | 0) * G + (x.x / CS | 0);
+    if (x.s > 64 || mixed.has(c) || !cellN.has(c)) return put(x, cvs, true);
+    let O = open.get(c);
+    if (!O) { const cv = pool.pop() || Object.assign(document.createElement('canvas'), {width: CS, height: CS}), cx = cv.getContext('2d'); cx.clearRect(0, 0, CS, CS); O = {cv, cx, n: 0, sent: 0, x: (c % G) * CS, y: (c / G | 0) * CS}; open.set(c, O); }
+    O.cx.drawImage(cvs, x.x - O.x, x.y - O.y); O.n++;
+    x.t.artR = [x.x / ATLAS, x.y / ATLAS, x.s / ATLAS]; x.t.artG = my; x.t.artS = 2;   // (as put does for a word tile)
+    if (O.n >= cellN.get(c)) { sendCell(O); open.delete(c); pool.push(O.cv); }
+  };
   let fixT = 0;
   const artFix = async (x, v) => {   // (its check came back: painted again, sharp when it is fine, else the 18+ tile or still blurred)
     if (!live() || (v === 'ok' && window.FamilyGuard.strict())) return;
@@ -4375,16 +4395,20 @@ async function loadArt(B) {
     else return;
     clearTimeout(fixT); fixT = setTimeout(() => { if (live()) { mips(); rebuild(); } }, 500);
   };
-  const put = (x, cvs, sm) => { gl.bindTexture(gl.TEXTURE_2D, artTex); try { gl.texSubImage2D(gl.TEXTURE_2D, 0, x.x, x.y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); } catch (e) { artDrop(cvs); return; }   // (13 Dec 2026: a surface the browser will not hand over: that one box stays plain, and the pictures after it still go on)
+  const put = (x, cvs, sm) => { gl.bindTexture(gl.TEXTURE_2D, artTex); try { gl.texSubImage2D(gl.TEXTURE_2D, 0, x.x, x.y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); } catch (e) { artDrop(cvs); return; } upN++;   // (13 Dec 2026: a surface the browser will not hand over: that one box stays plain, and the pictures after it still go on)
     artDirtyR.push([x.x, x.y, x.s, x.s]); x.t.artR = [x.x / ATLAS, x.y / ATLAS, x.s / ATLAS]; x.t.artG = my; x.t.artS = sm ? 2 : 1; };   // (sm: a picture to be shown smooth, not as crisp pixels)
   const picItems = items.filter(x => x.pic && !x.skip), wordItems = items.filter(x => !x.pic && !x.skip);
   let t0 = performance.now(), tr = t0, tm = t0;
   const mips = () => { gl.bindTexture(gl.TEXTURE_2D, artTex); mipDirty(artTex, ATLAS, ATLAS, 64, artDirtyR.splice(0)); tm = performance.now(); };   // (6 Dec 2026: only where pictures were painted)
   const breathe = async () => {   // after each short burst: let the screen draw; show what is painted so far a few times a second
-    if (performance.now() - tr > (room ? 1500 : 250)) { rebuild(); tr = performance.now(); }   // (walking in a room: less often, and in shorter bursts, so walking never jolts)
-    if (performance.now() - tm > (room ? 3000 : 800)) mips();
+    if (performance.now() - tr > (room ? 1500 : 250)) { flushOpen(); rebuild(); tr = performance.now(); }   // (walking in a room: less often, and in shorter bursts, so walking never jolts)
+    if (performance.now() - tm > (room ? 3000 : 800)) { flushOpen(); mips(); }
+    // (20 Dec 2026) in a walk-in room, at most 12 sends to the graphics card a frame: the 4 ms below counts only the page's own
+    // time, and a word tile is painted so quickly that hundreds went in one moment, which the graphics card then needed 40 to 80 ms
+    // to take in. The next ones wait for the next frame.
+    if (room && upN >= 12) { await nextFrame(); t0 = performance.now(); upN = 0; return; }
     if (performance.now() - t0 < (room ? Math.min(burst, 4) : burst)) return;
-    await yieldNow(); t0 = performance.now();
+    await yieldNow(); t0 = performance.now(); upN = 0;
   };
   for (let k = 0; k < picItems.length; k += 8) {
     if (!live()) return;
@@ -4409,10 +4433,10 @@ async function loadArt(B) {
   for (let i = 0; i < wordItems.length; i++) {
     if (!live()) return;
     const x = wordItems[i];
-    put(x, paintWord(tileWord(x.t), x.s), true);
+    putWord(x, paintWord(tileWord(x.t), x.s));
     await breathe();
   }
-  mips(); rebuild();
+  flushOpen(); mips(); rebuild();
 }
 // one word tile: what the inscription says, in the colour of its kind, drawn at the size it will be shown (big tiles get the
 // label, the word and the detail line; small ones just the word or logo, as big as it fits)
@@ -8864,10 +8888,10 @@ async function nearTick(tn) {
       { const G = window.FamilyGuard; if (G && G.hurry) for (const [, t] of want) if (t.art && artPic(t) && !G.known(t.art)) G.hurry(t.art, true); }   // (21 Nov 2026: the pictures nearest you are checked first)
       for (const [t, sl] of near.slot) if (!near.keep.has(t)) { near.slot.delete(t); near.free.push(sl); t.nearS = null; nearPick(t); }
     }
-    let n = 0;
+    let n = 0, nb = 0;
     for (const [, t] of near.want) {
       if (!near.keep.has(t) || near.slot.has(t)) continue;
-      if (!near.free.length || performance.now() - t0 > 4) break;   // a few each moment, so walking stays smooth
+      if (!near.free.length || performance.now() - t0 > 4 || n >= 6) break;   // a few each moment, so walking stays smooth (20 Dec 2026: and at most 6 a frame: a word tile is painted so quickly that dozens could go in one frame, more than the graphics card takes in smoothly)
       const sl = near.free.pop(); near.slot.set(t, sl);
       const x = (sl % NCN) * 256, y = Math.floor(sl / NCN) * 256;
       let cvs, sm = true;
@@ -8888,7 +8912,7 @@ async function nearTick(tn) {
     }
     // the nearest few pictures again at 512 (their 256 tile stays, and is shown again when they move off)
     for (const t of near.bkeep) {
-      if (performance.now() - t0 > 4) break;
+      if (performance.now() - t0 > 4 || nb >= 1) break;   // (20 Dec 2026: one big one a frame)
       if (near.big.has(t) || !near.bfree.length) continue;
       const b = near.bfree.pop(); near.big.set(t, b);
       let img; try { img = await decodeArt(t.art); } catch (e) { img = null; }
@@ -8901,7 +8925,7 @@ async function nearTick(tn) {
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex);
       try { gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, c3); } catch (e) { gl.activeTexture(gl.TEXTURE0); artDrop(c3); near.big.delete(t); near.bfree.push(b); t.artBig = false; continue; }   // (13 Dec 2026: as above)
       gl.activeTexture(gl.TEXTURE0);
-      near.bpend.push([t, b, [x / NEAR, y / NEAR, 512 / NEAR, Math.min(w, h) > 96 ? 4 : 3]]); near.rects.push([x, y, 512, 512]); n++;
+      near.bpend.push([t, b, [x / NEAR, y / NEAR, 512 / NEAR, Math.min(w, h) > 96 ? 4 : 3]]); near.rects.push([x, y, 512, 512]); n++; nb++;
     }
     if (n) near.dirty = true;
     // the sheet's smaller copies (for parcels further off) are remade at most a couple of times a second
