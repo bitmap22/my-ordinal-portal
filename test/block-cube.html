@@ -1046,6 +1046,25 @@ const centerOf = t => [((t.x + t.a / 2) / R - .5) * S, (t.y + t.h / 2) / R * S, 
 const cv = document.getElementById('c');
 const gl = cv.getContext('webgl2', {antialias: false, alpha: true, xrCompatible: true});   // (xrCompatible, 30 Nov 2026: the cube in VR and AR, from the art view)
 if (!gl) { window.__bcNoGL = 1; throw new Error('WebGL2 could not start'); }   // (the start guard over the page says so, with a reload button)
+// (20 Dec 2026) 16-bit colour: where the browser can draw into 16-bit surfaces, the hall and the cube are drawn in them (smoother shading
+// in the dark and in the glow), and where it also allows it (Chrome, Edge), the picture handed to the screen is 16-bit too. Elsewhere 8-bit, as before.
+const DC = (() => { const o = {f16: false, ns16: 0, out16: false}; try { const sm = gl.getExtension('EXT_color_buffer_float') && gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES); o.ns16 = sm && sm.length ? Math.max(...sm) : 0; o.f16 = o.ns16 > 0; o.out16 = o.f16 && typeof gl.drawingBufferStorage === 'function'; } catch (e) { o.f16 = o.out16 = false; }
+  // (20 Dec 2026, bitmap22: wide colour on Chrome, Edge and Android) on a wide-colour screen (Display P3), pictures keep their own colours, past what an
+  // ordinary screen shows. Only where the browser really brings a picture in in its own colours: a test colour goes in and is read back (Safari, today,
+  // turns it back into ordinary colour on the way in, so iPhones and Macs in Safari stay as before). Everything else looks exactly as before.
+  o.p3 = false; try { if (o.f16 && matchMedia('(color-gamut: p3)').matches && 'drawingBufferColorSpace' in gl && 'unpackColorSpace' in gl) {
+    const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', {colorSpace: 'display-p3'});
+    if (x && x.getContextAttributes && x.getContextAttributes().colorSpace === 'display-p3') {
+      x.fillStyle = '#ff0000'; x.fillRect(0, 0, 1, 1);   // (ordinary red: kept as about 234, 51, 35 in wide colour)
+      const t = gl.createTexture(), f = gl.createFramebuffer(), px = new Uint8Array(4); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.unpackColorSpace = 'display-p3'; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.unpackColorSpace = 'srgb';
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.bindTexture(gl.TEXTURE_2D, null); gl.deleteTexture(t);
+      if (px[0] > 220 && px[0] < 246 && px[1] > 38 && px[1] < 64) { gl.drawingBufferColorSpace = 'display-p3'; o.p3 = gl.drawingBufferColorSpace === 'display-p3'; }
+    } } } catch (e) { o.p3 = false; try { gl.unpackColorSpace = 'srgb'; } catch (e2) {} }
+  return o; })();
+// a picture going into a picture sheet: in wide colour, it goes in in its own colours
+function artUp(f) { if (!DC.p3) return f(); gl.unpackColorSpace = 'display-p3'; try { return f(); } finally { gl.unpackColorSpace = 'srgb'; } }
 function sh(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
@@ -1150,7 +1169,7 @@ pos.y+=floor(iC.y/${LAYER})*${LIFT}*uOpen;
 vec3 s=iS*sc;vFl=fl;vSl=uSel<0?0.:gl_InstanceID==uSel?1.:-1.;
 vec3 w=pos+aP*s,nn=aN;if(uMir>.5){w.y=-w.y;nn.y=-nn.y;}
 vN=nn;vQ=aP*s;vS=s;vK=iK.rgb;float sd=iA.w>20.5?-1.:iA.w>10.5?1.:0.;vA=iA;vA.w-=sd>0.?10.:sd<0.?20.:0.;vSd=sd;vG=iG;vTw=-1.;if(iG>9.5&&iG<10.5)vG=2.5;if(iG>8.5&&iG<9.5){vG=2.5;float pt=mod(uNow,15.);vK*=.4+.6*(pt<5.?pow(sin(3.14159*pt/5.),2.):0.);}if(iG>2.5&&iG<3.5){vG=.3;if(vA.w<.5){float hq=fract(sin(dot(iC,vec3(12.9898,78.233,37.719)))*43758.5453),hr=fract(hq*7.13+.37);vTw=pow(max(sin(uNow*(.38+.3*hr)+hq*6.2832),0.),30.)*smoothstep(.2,.6,sin(uNow*(.11+.06*hq)+hr*6.2832));}}else if(iG>3.5&&iG<4.5){vG=.3;vTw=-2.;}else if(iG>4.5&&iG<7.5){vTw=2.-iG;vG=0.;}vW=w;gl_Position=uVP*vec4(w,1.);}`,
-  V + `in vec3 vN;in vec3 vQ;in vec3 vS;in vec3 vK;in vec3 vW;in float vFl;in float vSl;in float vG;in vec4 vA;in float vAo;in float vSd;in float vTw;in float vQs;uniform float uNow;uniform sampler2D uArt;uniform sampler2D uArt2;uniform sampler2D uArt3;uniform float uOp;uniform vec3 uE;uniform float uMir,uXr,uGa,uRf,uAmb;out vec4 o;
+  V + `in vec3 vN;in vec3 vQ;in vec3 vS;in vec3 vK;in vec3 vW;in float vFl;in float vSl;in float vG;in vec4 vA;in float vAo;in float vSd;in float vTw;in float vQs;uniform float uNow;uniform float uP3;uniform sampler2D uArt;uniform sampler2D uArt2;uniform sampler2D uArt3;uniform float uOp;uniform vec3 uE;uniform float uMir,uXr,uGa,uRf,uAmb;out vec4 o;
 ${CML}
 // (22 Nov 2026) the halls' bookcases and signs. A board's grain runs along its longest side, each board its own; the light under
 // each shelf's front edge (and under the top board) falls on the shelf below, its back and its sides; a sign is its own light.
@@ -1174,11 +1193,12 @@ vec3 bkLamp(vec3 n,vec3 w){float sx=w.x<0.?-1.:1.,dwl=3.8-abs(w.x),y=abs(w.y);if
  return vec3(1.,.9,.76)*min(max(max(dot(n,ldir),0.),abs(n.z)*.4)/(ld*ld),7.)*.4;}
 float bkAo(vec3 w,vec3 an,bool back){float dwl=3.8-abs(w.x),y=abs(w.y);if(y>2.63)return 1.;float fy=y>2.1?y-2.1:fract(max(y-.1,0.)/.4+.005)*.4;
  return back?mix(.5,1.,smoothstep(0.,.08,fy)):an.y>.5?mix(.55,1.,smoothstep(.04,.17,dwl)):1.;}
+vec3 p3x(vec3 e){vec3 l=mix(e/12.92,pow((e+.055)/1.055,vec3(2.4)),step(.04045,e));l=vec3(dot(l,vec3(1.2249402,-.2249402,0.)),dot(l,vec3(-.042057,1.042057,0.)),dot(l,vec3(-.0196376,-.078636,1.0982736)));vec3 a=abs(l);return sign(l)*mix(a*12.92,1.055*pow(a,vec3(1./2.4))-.055,step(.0031308,a));}
 void main(){bool sg=vTw<-3.5&&vTw>-4.5,bw=vTw<-2.5&&vTw>-3.5,bb=vTw<-4.5;vec3 fq=fwidth(vQ);vec3 K=vK;vec3 aS=vec3(0.);bool ar=false;vec3 an0=abs(normalize(vN));vec3 sn=sign(vN);vec2 fu=an0.x>.5?vec2(-sn.x*vQ.z/vS.z,vQ.y/vS.y):an0.y>.5?vec2(vQ.x/vS.x,-sn.y*vQ.z/vS.z):vec2(sn.z*vQ.x/vS.x,vQ.y/vS.y);
 bool ds=vA.w>4.5,nr=vA.w>2.5&&!ds;float aw=nr?vA.w-2.:ds?2.:vA.w;
 vec2 ts=ds?vec2(textureSize(uArt3,0)):nr?vec2(textureSize(uArt2,0)):vec2(textureSize(uArt,0)),tz=vec2(vA.z,vA.z*ts.x/ts.y),p=(vA.xy+vec2(fu.x+.5,.5-fu.y)*tz)*ts,dd=fwidth(p);
 if(vA.w>.5){float lod=clamp(log2(max(sqrt(dd.x*dd.y),1e-6))-(sg?.95:.6),0.,max(log2(vA.z*ts.x)-1.,0.));if(lod<.01&&aw<1.5){vec2 sm=floor(p+.5);p=sm+clamp((p-sm)/max(dd,vec2(1e-5)),-.5,.5);}
-float h=.5*exp2(lod);p=clamp(p,vA.xy*ts+h,(vA.xy+tz)*ts-h);aS=(ds?textureLod(uArt3,p/ts,lod):nr?textureLod(uArt2,p/ts,lod):textureLod(uArt,p/ts,lod)).rgb;ar=true;K=pow(aS,vec3(2.2))*1.15+(nr||aw<1.5?.01:0.);}if(sg){vec3 sa=abs(vS);float nc=sa.x<=sa.y&&sa.x<=sa.z?an0.x:sa.y<=sa.z?an0.y:an0.z;if(nc<.5){K=vec3(.006,.004,.003);ar=false;}}if(vSd!=0.){vec3 sa=abs(vS);float nc=sa.x<=sa.y&&sa.x<=sa.z?vN.x:sa.y<=sa.z?vN.y:vN.z;if(nc*vSd<.5){K=vec3(.012);ar=false;}}if(vTw>-.5){K=vec3(.028,.026,.038);ar=false;}float gA=vA.w>.5?.4:1.;if(bw||bb)K=bkWood(K,vQ,vS,an0,vW-vQ,fq);else if(vA.w<.5&&vA.z>.5&&!(an0.y>.5&&abs(vS.y)<.1&&abs(vS.y)<=min(abs(vS.x),abs(vS.z)))){float gr=.5+.5*sin((vW.z+vW.x)*48.+sin(vW.y*11.+vW.z*2.3)*2.6);K*=.72+.4*gr;}vec3 n=normalize(vN),an=abs(n),d=vS*.5-abs(vQ);
+float h=.5*exp2(lod);p=clamp(p,vA.xy*ts+h,(vA.xy+tz)*ts-h);aS=(ds?textureLod(uArt3,p/ts,lod):nr?textureLod(uArt2,p/ts,lod):textureLod(uArt,p/ts,lod)).rgb;if(uP3>.5&&!ds)aS=p3x(aS);ar=true;K=pow(clamp(aS,0.,1.),vec3(2.2))*1.15;}if(sg){vec3 sa=abs(vS);float nc=sa.x<=sa.y&&sa.x<=sa.z?an0.x:sa.y<=sa.z?an0.y:an0.z;if(nc<.5){K=vec3(.006,.004,.003);ar=false;}}if(vSd!=0.){vec3 sa=abs(vS);float nc=sa.x<=sa.y&&sa.x<=sa.z?vN.x:sa.y<=sa.z?vN.y:vN.z;if(nc*vSd<.5){K=vec3(.012);ar=false;}}if(vTw>-.5){K=vec3(.028,.026,.038);ar=false;}float gA=vA.w>.5?.4:1.;if(bw||bb)K=bkWood(K,vQ,vS,an0,vW-vQ,fq);else if(vA.w<.5&&vA.z>.5&&!(an0.y>.5&&abs(vS.y)<.1&&abs(vS.y)<=min(abs(vS.x),abs(vS.z)))){float gr=.5+.5*sin((vW.z+vW.x)*48.+sin(vW.y*11.+vW.z*2.3)*2.6);K*=.72+.4*gr;}vec3 n=normalize(vN),an=abs(n),d=vS*.5-abs(vQ);
 float m=an.x>.5?min(d.y,d.z):an.y>.5?min(d.x,d.z):min(d.x,d.y);
 float fw=fwidth(m),es=.25+.75*smoothstep(.3,1.4,min(vS.x,min(vS.y,vS.z))),edge=(1.-smoothstep(0.,fw*1.3,m))*es;
 vec3 L=normalize(vec3(.42,.86,.3)),F=normalize(vec3(-.75,.15,-.45));
@@ -1200,8 +1220,9 @@ float al=clamp(g,0.,1.);if(uMir>.5){float f=clamp(1.+vW.y/${(S * 0.45).toFixed(2
 if(uAmb>0.){float fd=length(vW-uE);c=mix(c,vec3(.022,.013,.01),1.-exp(-fd*(cz>=0||sg?.012:.034)));}
 c*=1.35;c=c*(1.+c/6.)/(1.+c);
 vec3 oc=pow(clamp(c,0.,1.),vec3(.4545));
-// (20 Nov 2026) right up close, a picture on a box shows in its own true colours: unlit, no fog, no colour curve
-if(ar&&uMir<.5&&vSl>-.5){vec3 tv=uE-vW;float tc=(1.-smoothstep(1.6,3.6,length(tv)/max(vS.x,max(vS.y,vS.z))))*smoothstep(.25,.6,dot(n,normalize(tv)));oc=mix(oc,aS,tc);}
+// (20 Nov 2026) right up close, a picture on a box shows in its own true colours: unlit, no fog, no colour curve. (20 Dec 2026) close
+// means within about 3 m of you too (the room's light comes back by 7 m), and there it adds no glow of its own: black is black, white is white
+if(ar&&uMir<.5&&vSl>-.5){vec3 tv=uE-vW;float tl=length(tv),tc=max(1.-smoothstep(1.6,3.6,tl/max(vS.x,max(vS.y,vS.z))),1.-smoothstep(3.,7.,tl))*smoothstep(.25,.6,dot(n,normalize(tv)));oc=mix(oc,aS,tc);al*=1.-tc;}
 o=vec4(oc,uOp>.5?1.:al);}`);
 const lnP = prog(V + `layout(location=0) in vec3 aP;uniform mat4 uVP;uniform float uY;void main(){vec3 p=aP;p.y*=uY;gl_Position=uVP*vec4(p,1.);}`,
   V + `uniform vec4 uC;out vec4 o;void main(){o=uC;}`);
@@ -1278,14 +1299,16 @@ if(uRm>.5){float fd=length(vU-uFO);a.rgb=mix(a.rgb,vec3(.022,.013,.01),1.-exp(-f
 if(uPass<.5)o=vec4(a.rgb,a.a*fade);else o=vec4(0.,0.,0.,clamp(ga*fade,0.,1.)*.55);}`);
 // glow (bloom) passes
 const dnP = prog(FS_VS, V + `in vec2 vU;uniform sampler2D T;uniform vec2 uPx;uniform int uPre;out vec4 o;
-vec3 s(vec2 u){vec4 c=texture(T,u);return uPre==1?c.rgb*c.a:c.rgb;}
+vec3 s(vec2 u){vec4 c=texture(T,u);if(uPre==1)c=clamp(c,0.,1.);return uPre==1?c.rgb*c.a:c.rgb;}
 void main(){o=vec4((s(vU)*4.+s(vU+uPx*vec2(-1,-1))+s(vU+uPx*vec2(1,-1))+s(vU+uPx*vec2(-1,1))+s(vU+uPx*vec2(1,1)))/8.,1.);}`);
 const upP = prog(FS_VS, V + `in vec2 vU;uniform sampler2D T;uniform vec2 uPx;out vec4 o;
 vec3 s(vec2 d){return texture(T,vU+uPx*d).rgb;}
 void main(){o=vec4((s(vec2(-2,0))+s(vec2(2,0))+s(vec2(0,-2))+s(vec2(0,2))+2.*(s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1))))/12.,1.);}`);
 const coP = prog(FS_VS, V + `in vec2 vU;uniform sampler2D T,G;uniform float uB;out vec4 o;
 uniform sampler2D M;uniform float uM;
-void main(){vec3 c=texture(T,vU).rgb+texture(G,vU).rgb*uB;float m=uM>.5?texture(M,vU).r:0.;o=vec4(c*(1.-m),1.-m);}`);
+uniform float uP3;
+vec3 p3o(vec3 e){vec3 a=abs(e),l=sign(e)*mix(a/12.92,pow((a+.055)/1.055,vec3(2.4)),step(.04045,a));l=clamp(vec3(dot(l,vec3(.822462,.177538,0.)),dot(l,vec3(.0331942,.9668058,0.)),dot(l,vec3(.0170826,.0723974,.9105199))),0.,1.);return mix(l*12.92,1.055*pow(l,vec3(1./2.4))-.055,step(.0031308,l));}
+void main(){vec3 t=texture(T,vU).rgb;vec3 c=(uP3>.5?min(t,1.):clamp(t,0.,1.))+clamp(texture(G,vU).rgb,0.,1.)*uB;if(uP3>.5)c=p3o(c);float m=uM>.5?texture(M,vU).r:0.;o=vec4(c*(1.-m),1.-m);}`);
 
 // floating text (real txids and block hashes) drawn from a texture of text rows
 const txP = prog(V + `layout(location=0) in vec2 aQ;layout(location=1) in vec4 iP;layout(location=2) in vec4 iU;layout(location=3) in vec2 iX;
@@ -1389,7 +1412,7 @@ gl.bindVertexArray(null);
 let RT = null;
 function tex(w, h) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, DC.f16 ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, DC.f16 ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return t;
@@ -1400,9 +1423,9 @@ function targets(W, H) {
     gl.deleteFramebuffer(RT.ms); gl.deleteRenderbuffer(RT.mc); gl.deleteRenderbuffer(RT.md); gl.deleteFramebuffer(RT.sf); gl.deleteTexture(RT.st);
     RT.lv.forEach(l => { gl.deleteFramebuffer(l.f); gl.deleteTexture(l.t); }); gl.deleteFramebuffer(RT.mf); gl.deleteTexture(RT.mk); gl.deleteRenderbuffer(RT.mdp);
   }
-  const ns = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0);
+  const ns = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0, DC.f16 ? DC.ns16 : 4);
   const ms = gl.createFramebuffer(), mc = gl.createRenderbuffer(), md = gl.createRenderbuffer();
-  gl.bindRenderbuffer(gl.RENDERBUFFER, mc); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, ns, gl.RGBA8, W, H);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, mc); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, ns, DC.f16 ? gl.RGBA16F : gl.RGBA8, W, H);
   gl.bindRenderbuffer(gl.RENDERBUFFER, md); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, ns, gl.DEPTH_COMPONENT24, W, H);
   gl.bindFramebuffer(gl.FRAMEBUFFER, ms);
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, mc);
@@ -4314,7 +4337,7 @@ function sharpK(w, h, px) { return Math.max(1, Math.min(devicePixelRatio || 1, 3
 function mapDpr() { const d = devicePixelRatio || 1; return d <= 2 ? d : Math.max(2, Math.min(d, 3, Math.sqrt(9e6 / Math.max(1, innerWidth * innerHeight)))); }
 function sharpCv(cv, w, h, cap) { const k = sharpK(w, h); cv.width = Math.round(w * k); cv.height = Math.round(h * k); if (cap) { cv.style.maxWidth = 'min(100%, ' + w + 'px)'; cv.style.maxHeight = 'min(100%, ' + h + 'px)'; } return k; }
 const artCvs = {};
-const artCanvas = n => { if (!artCvs[n]) { const c = document.createElement('canvas'); c.width = c.height = n; artCvs[n] = [c, c.getContext('2d')]; } return artCvs[n]; };
+const artCanvas = n => { if (!artCvs[n]) { const c = document.createElement('canvas'); c.width = c.height = n; artCvs[n] = [c, DC.p3 ? c.getContext('2d', {colorSpace: 'display-p3'}) : c.getContext('2d')]; } return artCvs[n]; };
 const artDrop = cv => { for (const n in artCvs) if (artCvs[n][0] === cv) delete artCvs[n]; };   // (13 Dec 2026) a shared surface the browser will no longer hand over ("tainted") is never used again: the next picture gets a new one
 const wRank = w => w.k === 'rune' ? w.s || 4 : w.k === 'alk' || w.k === 'cp' ? 1 : 0;
 // how big a square a parcel gets, from its size in the cube (1 unit is about 1/64 of the cube)
@@ -4371,7 +4394,7 @@ async function loadArt(B) {
   for (const x of items) if (!x.skip && x.s <= 64 && x.x != null) { const c = (x.y / CS | 0) * G + (x.x / CS | 0); cellN.set(c, (cellN.get(c) || 0) + 1); if (x.pic) mixed.add(c); }
   const open = new Map(), pool = [];   // open: a cell being filled -> {cv, cx, n: its tiles painted, sent: how many of them are on the graphics card}
   let upN = 0;   // pictures sent to the graphics card since the last pause
-  const sendCell = O => { gl.bindTexture(gl.TEXTURE_2D, artTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, O.x, O.y, gl.RGBA, gl.UNSIGNED_BYTE, O.cv); artDirtyR.push([O.x, O.y, CS, CS]); O.sent = O.n; upN++; };
+  const sendCell = O => { gl.bindTexture(gl.TEXTURE_2D, artTex); artUp(() => gl.texSubImage2D(gl.TEXTURE_2D, 0, O.x, O.y, gl.RGBA, gl.UNSIGNED_BYTE, O.cv)); artDirtyR.push([O.x, O.y, CS, CS]); O.sent = O.n; upN++; };
   const flushOpen = () => { for (const O of open.values()) if (O.sent !== O.n) sendCell(O); };   // (before the sheet is shown: every tile painted so far is on it)
   const putWord = (x, cvs) => {
     const c = (x.y / CS | 0) * G + (x.x / CS | 0);
@@ -4395,7 +4418,7 @@ async function loadArt(B) {
     else return;
     clearTimeout(fixT); fixT = setTimeout(() => { if (live()) { mips(); rebuild(); } }, 500);
   };
-  const put = (x, cvs, sm) => { gl.bindTexture(gl.TEXTURE_2D, artTex); try { gl.texSubImage2D(gl.TEXTURE_2D, 0, x.x, x.y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); } catch (e) { artDrop(cvs); return; } upN++;   // (13 Dec 2026: a surface the browser will not hand over: that one box stays plain, and the pictures after it still go on)
+  const put = (x, cvs, sm) => { gl.bindTexture(gl.TEXTURE_2D, artTex); try { artUp(() => gl.texSubImage2D(gl.TEXTURE_2D, 0, x.x, x.y, gl.RGBA, gl.UNSIGNED_BYTE, cvs)); } catch (e) { artDrop(cvs); return; } upN++;   // (13 Dec 2026: a surface the browser will not hand over: that one box stays plain, and the pictures after it still go on)
     artDirtyR.push([x.x, x.y, x.s, x.s]); x.t.artR = [x.x / ATLAS, x.y / ATLAS, x.s / ATLAS]; x.t.artG = my; x.t.artS = sm ? 2 : 1; };   // (sm: a picture to be shown smooth, not as crisp pixels)
   const picItems = items.filter(x => x.pic && !x.skip), wordItems = items.filter(x => !x.pic && !x.skip);
   let t0 = performance.now(), tr = t0, tm = t0;
@@ -7690,7 +7713,7 @@ setInterval(() => { try { if (now() - lastDrawn > 1) { if (crew.on) crewSend(now
 function drawFrame() {
   lastDrawn = now();
   const dpr = Math.min(devicePixelRatio || 1, 3) * picK(), W = Math.round(innerWidth * dpr) || cv.width || 300, H = Math.round(innerHeight * dpr) || cv.height || 150;   // (a hidden panel can say it is 0 wide: then the canvas keeps its size)
-  if (cv.width !== W || cv.height !== H || !RT) { cv.width = W; cv.height = H; targets(W, H); }
+  if (cv.width !== W || cv.height !== H || !RT) { cv.width = W; cv.height = H; if (DC.out16) { try { gl.drawingBufferStorage(gl.RGBA16F, W, H); } catch (e) { DC.out16 = false; } } targets(W, H); }
   try { tradeKeep(); } catch (e) {}   // (the trade floor, wherever you are)
   if (room) roomFrame(W, H, now(), dpr); else {
   crewSend(now());
@@ -7730,7 +7753,7 @@ function drawFrame() {
     gl.bindTexture(gl.TEXTURE_2D, s.t); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   gl.disable(gl.BLEND);
-  pass(coP, null, W, H); gl.uniform1i(coP.u.T, 0); gl.uniform1i(coP.u.G, 1); gl.uniform1f(coP.u.uB, room && cmOn(room.at) ? .42 : hallGlow ? .45 : 0.7); gl.uniform1i(coP.u.M, 2); gl.uniform1f(coP.u.uM, cm.holes ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, RT.mk);
+  pass(coP, null, W, H); gl.uniform1f(coP.u.uP3, DC.p3 ? 1 : 0); gl.uniform1i(coP.u.T, 0); gl.uniform1i(coP.u.G, 1); gl.uniform1f(coP.u.uB, room && cmOn(room.at) ? .42 : hallGlow ? .45 : 0.7); gl.uniform1i(coP.u.M, 2); gl.uniform1f(coP.u.uM, cm.holes ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, RT.mk);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, RT.lv[0].t);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, RT.st);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -7756,7 +7779,7 @@ function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky, ptH}
     gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, VP); gl.uniform3fv(parP.u.uE, eye);
     gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, oa); gl.uniform1f(parP.u.uMir, mir); gl.uniform1f(parP.u.uRf, rfNow); gl.uniform1f(parP.u.uXr, xr ? 1 : 0); gl.uniform1f(parP.u.uGa, foc || hk != null ? 0.42 : lens === 'ord' ? 1 : 0.85);
     gl.uniform1i(parP.u.uSel, xr ? (sel ? ghosts.indexOf(sel) : -1) : si); gl.uniform1f(parP.u.uOp, ar && !xr && !mir ? 1 : 0);   // (in AR the parcels are solid: what they keep for the glow would let the room show through)
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1i(parP.u.uArt, 2); gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1i(parP.u.uArt, 2); gl.uniform1f(parP.u.uP3, DC.p3 ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(xr ? ghVAO : parVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, xr ? nGh : nInst);
   };
   // reflection in the glass floor: how shiny depends on the season
@@ -7918,7 +7941,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     const m = st.m, c = Math.cos(m.a), s = Math.sin(m.a), q = [eye[0] - m.at[0], eye[1] - m.at[1], eye[2] - m.at[2]];
     const E = [C0[0] + (c * q[0] - s * q[2]) / m.k, C0[1] + q[1] / m.k, C0[2] + (s * q[0] + c * q[2]) / m.k];   // (your eye, in the box's own numbers)
     gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, mul(PV, m.W)); gl.uniform3fv(parP.u.uE, E); gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, 0); gl.uniform1f(parP.u.uMir, 0); gl.uniform1f(parP.u.uXr, 0);
-    gl.uniform1i(parP.u.uSel, -1); gl.uniform1f(parP.u.uOp, ar ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, st.hi && st.hi.t === m.t ? st.hi.tex : artTex); gl.uniform1i(parP.u.uArt, 2); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(parP.u.uSel, -1); gl.uniform1f(parP.u.uOp, ar ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, st.hi && st.hi.t === m.t ? st.hi.tex : artTex); gl.uniform1i(parP.u.uArt, 2); gl.uniform1f(parP.u.uP3, DC.p3 ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(oneInit().vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, 1); gl.bindVertexArray(null); gl.disable(gl.CULL_FACE);
   }
@@ -7951,13 +7974,13 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   function hiDrop() { if (st.hi) { gl.deleteTexture(st.hi.tex); if (st.hi.img && st.hi.img.close) st.hi.img.close(); } st.hi = null; }
   function hiFace(t) {
     const my = st.hiN = (st.hiN || 0) + 1, mine = () => st.hiN === my && st.m && st.m.t === t; hiDrop();
-    const up = (cv, img) => { if (!mine()) return; const tx = st.hi && st.hi.t === t ? st.hi.tex : gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    const up = (cv, img) => { if (!mine()) return; const tx = st.hi && st.hi.t === t ? st.hi.tex : gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); artUp(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv));
       gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); aniso();
       st.hi = Object.assign(st.hi && st.hi.t === t ? st.hi : {t}, {tex: tx}, img ? {img} : null); oneFill(t); };
     try {
       if (artPic(t) && t.art) (async () => {
         let img; try { img = await decodeArt(t.art); } catch (e) { return; } if (!mine()) { if (img && img.close) img.close(); return; }
-        const paint = () => { const c = document.createElement('canvas'); c.width = c.height = HI; const x = c.getContext('2d'), w = img.naturalWidth || img.width || HI, h = img.naturalHeight || img.height || HI, sc = Math.min(HI / w, HI / h);
+        const paint = () => { const c = document.createElement('canvas'); c.width = c.height = HI; const x = DC.p3 ? c.getContext('2d', {colorSpace: 'display-p3'}) : c.getContext('2d'), w = img.naturalWidth || img.width || HI, h = img.naturalHeight || img.height || HI, sc = Math.min(HI / w, HI / h);
           x.fillStyle = '#0b0805'; x.fillRect(0, 0, HI, HI); x.imageSmoothingEnabled = sc < 2.5; x.imageSmoothingQuality = 'high'; x.drawImage(img, (HI - w * sc) / 2, (HI - h * sc) / 2, w * sc, h * sc); return c; };   // (small pixel art stays crisp, as in the sheet)
         const fv = fgTile(t, img); up(fgPaint(fv, paint(), HI), img);
         if (!fv) fgWhen(t, v => { if (!mine()) return; const G = window.FamilyGuard; if (v === 'ok' && !G.strict()) up(paint()); else if (v === 'adult') up(G.placard(HI)); });
@@ -8894,7 +8917,7 @@ async function nearTick(tn) {
         if (!fv) fgWhen(t, () => nearRedo(t));
       } else cvs = paintWord(tileWord(t), 256);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex);
-      try { gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cvs); } catch (e) { gl.activeTexture(gl.TEXTURE0); artDrop(cvs); continue; }   // (13 Dec 2026: a surface the browser will not hand over: this tile is left out, its place given back when you walk on; it used to stop the hall's pictures at every step)
+      try { artUp(() => gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cvs)); } catch (e) { gl.activeTexture(gl.TEXTURE0); artDrop(cvs); continue; }   // (13 Dec 2026: a surface the browser will not hand over: this tile is left out, its place given back when you walk on; it used to stop the hall's pictures at every step)
       gl.activeTexture(gl.TEXTURE0);
       near.pend.push([t, sl, [x / NEAR, y / NEAR, 256 / NEAR, sm ? 4 : 3]]); near.rects.push([x, y, 256, 256]); n++;   // (shown once the smaller copies are made too)
     }
@@ -8911,7 +8934,7 @@ async function nearTick(tn) {
       cx.drawImage(img, (512 - w * sc) / 2, (512 - h * sc) / 2, w * sc, h * sc); if (img.close) img.close();
       const x = b * 512, y = NEAR - 512;
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, nearTex);
-      try { gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, c3); } catch (e) { gl.activeTexture(gl.TEXTURE0); artDrop(c3); near.big.delete(t); near.bfree.push(b); t.artBig = false; continue; }   // (13 Dec 2026: as above)
+      try { artUp(() => gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, c3)); } catch (e) { gl.activeTexture(gl.TEXTURE0); artDrop(c3); near.big.delete(t); near.bfree.push(b); t.artBig = false; continue; }   // (13 Dec 2026: as above)
       gl.activeTexture(gl.TEXTURE0);
       near.bpend.push([t, b, [x / NEAR, y / NEAR, 512 / NEAR, Math.min(w, h) > 96 ? 4 : 3]]); near.rects.push([x, y, 512, 512]); n++; nb++;
     }
@@ -9055,12 +9078,12 @@ function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
     gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, VP); gl.uniform3fv(parP.u.uE, eye);
     gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, 0); gl.uniform1f(parP.u.uMir, mir); gl.uniform1f(parP.u.uRf, rf); gl.uniform1f(parP.u.uXr, 0); gl.uniform1f(parP.u.uOp, see ? 1 : 0);   // (in AR the parts are solid: what they keep for the glow would let your room show through)
     gl.uniform1f(parP.u.uGa, 1); gl.uniform1i(parP.u.uSel, -1); gl.uniform1f(parP.u.uAmb, .3); cmLU(parP, tn, !mir);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, labTex); gl.uniform1i(parP.u.uArt, 2);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, labTex); gl.uniform1i(parP.u.uArt, 2); gl.uniform1f(parP.u.uP3, 0);
     gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, dsTex); gl.uniform1i(parP.u.uArt3, 8); gl.activeTexture(gl.TEXTURE0);
     const nf = mir ? room.nFixCur || 0 : room.nFix, np = mir ? room.nParCur || 0 : room.nPar;
     if (nf) { gl.bindVertexArray(rmFixVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, nf); }
     if (room.nDoor) { gl.bindVertexArray(rmDoorVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, room.nDoor); }
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1f(parP.u.uP3, DC.p3 ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
     if (np) { gl.bindVertexArray(rmParVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, np); }
     gl.uniform1f(parP.u.uAmb, 0); gl.uniform1f(parP.u.uMir, 0); cmLU(parP, tn, false);
     if (crewList.length) { chDraw(crewList, VP, eye, mir, rf); if (mir) gl.cullFace(gl.BACK); }
@@ -24186,7 +24209,10 @@ function clSnapPass(B, W, H, Lt, tn, crewList) {
   const w = Math.min(W, Math.round(H * 4 / 3)), h = Math.round(w * 3 / 4), ox = Math.round((W - w) / 2), oy = Math.round((H - h) / 2);
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.ms); gl.viewport(ox, oy, w, h); clDraw(B, VP, e, Lt, tn, crewList.concat(self), 1); gl.disable(gl.DEPTH_TEST);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.sf); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.sf); const px = new Uint8Array(w * h * 4); gl.readPixels(ox, oy, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.sf); const px = new Uint8Array(w * h * 4);
+  if (DC.f16) { const f = new Float32Array(w * h * 4); gl.readPixels(ox, oy, w, h, gl.RGBA, gl.FLOAT, f); for (let i = 0; i < f.length; i++) px[i] = Math.round(Math.min(1, Math.max(0, f[i])) * 255); }   // (20 Dec 2026: a 16-bit scene, read back as 8-bit)
+  else gl.readPixels(ox, oy, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   const [cv, cx] = clCv(w, h), im = cx.createImageData(w, h); for (let y = 0; y < h; y++) { const s = (h - 1 - y) * w * 4; for (let x = 0; x < w * 4; x += 4) { const i = y * w * 4 + x; im.data[i] = px[s + x]; im.data[i + 1] = px[s + x + 1]; im.data[i + 2] = px[s + x + 2]; im.data[i + 3] = 255; } }
   cx.putImageData(im, 0, 0); return cv;
 }
