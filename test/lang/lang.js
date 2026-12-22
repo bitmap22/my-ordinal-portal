@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261222e';
+  const VERSION = '20261222f';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -60,6 +60,8 @@
       if (half) continue;   // (22 Dec 2026: a line known only by a word or two, "asks …" or "…, then …", never leaves the rest in English)
       return tr.replace(/([#*])(\d+)/g, (x, kd, i) => got[kd][i - 1] != null ? got[kd][i - 1] : x);
     }
+    // (22 Dec 2026) the same words known with a small first letter, or a big one
+    if (D && k.length < 60 && /^[A-Za-z][a-z]/.test(k)) { const f = k[0], g = f === f.toUpperCase() ? f.toLowerCase() : f.toUpperCase(), r = D.get(g + k.slice(1)); if (r != null) return (f === f.toUpperCase() ? r[0].toUpperCase() : r[0].toLowerCase()) + r.slice(1); }
     if (depth > 2) return null;
     // a date ("14 Dec 2022, 20:32 UTC"): written the language's own way
     const dm = DATE.exec(k);
