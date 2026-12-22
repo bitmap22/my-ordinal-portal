@@ -1014,7 +1014,7 @@ function buildInscriptionUrl(id) {
 
 function showStatic(show) {
   if (show) {
-    el.target.style.display = "none"; el.target.removeAttribute("src");
+    el.target.style.display = "none"; el.target.removeAttribute("srcdoc"); el.target.removeAttribute("src");
     el.staticFace.style.display = "flex";
     setTimeout(() => { el.staticFace.style.opacity = "1"; }, 10);
     setStatus("IDLE");
@@ -1046,16 +1046,22 @@ function sentClosed(id, ct) {
   d.append(b, w);
   for (const [t, u] of [["Open on ordinals.com ↗", "https://ordinals.com/inscription/" + encodeURIComponent(id)], ["Back-up: ordiscan ↗", "https://ordiscan.com/inscription/" + encodeURIComponent(id)]]) { const a = document.createElement("a"); a.textContent = t; a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; d.append(a); }
 }
+/* (22 Dec 2026, bitmap22) A picture fills the screen, whatever its size: a 24 by 24 one showed as a speck in the corner. It is shown whole, in the
+   same locked frame (nothing in it can run), clear of the words along the top, and a small one's dots are kept sharp, as in Agent Blockhall */
+const sentPicPage = (u, small) => '<!DOCTYPE html><title>Inscription picture</title><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}body{box-sizing:border-box;padding:34px 0}img{display:block;width:100%;height:100%;object-fit:contain' + (small ? ';image-rendering:pixelated' : '') + '}</style><img alt="" referrerpolicy="no-referrer" src="' + u + '">';
+// how wide a picture is: 0 when it can't be read as one (then the browser shows the file its own way), 9999 when it is slow to come
+const sentPicWide = u => new Promise(ok => { const im = new Image(); im.referrerPolicy = "no-referrer"; im.onload = () => ok(im.naturalWidth || 9999); im.onerror = () => ok(0); im.src = u; setTimeout(() => ok(im.naturalWidth || 9999), 6000); });
 function sentShow(id) {
   const job = ++sentJob, t = el.target;
-  t.removeAttribute("src"); t.setAttribute("sandbox", ""); t.style.display = "none"; sentClosed(null);
+  t.removeAttribute("srcdoc"); t.removeAttribute("src"); t.setAttribute("sandbox", ""); t.style.display = "none"; sentClosed(null);
   (async () => {
     let ct = "";
     for (const b of gatewayBases()) { try { const r = await fetch(b + "/content/" + encodeURIComponent(id), {method: "HEAD", referrerPolicy: "no-referrer"}); if (!r.ok) continue; ct = (r.headers.get("content-type") || "").toLowerCase(); if (ct) break; } catch (e) {} }
     if (job !== sentJob) return;
     const r = state.records[id]; if (r) r.servedAs = ct || "";
     if (sentKindFrom(ct) === "closed") { sentClosed(id, ct); return; }
-    t.setAttribute("sandbox", ""); t.src = buildContentUrl(id); t.style.display = "block";   // (sandbox "": nothing in it can run)
+    const wide = sentKindFrom(ct) === "image" ? await sentPicWide(buildContentUrl(id)) : 0; if (job !== sentJob) return;
+    t.setAttribute("sandbox", ""); if (wide) t.srcdoc = sentPicPage(buildContentUrl(id), wide < 480); else t.src = buildContentUrl(id); t.style.display = "block";   // (sandbox "": nothing in it can run)
     if (window.FamilyGuard) {   // (the Family Guard: a picture or film is checked first, and kept behind an 18+ warning when it may be adult; a text's words too)
       const k = /^image\//.test(ct) ? "picture" : /^video\//.test(ct) ? "film" : /^text\//.test(ct) ? "text" : "", u = buildContentUrl(id);
       if (k) FamilyGuard.guard(t, k === "text" ? fetch(u).then(r => r.text()).then(x => FamilyGuard.checkWords(x.slice(0, 200000), id, {label: "a text in the Sentinel"})).catch(() => "unchecked") : FamilyGuard.check(u, id, {soon: true, label: "an inscription in the Sentinel"}), {key: id, kind: k});
