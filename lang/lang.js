@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261222j';
+  const VERSION = '20261222k';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -53,6 +53,8 @@
     let t = D && D.get(k); if (t != null) return t;
     const nums = k.match(NUM) || [];
     if (N) { const f = N.get(nums.length ? k.replace(NUM, '#') : k); if (f != null) return nums.length ? f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x) : f; }
+    const vs = depth === 0 && /^(Chain:|ord's code:|Worked out here from ord's rules:) (.+?) ordinals\.com: (.+)$/.exec(k);
+    if (vs && D && D.has(vs[1])) { const v = x => find(x, 1) ?? x.split(', ').map(y => find(y, 1) ?? y).join(', '), a = D.get(vs[1]); return a + (/：$/.test(a) ? '' : ' ') + v(vs[2]) + '\nordinals.com: ' + v(vs[3]); }
     for (const [re, kinds, tr, few] of W) {
       const m = re.exec(k); if (!m) continue;
       // (a * is a name or a piece that changes: kept as it is, or put in the language too where it is one of the known pieces, as "19 min ago" or "DEC")
@@ -85,13 +87,16 @@
     }
     // (22 Dec 2026) a kind and how many of it ("text: 1", "3D models: 26"): the kind put in the language
     if (depth < 3) { const m = /^([^:]*[A-Za-z]{2}[^:]*): (\d[\d,.]*%?)$/.exec(k), r = m && find(m[1], depth + 1); if (r) return r + (/^(zh|ja)$/.test(lang) ? '：' : ': ') + m[2]; }
+    if (depth < 2 && k.includes(' — ') && !TAG.test(k)) { const i = k.indexOf(' — '), a = k.slice(0, i), b = k.slice(i + 3), rb = find(b, depth + 1), ra = find(a, depth + 1); if (rb != null && (ra != null || !ENG.test(a))) return (ra ?? a) + ' — ' + rb; }
+    if (depth < 3 && k.includes(' / ') && k.length < 90 && !TAG.test(k)) { const ps = k.split(' / '), rs = ps.map(p => find(p, depth + 1)); if (rs.some(r => r != null) && ps.every((p, i) => rs[i] != null || !ENG.test(p))) return rs.map((r, i) => r ?? ps[i]).join(' / '); }
+    if (depth < 2 && /\), /.test(k) && !/; | · /.test(k)) { const ps = k.split(/(?<=\)), /), rs = ps.map(p => /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : p); if (ps.length > 1 && rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '、' : ', '); }
     // a line made of pieces with · between them: each piece the language knows is put in it, the others stay as they are
     if (k.includes(' · ')) {
       let any = false; const ps = k.split(' · ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
       if (any && !(TAG.test(k) && ps.some((p, i) => p === k.split(' · ')[i] && /[A-Za-z]{2}/.test(p)))) return ps.join(' · ');
     }
     // a short list ("taproot payments, segwit payments and messages"): each item the language knows is put in it
-    if (depth < 3 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, ''))) {
+    if (depth < 3 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, '').replace(' not looked at: ', ' '))) {
       const items = k.split(/, and |, | and /);
       const most = Math.max(...items.map(x => x.split(' ').length));   // (22 Dec 2026: longer items too, when every one of them is known)
       if (items.length > 1 && most <= 14) {
@@ -100,8 +105,8 @@
       }
     }
     // a run of whole sentences ("Read block 5. Every check agreed."): put in the language one by one, when every one of them is known
-    if (depth < 2 && /[.!?)] (?:[A-Z“"(]|ord(?:inals\.com)? )/.test(k)) {
-      const ss = k.split(/(?<=[.!?])\s+(?=[A-Z“"(]|ord(?:inals\.com)? )|(?<=\))\s+(?=[A-Z“"]|ord(?:inals\.com)? )/)   /* (22 Dec 2026: a sentence can start with ord or ordinals.com) */;
+    if (depth < 2 && /[.!?)] (?:[A-Z“"(\d]|iPhone |ord(?:inals\.com)? )/.test(k)) {
+      const ss = k.split(/(?<=[.!?])\s+(?=[A-Z“"(\d]|iPhone |ord(?:inals\.com)? )|(?<=\))\s+(?=[A-Z“"]|ord(?:inals\.com)? )/)   /* (22 Dec 2026: a sentence can start with ord or ordinals.com) */;
       if (ss.length > 1) { const rs = ss.map(x => find(x, depth + 1)); if (rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '' : ' '); }
     }
     // (18 Dec 2026) a line of findings with ; between them ("a fetch that sends data (…); a peer-to-peer connection (…)"): the same, piece by piece
