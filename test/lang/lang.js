@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261222c';
+  const VERSION = '20261222d';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -91,10 +91,10 @@
     // a short list ("taproot payments, segwit payments and messages"): each item the language knows is put in it
     if (depth < 3 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, ''))) {
       const items = k.split(/, and |, | and /);
-      const most = Math.max(...items.map(x => x.split(' ').length));   // (22 Dec 2026: items of 6 or 7 words too, when every one of them is known)
-      if (items.length > 1 && most <= 7) {
+      const most = Math.max(...items.map(x => x.split(' ').length));   // (22 Dec 2026: longer items too, when every one of them is known)
+      if (items.length > 1 && most <= 14) {
         let any = false, all = true, known = true; const rs = items.map(x => { const r = /[A-Za-z]{2}/.test(x) ? find(x, depth + 1) : null; if (r != null) any = true; else if (/[A-Za-z]{2}/.test(x)) { all = false; if (ENG.test(x)) known = false; } return r != null ? r : x; });
-        if (any && known && (most <= 5 || all)) { const sep = {es: [', ', ' y '], pt: [', ', ' e '], zh: ['、', '和'], ja: ['、', 'と'], ko: [', ', ', ']}[lang] || [', ', ' and ']; return rs.length > 1 ? rs.slice(0, -1).join(sep[0]) + sep[1] + rs[rs.length - 1] : rs[0]; }
+        if (any && known && (most <= 5 || all)) { const sep = {es: [', ', ' y '], pt: [', ', ' e '], zh: ['、', '和'], ja: ['、', 'と'], ko: [', ', ', ']}[lang] || [', ', ' and ']; return rs.length > 1 ? rs.slice(0, -1).join(sep[0]) + (/ and /.test(k) ? sep[1] : sep[0]) + rs[rs.length - 1] : rs[0]; }
       }
     }
     // a run of whole sentences ("Read block 5. Every check agreed."): put in the language one by one, when every one of them is known
