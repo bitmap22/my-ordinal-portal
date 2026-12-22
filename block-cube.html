@@ -4262,7 +4262,7 @@ void main(){vec4 c=texture(uS,vU);vec3 l=c.a>0.?clamp(c.rgb/c.a,0.,1.):vec3(0.);
   const KEEP = new Map();
   const keep = (k, sp) => { KEEP.delete(k); KEEP.set(k, sp); while (KEEP.size > 4) KEEP.delete(KEEP.keys().next().value); return sp; };
   const got = k => KEEP.get(k);
-  return {sig, read, draw, png, verdict, view, frame, words, info, keep, got, MAXN};
+  return {sig, read, draw, png, verdict, view, frame, words, info, keep, got, MAXN, pack, order};   // (pack, order, 22 Dec 2026: a headset draws a splat in the hall itself, see CUBEVR)
 })();
 // (8 Dec 2026) 3D splats in the hall (see SPL). SPLK keeps what each inscription was found to be ({sp}: a splat, read; {}: not one).
 // One read with its block is read from the block's own copy of its file; one picked up from elsewhere, from its file on ordinals.com,
@@ -7860,6 +7860,148 @@ function cubeScene({VP, eye, ty, tn, oa, si, W, H, dpr, cubeR, vr, ar, sky, ptH}
   gl.bindVertexArray(lnVAO); gl.drawArrays(gl.LINES, 0, 24);
   gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
 }
+/* ---- (22 Dec 2026, bitmap22: "Check all the vr/ar stuff to make sure it's all good and improve it where you can"; "I obviously want it
+   to wow people") YOUR HANDS IN A HEADSET, in the halls, the cube and the art view. Your own two hands, glowing in the hall's neon:
+   with bare hands, every finger where yours is (the headset's own tracking); with controllers, a hand round the handle whose fingers
+   close as you pull the trigger and the grip. What is out in front of you is yours to take hold of: the grip, or the trigger pulled on
+   it (bare hands: a pinch), and it moves and turns with your hand; take it in both hands and pull them apart, and it grows. In AR your
+   own real hands show, so none are drawn. A tap (no move) is still a tap. Drawn by this page's own numbers: no model file.
+   © 2026 bitmap22. All rights reserved. ---- */
+const XRH = (() => {
+  // turns, as [x, y, z, w]
+  const qm = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  const qi = q => [-q[0], -q[1], -q[2], q[3]], qn = q => { const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return q.map(v => v / l); }, qy = a => [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
+  const qr = (q, v) => { const [x, y, z, w] = q, a = 2 * (y * v[2] - z * v[1]), b = 2 * (z * v[0] - x * v[2]), c = 2 * (x * v[1] - y * v[0]); return [v[0] + w * a + y * c - z * b, v[1] + w * b + z * a - x * c, v[2] + w * c + x * b - y * a]; };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], un = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), angle = q => 2 * Math.acos(Math.min(1, Math.abs(q[3])));
+  const qfrom = (a, b) => { const d = dot(a, b); if (d < -.9995) { const p = un(cr(a, Math.abs(a[0]) < .8 ? [1, 0, 0] : [0, 1, 0])); return [p[0], p[1], p[2], 0]; } const c = cr(a, b); return qn([c[0], c[1], c[2], 1 + d]); };   // (the shortest turn from one way to another)
+
+  /* ---- where your hands are ---- */
+  const SM = {left: [0, 0], right: [0, 0]};   // (how far each controller's trigger and grip are pulled, eased)
+  const FING = [[[-.028, .022, .033], [.042, .026, .021], 0], [[-.031, .026, .011], [.046, .030, .022], 1], [[-.029, .022, -.011], [.042, .028, .022], 1], [[-.024, .013, -.031], [.033, .022, .019], 1]];
+  const JR = [.0175, .0125, .0118, .0102, .0082, .0135, .0118, .0101, .0089, .0072];   // (the wrist and the thumb's four, then a finger's five: how thick each joint is)
+  // a hand holding a controller, as 25 joints like the headset's own: p: out of the palm, f: where it points, u: the thumb's side
+  function grip(P, p, f, u, tr, sq) {
+    const at = (a, b, c) => [0, 1, 2].map(i => P[i] + p[i] * a + f[i] * b + u[i] * c), J = [at(-.016, -.078, 0)], t = tr, g = .35 + .65 * sq;
+    J.push(at(.002, -.046, .026), at(.004, -.012, .043), at(.011, .017 - .004 * sq, .046 - .004 * sq), at(.017 + .003 * sq, .036 - .008 * sq, .042 - .006 * sq));
+    for (const [K, L, kind] of FING) {
+      J.push(at(-.019, -.052, K[2] * .55)); let q = [K[0], K[1]], a = 0; J.push(at(q[0], q[1], K[2]));
+      const A = kind ? [.75 + .45 * g, 1.0 + .5 * g, .55 + .4 * g] : [.32 + .62 * t, .45 + .75 * t, .25 + .4 * t];
+      L.forEach((l, i) => { a += A[i]; q = [q[0] + Math.sin(a) * l, q[1] + Math.cos(a) * l]; J.push(at(q[0], q[1], K[2] * (1 - .05 * (i + 1)))); });
+    }
+    return J;
+  }
+  // each picture: your hands in the world's own numbers. xf: {yaw, x, y, z}: where your room stands in the hall
+  function read(fr, sources, ref, xf) {
+    const c = Math.cos(xf.yaw), s = Math.sin(xf.yaw), W = p => [xf.x + c * p.x + s * p.z, xf.y + p.y, xf.z - s * p.x + c * p.z], Y = qy(xf.yaw), Q = o => qm(Y, [o.x, o.y, o.z, o.w]), out = [];
+    for (const src of sources || []) {
+      const side = src.handedness; if (side !== 'left' && side !== 'right') continue;
+      const G = src.gripSpace && fr.getPose(src.gripSpace, ref), T = src.targetRaySpace && fr.getPose(src.targetRaySpace, ref); if (!G && !T) continue;
+      const g = (G || T).transform, H = {src, side, P: W(g.position), q: Q(g.orientation), J: null, R: null, bare: false}, gp = src.gamepad;
+      H.f = qr(T ? Q(T.transform.orientation) : H.q, [0, 0, -1]);
+      if (src.hand && fr.getJointPose) {   // (bare hands: the headset's own 25 joints)
+        const J = [], R = []; for (const sp of src.hand.values()) { const p = fr.getJointPose(sp, ref); if (!p) break; J.push(W(p.transform.position)); R.push(p.radius > 0 ? p.radius : .008); }
+        if (J.length >= 25) { H.J = J; H.R = R; H.bare = true; H.P = [0, 1, 2].map(i => (J[4][i] + J[9][i]) / 2 * .5 + J[11][i] * .5); }   // (it holds things between the thumb, the finger and the palm)
+      }
+      if (!H.J && !src.hand && src.targetRayMode !== 'transient-pointer') {   // (a look-and-pinch, as on a Vision Pro, comes and goes: it can take hold, but no hand is drawn for it)
+        const S = SM[side], b = gp && gp.buttons || [], tr = b[0] ? b[0].value : 0, sq = b[1] ? b[1].value : 0; S[0] += (tr - S[0]) * .35; S[1] += (sq - S[1]) * .35;
+        const pl = qr(H.q, [side === 'left' ? 1 : -1, 0, 0]), k = dot(pl, H.f), p = un([0, 1, 2].map(i => pl[i] - H.f[i] * k)), u = side === 'left' ? cr(p, H.f) : cr(H.f, p);
+        H.J = grip(H.P, p, H.f, u, S[0], S[1]); H.u = u; H.p = p; H.tr = S[0];
+      }
+      out.push(H);
+    }
+    return out;
+  }
+
+  /* ---- drawn: smooth, dark, edged in the hall's own neon ---- */
+  const VS = `#version 300 es
+layout(location=0) in vec4 aN;layout(location=1) in vec4 aA;layout(location=2) in vec4 aB;layout(location=3) in vec4 aK;
+uniform mat4 uVP;out vec3 vP;out vec3 vN;out vec4 vK;
+void main(){vec3 d=aB.xyz-aA.xyz;float l=length(d);vec3 z=l>1e-6?d/l:vec3(0.,0.,1.),x=normalize(cross(abs(z.y)<.95?vec3(0.,1.,0.):vec3(1.,0.,0.),z)),y=cross(z,x);
+vec3 n=x*aN.x+y*aN.y+z*aN.z;vP=mix(aA.xyz,aB.xyz,aN.w)+n*mix(aA.w,aB.w,aN.w);vN=n;vK=vec4(mix(aK.x,aK.y,aN.w),aK.z,aK.w,aN.w);gl_Position=uVP*vec4(vP,1.);}`;
+  const FS = `#version 300 es
+precision highp float;in vec3 vP;in vec3 vN;in vec4 vK;uniform vec3 uE;uniform vec3 uC;out vec4 o;
+void main(){vec3 N=normalize(vN),V=normalize(uE-vP);float nv=max(dot(N,V),0.),up=.5+.5*N.y;
+float rim=pow(1.-nv,2.2),s1=pow(max(dot(N,normalize(V+normalize(vec3(.35,.9,.3)))),0.),70.),s2=pow(max(dot(N,normalize(V+normalize(vec3(-.6,.35,-.5)))),0.),28.);
+vec3 skin=mix(vec3(.05,.032,.026),vec3(.17,.105,.075),up),c=skin+uC*(rim*1.15+.05)+vec3(1.,.93,.82)*s1*.55+uC*s2*.22+uC*vK.y*(.35+.65*nv);
+if(vK.z>.5){c=mix(vec3(.03,.028,.03),vec3(.12,.11,.115),up)+uC*rim*.7+vec3(1.)*s1*.5;float b=smoothstep(.05,.0,abs(vK.w-.5)-.02);c=mix(c,uC*1.25,b*step(1.5,vK.z));}
+o=vec4(c*vK.x,vK.x);}`;
+  const GLS = new WeakMap();
+  function kit(g) {
+    let K = GLS.get(g); if (K) return K;
+    const sh = (t, s) => { const x = g.createShader(t); g.shaderSource(x, s); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x)); return x; };
+    const p = g.createProgram(); g.attachShader(p, sh(g.VERTEX_SHADER, VS)); g.attachShader(p, sh(g.FRAGMENT_SHADER, FS)); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
+    // one rounded bar, its two ends told apart by w (0, 1)
+    const V = [], I = [], M = 14, K2 = 4, rows = []; for (let e = 0; e < 2; e++) for (let i = 0; i <= K2; i++) rows.push([e, (e ? i : i - K2) / K2 * Math.PI / 2]);
+    for (const [e, a] of rows) for (let j = 0; j <= M; j++) { const b = j / M * 2 * Math.PI; V.push(Math.cos(a) * Math.cos(b), Math.cos(a) * Math.sin(b), Math.sin(a), e); }
+    for (let r = 0; r < rows.length - 1; r++) for (let j = 0; j < M; j++) { const a = r * (M + 1) + j, b = a + M + 1; I.push(a, a + 1, b + 1, a, b + 1, b); }
+    const vao = g.createVertexArray(), vb = g.createBuffer(), ix = g.createBuffer(), ib = g.createBuffer(); g.bindVertexArray(vao);
+    g.bindBuffer(g.ARRAY_BUFFER, vb); g.bufferData(g.ARRAY_BUFFER, new Float32Array(V), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 4, g.FLOAT, false, 0, 0);
+    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, ix); g.bufferData(g.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), g.STATIC_DRAW);
+    g.bindBuffer(g.ARRAY_BUFFER, ib); for (let i = 0; i < 3; i++) { g.enableVertexAttribArray(i + 1); g.vertexAttribPointer(i + 1, 4, g.FLOAT, false, 48, i * 16); g.vertexAttribDivisor(i + 1, 1); }
+    g.bindVertexArray(null); K = {p, vao, ib, n: I.length, u: {VP: g.getUniformLocation(p, 'uVP'), E: g.getUniformLocation(p, 'uE'), C: g.getUniformLocation(p, 'uC')}}; GLS.set(g, K); return K;
+  }
+  const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  function bars(H) {   // a hand's rounded bars: [ax, ay, az, ar, bx, by, bz, br, fade a, fade b, lit, kind]
+    const J = H.J, R = i => H.R ? H.R[i] : JR[i < 5 ? i : 5 + (i - 5) % 5], L = [], add = (a, ra, b, rb, lit = 0, kind = 0, fa = 1, fb = 1) => L.push(a[0], a[1], a[2], ra, b[0], b[1], b[2], rb, fa, fb, lit, kind);
+    const back = mix3(J[11], J[0], 1.42); add(J[0], R(0) * 1.02, back, R(0) * 1.12, 0, 0, 1, 0);   // (the wrist, fading out)
+    const on = H.held ? .5 : H.tr > .2 ? H.tr * .5 : 0;
+    for (let i = 1; i < 4; i++) add(J[i], R(i), J[i + 1], R(i + 1), i === 3 ? on : 0); add(J[0], R(0) * .8, J[1], R(1), 0);
+    for (let k = 5; k < 25; k += 5) { add(J[0], R(0) * .86, J[k], R(k) * .96); for (let i = k; i < k + 4; i++) add(J[i], R(i), J[i + 1], R(i + 1), i === k + 3 && k === 5 ? on : 0); }
+    for (let k = 5; k < 20; k += 5) { add(mix3(J[k], J[k + 5], .5), R(k) * .94, mix3(J[k + 1], J[k + 6], .5), R(k + 1) * .9); }   // (between the bones of the palm)
+    add(J[1], R(1) * .9, mix3(J[5], J[6], .62), R(5) * .8); add(J[2], R(2) * .72, mix3(J[5], J[6], .85), R(5) * .7);   // (the thumb's web)
+    if (H.u) { const at = (a, b, c) => [0, 1, 2].map(i => H.P[i] + H.p[i] * a + H.f[i] * b + H.u[i] * c); add(at(0, -.004, -.062), .0128, at(0, .004, .03), .0142, 0, 1); add(at(0, .004, .03), .0142, at(0, .02, .052), .0205, 0, 2); }   // (the handle)
+    return L;
+  }
+  const glow = () => { try { return RC.neon.map(v => Math.pow(Math.max(0, v), 1 / 2.2)); } catch (e) { return [1, .6, .2]; } };   // (the neon you picked in the settings)
+  // both hands, for one eye, into whatever is bound (hidden by what stands in front of them)
+  function draw(g, VP, eye, hands) {
+    const L = []; for (const H of hands || []) if (H.J) L.push(...(H.L || (H.L = bars(H)))); if (!L.length) return; const K = kit(g), n = L.length / 12;
+    g.useProgram(K.p); g.uniformMatrix4fv(K.u.VP, false, VP); g.uniform3fv(K.u.E, eye); g.uniform3fv(K.u.C, glow());
+    g.bindVertexArray(K.vao); g.bindBuffer(g.ARRAY_BUFFER, K.ib); g.bufferData(g.ARRAY_BUFFER, new Float32Array(L), g.DYNAMIC_DRAW);
+    g.enable(g.DEPTH_TEST); g.depthMask(true); g.disable(g.CULL_FACE); g.disable(g.BLEND);
+    g.depthFunc(g.LESS); g.colorMask(false, false, false, false); g.drawElementsInstanced(g.TRIANGLES, K.n, g.UNSIGNED_SHORT, 0, n);   // (their nearest skin first, so nothing inside shows)
+    g.colorMask(true, true, true, true); g.depthFunc(g.LEQUAL); g.enable(g.BLEND); g.blendFuncSeparate(g.ONE, g.ONE_MINUS_SRC_ALPHA, g.ONE, g.ONE_MINUS_SRC_ALPHA); g.drawElementsInstanced(g.TRIANGLES, K.n, g.UNSIGNED_SHORT, 0, n);
+    g.disable(g.BLEND); g.disable(g.DEPTH_TEST); g.bindVertexArray(null);
+  }
+
+  /* ---- taking hold of what is out in front of you ---- */
+  const G = {hs: [], b: null, moved: false, used: null, hz: 0};
+  const buzz = (src, a, ms) => { try { const h = src && src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators[0]; if (h && h.pulse) h.pulse(a, ms); } catch (e) {} };
+  const reach = (H, M) => dist(H.P, M.P) < M.r + .11;   // (your hand is on it)
+  function base(M) { const a = G.hs[0], b = G.hs[1]; G.b = {M, a: a && {P: a.H.P.slice(), q: a.H.q.slice()}, b: b && {P: b.H.P.slice(), q: b.H.q.slice()}, near: !!a && (a.at || reach(a.H, M))}; G.hz = 0; }
+  // how: 'sq' (the grip), 'tr' (the trigger, or a pinch: it may still be a tap). to: it comes to your hand, off its shelf
+  function grab(H, how, to) {
+    const M = CUBEVR.pose(); if (!M || !H || G.hs.some(h => h.src === H.src) || G.hs.length > 1) return false;
+    G.hs.push({src: H.src, H, how, at: !!to}); if (G.hs.length === 1) { G.moved = how === 'sq'; G.used = null; } else G.moved = true;
+    if (to) { M.P = [0, 1, 2].map(i => H.P[i] + H.f[i] * (M.r * .8 + .07)); CUBEVR.setPose(M); }
+    base(M); if (G.moved) buzz(H.src, .45, 24); return true;
+  }
+  // let go: true when that hand was moving it (so the same pull is not also a tap)
+  function drop(src) {
+    const i = G.hs.findIndex(h => h.src === src); if (i < 0) return false; const mv = G.moved; G.hs.splice(i, 1); if (mv) G.used = src;
+    if (G.hs.length) { G.hs[0].at = false; const M = CUBEVR.pose(); if (M) base(M); } else G.b = null; if (mv) buzz(src, .2, 14); return mv;
+  }
+  const moving = src => G.moved && G.hs.some(h => h.src === src), took = src => { const w = G.used === src; if (w) G.used = null; return w || moving(src); };
+  function tick(hands, eye) {
+    for (const H of hands) H.held = false; if (!G.hs.length) return false;
+    const M = CUBEVR.pose(); if (!M) { G.hs = []; G.b = null; return false; }
+    for (const h of G.hs) { const H = hands.find(x => x.src === h.src); if (!H) return true; h.H = H; H.held = G.moved; }   // (a hand out of the headset's sight for a moment: it waits where it is)
+    const B = G.b, a = G.hs[0].H, da = qm(a.q, qi(B.a.q));
+    if (!G.moved) { if (dist(a.P, B.a.P) < .028 && angle(da) < .2) return true; G.moved = true; base(M); buzz(a.src, .45, 24); return true; }   // (a tap until the hand has moved)
+    if (G.hs[1] && B.b) {
+      const b = G.hs[1].H, v0 = [0, 1, 2].map(i => B.b.P[i] - B.a.P[i]), v = [0, 1, 2].map(i => b.P[i] - a.P[i]), l0 = Math.max(.04, Math.hypot(...v0)), k = Math.max(.12, Math.min(5, B.M.k * Math.max(.02, Math.hypot(...v)) / l0)), z = k / B.M.k, dq = qfrom(un(v0), un(v));
+      const m0 = mix3(B.a.P, B.b.P, .5), m = mix3(a.P, b.P, .5), w = qr(dq, [0, 1, 2].map(i => B.M.P[i] - m0[i])), step = Math.round(Math.log(k) * 9);
+      if (step !== G.hz) { if (G.hz) { buzz(a.src, .1, 7); buzz(b.src, .1, 7); } G.hz = step; }
+      let P = [0, 1, 2].map(i => m[i] + w[i] * z); if (eye) { const d = dist(P, eye) || 1, near = B.M.r * z * 1.2 + .3; if (d < near) P = [0, 1, 2].map(i => eye[i] + (P[i] - eye[i]) / d * near); }   // (as it grows it moves off, so it never swallows you)
+      CUBEVR.setPose({P, q: qn(qm(dq, B.M.q)), k}); return true;
+    }
+    if (B.near) { const w = qr(da, [0, 1, 2].map(i => B.M.P[i] - B.a.P[i])); CUBEVR.setPose({P: [0, 1, 2].map(i => a.P[i] + w[i]), q: qn(qm(da, B.M.q)), k: B.M.k}); }
+    else { const far = Math.max(1, Math.min(5, dist(B.a.P, B.M.P) / .35)); CUBEVR.setPose({P: [0, 1, 2].map(i => B.M.P[i] + (a.P[i] - B.a.P[i]) * far), q: qn(qm(da, B.M.q)), k: B.M.k}); }   // (from a distance: it goes further than your hand does, and turns on its own middle)
+    return true;
+  }
+  return {read, draw, grab, drop, took, tick, reach, qm, qr, qy, qn, get on() { return G.hs.length > 0; }, get moving() { return G.moved && G.hs.length > 0; }, holds: side => G.moved && G.hs.some(h => h.src.handedness === side), get n() { return G.moved ? G.hs.length : 0; }, end() { G.hs = []; G.b = null; G.moved = false; G.used = null; }};
+})();
 // (30 Nov 2026, bitmap22: "make the front page 3D cube in VR as well - in VR/AR mode we could have the pulse button to swap modes - the
 // front page 3D cube would work pretty much the same but in vr with the abilities of drag, tap") THE CUBE IN A HEADSET. In the art
 // view's VR or AR, the glowing house button floating in front of you swaps to the cube and back, in the same session. The cube stands
@@ -7955,7 +8097,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     gl.bindVertexArray(null); return P1 = {vao, b};
   }
   const C0 = [S / 2, S * .6, 0];   // (where its copy stands in the cube's own numbers: at the glass, above the floor, so it is lit as an outer box)
-  function oneFill(t) { const d = fill([t]); if (d.length < NF) return null; d[0] = d[10] = C0[0]; d[1] = d[11] = C0[1]; d[2] = d[12] = C0[2]; d[9] = -1e6; d[13] = 0; if (st.hi && st.hi.t === t) { d[15] = d[16] = 0; d[17] = 1; d[18] = 2; } const B = oneInit(); gl.bindBuffer(gl.ARRAY_BUFFER, B.b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); return d; }   // (out in front of you with its own sharp face: the whole of its own picture)
+  function oneFill(t) { const d = fill([t]); if (d.length < NF) return null; if (HX.s || !(d[3] > 0 && d[4] > 0 && d[5] > 0)) { d[3] = d[4] = d[5] = S * .1; const h = HX.hold && HX.hold.it, k = HX.s && h && h.t === t && TYPES[h.k]; if (k) { d[6] = k.lin[0]; d[7] = k.lin[1]; d[8] = k.lin[2]; } }   /* (22 Dec 2026: in a hall a parcel is a cube in its shelf's own colour, as it stands there; one from a block never laid out as the cube had no size, so nothing showed in your hands) */ d[0] = d[10] = C0[0]; d[1] = d[11] = C0[1]; d[2] = d[12] = C0[2]; d[9] = -1e6; d[13] = 0; if (st.hi && st.hi.t === t) { d[15] = d[16] = 0; d[17] = 1; d[18] = 2; } const B = oneInit(); gl.bindBuffer(gl.ARRAY_BUFFER, B.b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); return d; }   // (out in front of you with its own sharp face: the whole of its own picture)
   function pPut(t, at) {
     mFree(); if (!t || !at) return; const d = oneFill(t); if (!d) return; const tt = performance.now(), P = mInit();
     gl.bindBuffer(gl.ARRAY_BUFFER, P.qb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([-1, 0, 1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, -1, 0, -1]));
@@ -7963,8 +8105,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     hiFace(t);
   }
   function pDraw(PV, eye, tn, ar) {
-    const m = st.m, c = Math.cos(m.a), s = Math.sin(m.a), q = [eye[0] - m.at[0], eye[1] - m.at[1], eye[2] - m.at[2]];
-    const E = [C0[0] + (c * q[0] - s * q[2]) / m.k, C0[1] + q[1] / m.k, C0[2] + (s * q[0] + c * q[2]) / m.k];   // (your eye, in the box's own numbers)
+    const m = st.m, q = [eye[0] - m.at[0], eye[1] - m.at[1], eye[2] - m.at[2]], E = m.ax.map((r, i) => C0[i] + (r[0] * q[0] + r[1] * q[1] + r[2] * q[2]) / m.k);   // (your eye, in the box's own numbers)
     gl.useProgram(parP.p); gl.uniformMatrix4fv(parP.u.uVP, false, mul(PV, m.W)); gl.uniform3fv(parP.u.uE, E); gl.uniform1f(parP.u.uNow, tn); gl.uniform1f(parP.u.uOpen, 0); gl.uniform1f(parP.u.uMir, 0); gl.uniform1f(parP.u.uXr, 0);
     gl.uniform1i(parP.u.uSel, -1); gl.uniform1f(parP.u.uOp, ar ? 1 : 0); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, st.hi && st.hi.t === m.t ? st.hi.tex : artTex); gl.uniform1i(parP.u.uArt, 2); gl.uniform1f(parP.u.uP3, DC.p3 ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
@@ -7974,7 +8115,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   // o: {T, j, gltf, imgs} a still model, or {A} one that moves by itself (as the hall plays it); at: {P: where it comes to, from: where
   // it comes out of}; null: none
   function mPut(o, at) {
-    const was = st.m; if (o && !at && was) at = {P: was.P, from: was.at.slice(), spin: was.spin, held: was.held};
+    const was = st.m; if (o && !at && was) at = {P: was.P, from: was.at.slice(), spin: was.spin, held: was.held, q: was.q};
     mFree(); if (!o || !at) return; const P = mInit(), A = o.A || null, groups = A ? A.groups : o.T.groups, D = [];
     for (const [key, G] of groups) {
       const vao = gl.createVertexArray(), b = {}; gl.bindVertexArray(vao);
@@ -7987,8 +8128,57 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     D.sort((a, b) => (MM.get(a.key).mode === 2 || MM.get(a.key).tr > 0) - (MM.get(b.key).mode === 2 || MM.get(b.key).tr > 0));   // (see-through parts last)
     const B = A ? mdlWalkBox(A) : null, lo = B ? B.lo : A ? A.lo : o.T.lo, hi = B ? B.hi : A ? A.hi : o.T.hi, t = performance.now();
     st.m = {A, j, gltf, own: !A, imgs: (A ? A.tx2 : o.imgs) || new Map(), cache: new Map(), D, MM, lo, hi, ctr: [0, 1, 2].map(a => (lo[a] + hi[a]) / 2), R: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 || 1,
-      kind: 'model', P: at.P, from: at.from || at.P, born: t, spin: at.spin || 0, held: !!at.held, last: t, ai: 0, t0: t, pose: 0, shAt: -1e9, shOk: false, k: 0, W: null};
+      kind: 'model', P: at.P, from: at.from || at.P, born: t, spin: at.spin || 0, held: !!at.held, last: t, ai: 0, t0: t, pose: 0, shAt: -1e9, shOk: false, k: 0, W: null, q: at.q || null};
     if (B && B.walk) st.m.walk = Object.assign({}, B.walk, {c: null}); st.m.at = st.m.from.slice();
+  }
+  // (22 Dec 2026) a 3D splat out in front of you: the scan itself, as the tablet draws it on the screen (SPL's own rules: each splat a soft
+  // oval, farthest first), drawn for each eye right in the hall. Put in order again as you move round it
+  const SPV = `#version 300 es
+precision highp float;precision highp int;precision highp usampler2D;
+uniform usampler2D uT;uniform mat4 uV;uniform vec2 uF,uO,uVP,uLim,uZ;uniform float uAA,uNear,uLin;
+in vec2 aQ;in uint aI;out vec4 vC;out vec2 vP;
+void main(){
+gl_Position=vec4(0.,0.,2.,1.);
+ivec2 t=ivec2(int(aI&1023u)<<1,int(aI>>10u));uvec4 A=texelFetch(uT,t,0),B=texelFetch(uT,t+ivec2(1,0),0);
+vec4 c=uV*vec4(uintBitsToFloat(A.xyz),1.);float d=-c.z;if(d<uNear)return;
+vec2 n=uF*c.xy/d*2./uVP-uO;if(abs(n.x)>1.3||abs(n.y)>1.3)return;
+vec2 a=unpackHalf2x16(B.x),b=unpackHalf2x16(B.y),e=unpackHalf2x16(B.z);
+mat3 S=mat3(a.x,a.y,b.x,a.y,b.y,e.x,b.x,e.x,e.y)*uintBitsToFloat(B.w);
+vec2 q=clamp(c.xy/d,-uLim,uLim)*d;
+mat3 J=mat3(uF.x/d,0.,0.,0.,uF.y/d,0.,uF.x*q.x/(d*d),uF.y*q.y/(d*d),0.);
+mat3 T=J*mat3(uV);mat3 C=T*S*transpose(T);
+float x=C[0][0],y=C[0][1],z=C[1][1],x2=x+.3,z2=z+.3,D=x2*z2-y*y;if(D<=0.)return;
+float al=float(A.w>>24u)/255.;if(uAA>.5)al*=sqrt(max(x*z-y*y,0.)/D);if(al<1./255.)return;
+float m=.5*(x2+z2),r=length(vec2(.5*(x2-z2),y)),l1=m+r,l2=m-r;if(l2<=0.)return;
+vec2 u=abs(y)>1e-7*l1?normalize(vec2(y,l1-x2)):(x2>=z2?vec2(1.,0.):vec2(0.,1.));
+vec2 v1=min(3.*sqrt(l1),1024.)*u,v2=min(3.*sqrt(l2),1024.)*vec2(-u.y,u.x);
+vC=vec4(float(A.w&255u),float(A.w>>8u&255u),float(A.w>>16u&255u),255.*al)/255.;if(uLin>.5)vC.rgb=mix(12.92*vC.rgb,1.055*pow(vC.rgb,vec3(1./2.4))-.055,step(.0031308,vC.rgb));vP=aQ*3.;
+gl_Position=vec4(n+(aQ.x*v1+aQ.y*v2)*2./uVP,clamp((uZ.x*c.z+uZ.y)/d,-1.,1.),1.);}`, SPF = `#version 300 es
+precision highp float;in vec4 vC;in vec2 vP;out vec4 o;
+void main(){float r=dot(vP,vP);if(r>9.)discard;float a=vC.a*exp(-.5*r);if(a<1./255.)discard;o=vec4(vC.rgb*a,a);}`;
+  let SK = null;
+  function sPut(sp) {
+    const was = st.m; if (!sp || !sp.P || !was) return false; const at = {P: was.P, from: was.at.slice(), spin: was.spin, held: was.held, q: was.q}; mFree();
+    if (!SK) { const p = prog(SPV, SPF), vao = gl.createVertexArray(), qb = gl.createBuffer(), ib = gl.createBuffer(), U = {}; for (const k of ['uT', 'uV', 'uF', 'uO', 'uVP', 'uLim', 'uZ', 'uAA', 'uNear', 'uLin']) U[k] = gl.getUniformLocation(p.p, k);
+      const aQ = gl.getAttribLocation(p.p, 'aQ'), aI = gl.getAttribLocation(p.p, 'aI'); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.enableVertexAttribArray(aI); gl.vertexAttribIPointer(aI, 1, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(aI, 1); gl.bindVertexArray(null); SK = {p: p.p, U, vao, ib}; }
+    const {D, rows} = SPL.pack(sp), tex = gl.createTexture(), F = SPL.frame(sp), t = performance.now(); gl.activeTexture(gl.TEXTURE0 + MU); gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, 2048, rows, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, D); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    st.m = {kind: 'splat', sp, o: {n: sp.n, P: sp.P}, tex, ctr: F.c, R: F.R, P: at.P, from: at.from, at: at.from.slice(), born: t, spin: at.spin || 0, held: !!at.held, last: t, shOk: false, k: 0, W: null, q: at.q || null, e0: null, oAt: 0};
+    return true;
+  }
+  function sOrder(m, eye) {   // (farthest first from where you are: again once you have moved a little round it, at most 20 times a second)
+    const q = [0, 1, 2].map(i => eye[i] - m.at[i]), e = m.ax.map((r, i) => m.ctr[i] + (r[0] * q[0] + r[1] * q[1] + r[2] * q[2]) / m.k), d = [0, 1, 2].map(i => e[i] - m.ctr[i]), l = Math.hypot(...d), t = performance.now(), w = m.e0;
+    if (w) { const lw = Math.hypot(...w); if (t - m.oAt < 50 || ((d[0] * w[0] + d[1] * w[1] + d[2] * w[2]) / (l * lw || 1) > .9998 && Math.abs(l / lw - 1) < .03)) return; }
+    m.e0 = d; m.oAt = t; SPL.order(m.o, e, m.R, l); gl.bindBuffer(gl.ARRAY_BUFFER, SK.ib); gl.bufferData(gl.ARRAY_BUFFER, m.o._o, gl.DYNAMIC_DRAW);
+  }
+  function sDraw(m, E, eye) {
+    if (!E || !E.V) return; sOrder(m, eye); const U = SK.U, P = E.P, w = E.w, h = E.h;
+    gl.useProgram(SK.p); gl.activeTexture(gl.TEXTURE0 + MU); gl.bindTexture(gl.TEXTURE_2D, m.tex); gl.uniform1i(U.uT, MU); gl.uniformMatrix4fv(U.uV, false, mul(E.V, m.W));
+    gl.uniform2f(U.uF, P[0] * w / 2, P[5] * h / 2); gl.uniform2f(U.uO, P[8], P[9]); gl.uniform2f(U.uVP, w, h); gl.uniform2f(U.uLim, 1.3 * (1 + Math.abs(P[8])) / P[0], 1.3 * (1 + Math.abs(P[9])) / P[5]); gl.uniform2f(U.uZ, P[10], P[14]);
+    gl.uniform1f(U.uAA, m.sp.aa ? 1 : 0); gl.uniform1f(U.uNear, .04); gl.uniform1f(U.uLin, m.sp.lin ? 1 : 0);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindVertexArray(SK.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m.sp.n); gl.bindVertexArray(null); gl.depthMask(true); gl.disable(gl.BLEND); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
   }
   // a moving model: sized by how big it is in one pose, where most of it is, and walking on its spot (mdlWalkBox, as the tablet does)
   function mMid(m) { const b = mdlWalkAt(m.A, m.walk); if (!b) return; m.lo = b.lo; m.hi = b.hi; m.ctr = [0, 1, 2].map(a => (b.lo[a] + b.hi[a]) / 2); }
@@ -8014,7 +8204,7 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     } catch (e) {}
   }
   function mFree() {
-    const m = st.m; st.m = null; if (m && m.kind === 'parcel') hiDrop(); if (!m || m.kind !== 'model') return;
+    const m = st.m; st.m = null; if (m && m.kind === 'parcel') hiDrop(); if (m && m.kind === 'splat') gl.deleteTexture(m.tex); if (!m || m.kind !== 'model') return;
     for (const d of m.D) { gl.deleteVertexArray(d.vao); for (const b of Object.values(d.b)) gl.deleteBuffer(b); }
     for (const t of m.cache.values()) if (t) gl.deleteTexture(t);
     if (m.own) for (const im of m.imgs.values()) if (im && im.close) im.close();   // (a still model's pictures are its own; a moving one's are the hall's, kept with it)
@@ -8051,17 +8241,18 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     if (m.kind === 'model' && (!m.shOk || (m.A && t - m.shAt > 500))) { m.shAt = t; mShadow(m); }
     // its front (glTF's +Z) toward you, turned as it turns
     const a = m.a = Math.atan2(head[0] - m.at[0], head[2] - m.at[2]) + m.spin, c = Math.cos(a), s = Math.sin(a), k = m.k, C = m.ctr;
-    m.W = new Float32Array([c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, m.at[0] - k * (c * C[0] + s * C[2]), m.at[1] - k * C[1], m.at[2] - k * (-s * C[0] + c * C[2]), 1]);
+    const A3 = m.ax = m.q ? [XRH.qr(m.q, [1, 0, 0]), XRH.qr(m.q, [0, 1, 0]), XRH.qr(m.q, [0, 0, 1])] : [[c, 0, -s], [0, 1, 0], [s, 0, c]], o3 = i => m.at[i] - k * (A3[0][i] * C[0] + A3[1][i] * C[1] + A3[2][i] * C[2]);   // (22 Dec 2026: turned any way round, once your hand has turned it)
+    m.W = new Float32Array([A3[0][0] * k, A3[0][1] * k, A3[0][2] * k, 0, A3[1][0] * k, A3[1][1] * k, A3[1][2] * k, 0, A3[2][0] * k, A3[2][1] * k, A3[2][2] * k, 0, o3(0), o3(1), o3(2), 1]);
     const bk = nrm([head[0] - m.at[0], 0, head[2] - m.at[2]]), sd = nrm([bk[2], 0, -bk[0]]), up = [0, 1, 0], mx = w => nrm([0, 1, 2].map(i => sd[i] * w[0] + up[i] * w[1] + bk[i] * w[2]));
     m.L = {up, key: mx([.6, .65, .85]), fill: mx([-.8, .15, .55]), rim: mx([-.45, .5, -.75])};
     if (m.kind === 'parcel') { const r = .4 * .72 * g; m.SW = new Float32Array([r, 0, 0, 0, 0, 1, 0, 0, 0, 0, r, 0, m.at[0], m.at[1] - k * m.half - .004, m.at[2], 1]); }   // (its shadow: a soft round one under it)
   }
-  function mDraw(PV, eye, tn, ar) {
-    const m = st.m; if (!m || !m.W) return; const P = mInit(), L = P.L;
+  function mDraw(PV, eye, tn, ar, E) {
+    const m = st.m; if (!m || !m.W) return; if (m.kind === 'splat') return sDraw(m, E, eye); const P = mInit(), L = P.L;
     gl.useProgram(P.p); gl.uniformMatrix4fv(L.uM, false, PV); gl.uniformMatrix4fv(L.uW, false, m.SW || m.W); gl.uniform3fv(L.uEye, eye);
     gl.uniform3fv(L.uUp, m.L.up); gl.uniform3fv(L.uKey, m.L.key); gl.uniform3fv(L.uFill, m.L.fill); gl.uniform3fv(L.uRim, m.L.rim);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
-    if (m.shOk) {   // (the shadow first: under everything, writing no depth)
+    if (m.shOk && !m.q) {   // (the shadow first: under everything, writing no depth; none once your hand has turned it)
       gl.bindVertexArray(P.qv); gl.vertexAttrib3f(1, 0, 1, 0); gl.vertexAttrib4f(3, 1, 1, 1, 1);
       gl.activeTexture(gl.TEXTURE0 + MU + 5); gl.bindTexture(gl.TEXTURE_2D, m.kind === 'parcel' ? P.W : P.sT); gl.uniform1i(L.uPass, 3); gl.uniform1f(L.uShA, m.kind === 'parcel' ? .7 : .85);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -8084,11 +8275,11 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
   }
   // does a ray (in the room) meet the model? (a tap on it is not a tap on the cube behind it)
-  function mHit(o, d) { const m = st.m; if (!m) return false; const r = (m.kind === 'parcel' ? .3 : .38) * 1.05, q = [m.at[0] - o[0], m.at[1] - o[1], m.at[2] - o[2]], t = q[0] * d[0] + q[1] * d[1] + q[2] * d[2]; return t > 0 && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] - t * t < r * r; }
+  function mHit(o, d) { const m = st.m; if (!m) return false; const r = (m.kind === 'parcel' ? .3 : .38) * 1.05 * (st.bigK || 1), q = [m.at[0] - o[0], m.at[1] - o[1], m.at[2] - o[2]], t = q[0] * d[0] + q[1] * d[1] + q[2] * d[2]; return t > 0 && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] - t * t < r * r; }
   // the parcel a ray (in the room) meets, or none
   function pickRoom(o, d) { const e = toCube(o), dr = nrm(dirToCube(d)); return pickRay(e, dr); }
   // one frame for each eye: the cube's own drawing, then the panels and the controller rays
-  function draw(views, panels, rays, ar, over) {   // (over: what is lit under a hand's ray, and the ring where the ray lands)
+  function draw(views, panels, rays, ar, over, hands) {   // (over: what is lit under a hand's ray, and the ring where the ray lands)
     const L = st.layer; if (!L) return; const tn = now(), oa = openAmt(tn), si = sel ? inst.indexOf(sel) : -1, M = model();
     if (st.m) { const hd = [0, 1, 2].map(a => views.reduce((n, v) => n + v.eye[a], 0) / views.length); try { mFrame(hd); } catch (e) { mFree(); } }
     gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, ar ? 0 : 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST);
@@ -8099,13 +8290,14 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
       const R = [0, 1, 2].map(a => [VM[a * 4] / st.sc, VM[a * 4 + 1] / st.sc, VM[a * 4 + 2] / st.sc]), tr = q => [0, 1, 2].map(a => R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]);
       const sky = ar ? null : {F: tr([P[8] / P[0], P[9] / P[5], -1]), X: tr([1 / P[0], 0, 0]), Y: tr([0, 1 / P[5], 0])};
       cubeScene({VP, eye: toCube(v.eye), ty: 0, tn, oa, si, W: w, H: h, dpr: 1, cubeR: null, vr: true, ar, sky, ptH: st.sc * h / 2 * P[5] / 1.3});   // (ptH: the floor's specks sized for a headset's eye: the cube's units are 14 cm here)
-      if (st.m) try { mDraw(PV, v.eye, tn, ar); } catch (e) { mFree(); }
+      if (st.m) try { mDraw(PV, v.eye, tn, ar, {V: v.V, P: v.Pm, w, h}); } catch (e) { mFree(); }
       // the panels, facing you, over everything; the rays from your hands
       const q = quadInit(); gl.useProgram(q.p.p); gl.bindVertexArray(q.vao); gl.uniformMatrix4fv(q.p.u.VP, false, PV); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(q.p.u.T, 0);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
       const quad = (P3, X3, Y3, pw, ph, k, col, tex, r) => { gl.uniform3fv(q.p.u.P, P3); gl.uniform3fv(q.p.u.X, X3.map(e => e * pw)); gl.uniform3fv(q.p.u.Y, Y3.map(e => e * ph)); gl.uniform1i(q.p.u.K, k); gl.uniform4fv(q.p.u.C, col); gl.uniform2f(q.p.u.S, pw, ph); gl.uniform1f(q.p.u.Rr, r); if (tex) gl.bindTexture(gl.TEXTURE_2D, tex); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
       gl.depthMask(false); for (const pn of panels) if (pn.tex && pn.tex.cv) { if (INROOM.has(pn.kind)) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST); quad(pn.P, pn.X, pn.Y, pn.w, pn.h, 3, [1, 1, 1, pn.a == null ? .97 : pn.a], texOf(pn.tex.cv), pn.r != null ? pn.r : pn.round ? Math.min(pn.w, pn.h) / 2 : .04); }   // (the block row, the fee weather and the boards stand in the room: what is out in front of you stays in front of them)
       gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
+      if (hands && hands.length) { XRH.draw(gl, PV, v.eye, hands); gl.useProgram(q.p.p); gl.bindVertexArray(q.vao); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
       for (const o of over || []) quad(o.P, o.X, o.Y, o.w, o.h, o.k, o.col, null, o.r);
       for (const r of rays || []) quad(r.P, r.X, r.Y, .006, r.len, 4, [1, .8, .55, r.a || .5], null, 0);
       gl.disable(gl.BLEND); gl.bindVertexArray(null);
@@ -8126,13 +8318,16 @@ uniform mat4 uM;uniform mat4 uW;out vec3 vW;out vec3 vN;out vec2 vU;out vec4 vK;
   }
   // (6 Dec 2026, VR step 2) what came out, in the halls' own headset picture: moved on a step once a picture, drawn for each eye;
   // its size (1: as in the cube's room), and where it stands
-  const frameOut = head => { if (st.m) try { mFrame(head); } catch (e) { mFree(); } }, drawOut = (PV, eye, tn, ar) => { if (st.m) try { const m = st.m, sh = m.shOk; if (st.top) { gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); m.shOk = false; } mDraw(PV, eye, tn, !!ar); m.shOk = sh; } catch (e) { mFree(); } };   // (top: over all that is drawn before it, its shadow left out)
-  const moveTo = P => { const m = st.m; if (!m || !P) return; m.from = m.at.slice(); m.P = P.slice(); m.born = performance.now(); };
-  return {layer, place, draw, pickRoom, end, quads, frameOut, drawOut, moveTo, scale: v => { st.bigK = v > 0 ? v : 1; }, top: v => { st.top = !!v; }, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
+  const frameOut = head => { if (st.m) try { mFrame(head); } catch (e) { mFree(); } }, drawOut = (PV, eye, tn, ar, E) => { if (st.m) try { const m = st.m, sh = m.shOk; if (st.top) { gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); m.shOk = false; } mDraw(PV, eye, tn, !!ar, E); m.shOk = sh; } catch (e) { mFree(); } };   // (top: over all that is drawn before it, its shadow left out)
+  const moveTo = P => { const m = st.m; if (!m || !P) return; m.from = m.at.slice(); m.P = P.slice(); m.born = performance.now(); m.q = null; };
+  // (22 Dec 2026, see XRH) where what is out is, which way round, how big and how far across: read, and put there by your hands
+  const pose = () => { const m = st.m; return m ? {P: m.P.slice(), q: m.q ? m.q.slice() : XRH.qy(m.a || 0), k: st.bigK || 1, r: (m.kind === 'parcel' ? .27 : .36) * (st.bigK || 1)} : null; };
+  const setPose = M => { const m = st.m; if (!m || !M) return; m.P = M.P.slice(); m.q = M.q.slice(); st.bigK = M.k; };
+  return {layer, place, draw, pickRoom, end, quads, frameOut, drawOut, moveTo, pose, setPose, splat: sPut, scale: v => { st.bigK = v > 0 ? v : 1; }, top: v => { st.top = !!v; }, turn: d => { st.yaw += d; }, get yaw() { return st.yaw; }, set yaw(v) { st.yaw = v; },
     facing: C => Math.atan2(st.T[0] - C[0], -(st.T[2] - C[2])),   // (which way the cube stands from you)
-    mkLayer, lower, fbScale, phone: PHONE,
+    mkLayer, lower, fbScale, phone: PHONE, quest: /OculusBrowser|Quest|Pico|Android/i.test(navigator.userAgent),
     baseEl: C => Math.atan2(st.T[1] - C[1], Math.max(.3, Math.hypot(st.T[0] - C[0], st.T[2] - C[2]) - S / 2 * st.sc)),   // (how far down you look to see the foot of the cube's near side)
-    out: pPut, model: mPut, modelOn: () => !!st.m, modelHit: mHit, get spin() { return st.m ? st.m.spin : 0; }, set spin(v) { if (st.m) st.m.spin = v; }, hold(on) { if (st.m) st.m.held = !!on; },
+    out: pPut, model: mPut, modelOn: () => !!st.m, modelHit: mHit, get spin() { return st.m ? st.m.spin : 0; }, set spin(v) { const m = st.m; if (!m) return; if (m.q) m.q = XRH.qn(XRH.qm(XRH.qy(v - m.spin), m.q)); m.spin = v; }, hold(on) { if (st.m) st.m.held = !!on; },
     outInfo: () => st.m && {kind: st.m.kind, moving: !!st.m.A, size: +(st.m.k * (st.m.kind === 'parcel' ? st.m.big : st.m.R * 2)).toFixed(3), at: st.m.at.map(e => +e.toFixed(3)), shadow: !!st.m.shOk, parts: st.m.D ? st.m.D.length : 1}};
 })();
 
@@ -9189,12 +9384,14 @@ async function hxStart(ar) {
   let s = null; try { s = await navigator.xr.requestSession(ar ? 'immersive-ar' : 'immersive-vr', {optionalFeatures: ['local-floor', 'hand-tracking']}); } catch (e) { note('the headset did not open just now', 6); return; }
   try { await gl.makeXRCompatible(); } catch (e) {}
   let ref = null, floor = true; try { ref = await s.requestReferenceSpace('local-floor'); } catch (e) { floor = false; try { ref = await s.requestReferenceSpace('local'); } catch (e2) { try { s.end(); } catch (e3) {} return; } }
-  HX.s = s; HX.ar = ar; HX.see = null; HX.ref = ref; HX.floor = floor; HX.layer = CUBEVR.mkLayer(s, ar); HX.o = null; HX.tp = null; HX.turn = 0; HX.perf = null;
+  HX.s = s; HX.ar = ar; HX.see = null; HX.ref = ref; HX.floor = floor; HX.layer = CUBEVR.mkLayer(s, ar); HX.o = null; HX.tp = null; HX.turn = 0; HX.perf = null; HX.hands = []; HX.hmOff = false; XRH.end();
   bcDid(ar ? 'started AR in a hall' : 'started VR in a hall');   // (13 Dec 2026, counted)
   try { s.updateRenderState({baseLayer: HX.layer, depthNear: .05, depthFar: 400}); } catch (e) { s.updateRenderState({baseLayer: HX.layer}); }
   rmLetGo(); room.p.vx = room.p.vz = 0;
   s.addEventListener('end', () => hxEnd(s));
-  s.addEventListener('selectstart', e => { HX.pt = e.inputSource; }); s.addEventListener('select', e => { try { hxSel(e); } catch (er) { frameErr(er); } });
+  s.addEventListener('selectstart', e => { HX.pt = e.inputSource; try { hxGrab(e, 'tr'); } catch (er) { frameErr(er); } }); s.addEventListener('select', e => { try { hxSel(e); } catch (er) { frameErr(er); } });
+  s.addEventListener('squeezestart', e => { HX.pt = e.inputSource; try { hxGrab(e, 'sq'); } catch (er) { frameErr(er); } });   // (22 Dec 2026: the grip takes hold, see XRH)
+  for (const k of ['selectend', 'squeezeend']) s.addEventListener(k, e => { try { hxDropped(e.inputSource); } catch (er) { frameErr(er); } });
   s.requestAnimationFrame(hxFrame);
 }
 document.getElementById('tvr').onclick = () => hxStart();
@@ -9203,6 +9400,7 @@ function hxEnd(s) {
   if (HX.s !== s) return;
   HX.s = null; HX.ref = null; HX.layer = null; HX.tp = null; rmPad.x = rmPad.y = 0; if (room) room.p.vx = room.p.vz = 0;
   if (HX.ar) { HX.ar = false; HX.see = null; if (room) room.fixDirty = room.dirty = true; }   // (after AR: the halls' walls and floors back for the screen)
+  HX.hands = []; XRH.end();
   hxLetGo(true);   // (what you held stays held on the screen, its card there as always; what was out in the headset is put away)
   try { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.SCISSOR_TEST); } catch (e) {}
   if (paused && !document.hidden) { paused = false; lastFT = 0; requestAnimationFrame(frame); }   // (the screen's own pictures again, from where you stand and look)
@@ -9214,7 +9412,7 @@ function hxFrame(t, fr) {
   hxPerf(t);
 }
 const HX_TURN = Math.PI / 6, hxRot = (a, x, z) => { const c = Math.cos(a), s = Math.sin(a); return [c * x + s * z, -s * x + c * z]; };   // (a turn of a about the up line, as the hall's own yaw)
-function hxBuzz(src) { try { const h = src && src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators[0]; if (h && h.pulse) h.pulse(.25, 18); } catch (e) {} }
+function hxBuzz(src, a = .25, ms = 18) { try { const h = src && src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators[0]; if (h && h.pulse) h.pulse(a, ms); } catch (e) {} }
 function hxDraw(t, fr) {
   const L = HX.layer, pose = fr.getViewerPose(HX.ref), C = room && room.rooms[1];
   if (!room) { try { HX.s.end(); } catch (e) {} return; }
@@ -9243,7 +9441,7 @@ function hxDraw(t, fr) {
     const vp = L.getViewport(v); if (!vp) continue;
     const V = mul(v.transform.inverse.matrix, Wi), P = v.projectionMatrix, e = v.transform.position, [ex, ez] = hxRot(o.yaw, e.x, e.z);
     const R = [0, 1, 2].map(a => [V[a * 4], V[a * 4 + 1], V[a * 4 + 2]]), tr = q => [0, 1, 2].map(a => R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]);
-    eyes.push({vp, P, VP: mul(P, V), eye: [o.x + ex, e.y + yOff + hxLift(), o.z + ez], sky: {F: tr([P[8] / P[0], P[9] / P[5], -1]), X: tr([1 / P[0], 0, 0]), Y: tr([0, 1 / P[5], 0])}, rt: tr([1, 0, 0]), up: tr([0, 1, 0])});
+    eyes.push({vp, P, V, w: vp.width, h: vp.height, VP: mul(P, V), eye: [o.x + ex, e.y + yOff + hxLift(), o.z + ez], sky: {F: tr([P[8] / P[0], P[9] / P[5], -1]), X: tr([1 / P[0], 0, 0]), Y: tr([0, 1 / P[5], 0])}, rt: tr([1, 0, 0]), up: tr([0, 1, 0])});
   }
   if (!eyes.length) return;
   const E0 = eyes[0], [fx, fz] = hxRot(o.yaw, -m[8], -m[10]), w = E0.vp.width, h = E0.vp.height;
@@ -9251,8 +9449,13 @@ function hxDraw(t, fr) {
   const see = hxSee(); if (see !== HX.see) { HX.see = see; room.fixDirty = room.dirty = true; }   // (AR: into a hall, or into the common room, drawn whole)
   const world = C && C.gd ? gdFrame : C && C.cl ? clFrame : null;   // (6 Dec 2026, VR step 7: the bitmap garden and the club, their own worlds)
   const S = world ? null : roomTick(tn, dt, E0.VP, w, h);
+  HX.hands = XRH.read(fr, HX.s.inputSources, HX.ref, {yaw: o.yaw, x: o.x, y: yOff + hxLift(), z: o.z}); XRH.tick(HX.hands, room.view.eye);   // (22 Dec 2026: your hands, and what they have hold of)
   hxHand(fr, o, yOff); hxPoint(fr, o, yOff, tn); hxTick(tn);
   gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, see ? 0 : 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (HX.pano && HX.big && HX.hold) {   // (22 Dec 2026: inside a 360° photo: it is all round you, what you hold, your hands and the tablet in it)
+    gl.enable(gl.SCISSOR_TEST); for (const E of eyes) { const v = E.vp; gl.viewport(v.x, v.y, v.width, v.height); gl.scissor(v.x, v.y, v.width, v.height); hxPanoDraw(E); hxShowHeld(E, {rf: 0}, tn); hxShowPoint(E); if (HX.ar) hxArAlpha(true); }
+    gl.disable(gl.SCISSOR_TEST); return;
+  }
   if (world) {   // (their own drawing, for each eye; then what floats in front of you, your hand's ray; in AR drawn whole, as the common room)
     world(cv.width, cv.height, tn, 1, {eyes, fb: L.framebuffer, dt, after: E => { hxShowHeld(E, {rf: 0}, tn); if (HX.tp) hxShowAim(E, HX.tp); else hxShowPoint(E); if (HX.ar) hxArAlpha(true); }});
     gl.disable(gl.SCISSOR_TEST); return;
@@ -9350,7 +9553,11 @@ function hxPanelHit(pn, R) {
   const at = [0, 1, 2].map(a => R.e[a] + R.d[a] * t), q = [0, 1, 2].map(a => at[a] - pn.P[a]), u = (q[0] * pn.X[0] + q[1] * pn.X[1] + q[2] * pn.X[2]) / pn.w + .5, v = .5 - (q[0] * pn.Y[0] + q[1] * pn.Y[1] + q[2] * pn.Y[2]) / pn.h;
   return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? {t, u, v, at} : null;
 }
-const hxPanelAt = R => { let b = null; for (const pn of HX.panels) { const u = hxPanelHit(pn, R); if (u && (!b || u.t < b.t)) b = Object.assign({pn}, u); } return b; };
+const hxPanelAt = R => { let b = null; for (const pn of HX.panels) { const u = hxPanelHit(pn, R); if (u && (!b || u.t < b.t)) b = Object.assign({pn}, u); }
+  if (b && HX.hold && b.pn.kind !== 'msg') { const M = hxOut(); if (M && CUBEVR.modelHit(R.e, R.d) && [0, 1, 2].reduce((n, a) => n + (M.P[a] - R.e[a]) * R.d[a], 0) - M.r * .5 < b.t) return null; }   // (22 Dec 2026: what you hold, in front of a panel, is what you point at)
+  return b; };
+// (22 Dec 2026) what is out in front of you, where and how big; none while VIEW BIG shows it on its own screen (or you stand inside it)
+const hxOut = () => HX.hold && !(HX.big && (HX.pano || HX.panels.some(q => q.kind === 'big'))) ? CUBEVR.pose() : null;
 // the words over what you point at, floating just above it
 function hxLabel(kind, lines, A, w) {
   const W = 1024, Hc = 40 + lines.length * 56;
@@ -9370,7 +9577,7 @@ function hxHovC(h) {
 function hxPoint(fr, o, yOff, tn) {
   const S = HX.s; let src = null; if (!HX.hm) for (const x of S.inputSources) if (x === HX.pt) src = x;   // (the menu over your left hand: the right hand points)
   if (!src) for (const x of S.inputSources) if (x.targetRayMode === 'tracked-pointer' && (!src || x.handedness === 'right')) src = x;
-  HX.ray = src && !HX.tp && o.x != null ? hxRayOf(fr, src, o, yOff) : null;
+  HX.ray = src && !HX.tp && !XRH.moving && o.x != null ? hxRayOf(fr, src, o, yOff) : null;
   const b = HX.ray && hxPanelAt(HX.ray); HX.hovPn = b;
   for (const pn of HX.panels) if (pn.hover) pn.hover(b && b.pn === pn ? b.u : -1, b && b.pn === pn ? b.v : -1);
   let h = HX.hov;
@@ -9379,34 +9586,62 @@ function hxPoint(fr, o, yOff, tn) {
     if (uw !== HX.useW) { HX.useW = uw; hxDrop('use'); if (uw) hxLabel('use', [uw], [0, 0, 0], Math.min(.7, .16 + uw.length * .009)); }
     if (uw) { const pn = HX.panels.find(q => q.kind === 'use'), R = HX.ray; if (pn) { pn.A = [R.e[0] + R.d[0] * .9, R.e[1] + R.d[1] * .9 + .07, R.e[2] + R.d[2] * .9]; hxFace(pn, room.view.eye); } } }
   const key = h ? (h.it ? h.it : h.sign ? 's' + h.sign : 'b' + h.bm) : null;
-  if (key !== HX.hovKey) { HX.hovKey = key; hxDrop('hov'); const c = h && hxHovC(h), words = h && rmHovWords(h, 'pull the trigger');
+  if (key !== HX.hovKey) { HX.hovKey = key; if (key) hxBuzz(src, .1, 7); hxDrop('hov'); const c = h && hxHovC(h), words = h && rmHovWords(h, 'pull the trigger');
     if (c && words) { const v = room.view, n = nrm(sub(v.eye, c.c)); hxLabel('hov', [words], [c.c[0] + n[0] * .08, c.c[1] + c.h / 2 + .09, c.c[2] + n[2] * .08], Math.min(.7, .16 + words.length * .009)); } }
   HX.hov = h;
+  HX.fl = src && src.hand && HX.ray && !h && !b && !room.held && !HX.kp && !HX.pg && !HX.use ? hxAim(fr, src, o, yOff) : null;   // (22 Dec 2026: bare hands have no sticks: point at the floor, the ring shows where a pinch takes you)
+}
+// (22 Dec 2026, see XRH) a hand closes: on what is out in front of you (your hand on it, or pointing at it), it takes hold; a second hand,
+// anywhere, stretches it. The grip on a parcel on its shelf, reached for or pointed at: it comes off the shelf into that hand
+function hxGrab(e, how) {
+  if (!HX.s || !HX.o || HX.o.x == null || !room || !room.view || HX.tp) return; const src = e.inputSource, H = (HX.hands || []).find(h => h.src === src), R = hxRayOf(e.frame, src, HX.o, HX.floor ? 0 : EYE); if (!H || !R) return;
+  if (HX.hold && !HX.mv) {
+    const M = hxOut(); if (!M) return; if (XRH.moving) { XRH.grab(H, how); return; }
+    if (how === 'tr' && hxPanelAt(R)) return;
+    if (XRH.reach(H, M) || CUBEVR.modelHit(R.e, R.d)) XRH.grab(H, how); return;
+  }
+  if (how !== 'sq' || room.held || HX.pg || HX.kp || hxPanelAt(R)) return;
+  let it = null, bd = 1e9; const C = room.rooms[1]; if (C && C.plan && C.plan.items && !cmOn(C)) for (const x of C.plan.items) { if (x.gone || !x.t) continue; const c = x.c || x.w, d = Math.hypot(c[0] - H.P[0], c[1] - H.P[1], c[2] - H.P[2]) - (x.e || .1) / 2; if (d < .1 && d < bd) { bd = d; it = x; } }   // (within reach: the nearest to your hand)
+  if (!it) { const h = rmPickRay(R); it = h && h.it; } if (!it) return;
+  hxHold(it); if (HX.hold) XRH.grab(H, 'sq', true);
+}
+// a hand opens: what it moved hangs where you left it; close to its own place on the shelf, it goes back there; far from its tablet, the
+// tablet comes to it
+function hxDropped(src) {
+  const mv = XRH.drop(src), H = HX.hold; if (!mv || !H || XRH.on) return; const M = CUBEVR.pose(), v = room && room.view; if (!M || !v) return;
+  const w = H.it.w; if (H.it.ho && Math.hypot(M.P[0] - w[0], M.P[1] - w[1], M.P[2] - w[2]) < .2) return hxPutBack(); H.it.ho = true;
+  if (Math.hypot(M.P[0] - H.P[0], M.P[2] - H.P[2]) > .5 && Math.hypot(M.P[0] - v.eye[0], M.P[2] - v.eye[2]) < 1.6) { H.P = M.P.slice(); const f = nrm([M.P[0] - v.eye[0], 0, M.P[2] - v.eye[2]]); H.f = f; H.r = [-f[2], 0, f[0]]; H.sc = Math.max(.5, Math.min(1, Math.hypot(M.P[0] - v.eye[0], M.P[2] - v.eye[2]) / .72)); H.sig = ''; }
 }
 // the trigger pulled
 function hxSel(e) {
   if (!HX.s || !HX.o || HX.o.x == null || !room || HX.tp) return;
   const R = hxRayOf(e.frame, e.inputSource, HX.o, HX.floor ? 0 : EYE); if (!R) return;
+  if (XRH.took(e.inputSource)) return;   // (22 Dec 2026: that pull moved what you hold: not a tap too)
   hxBuzz(e.inputSource);
   const b = hxPanelAt(R); if (b) { if (b.pn.tap) b.pn.tap(b.u, b.v, e); return; }
   if (HX.hm && e.inputSource.handedness === 'left') return;   // (the hand that holds the menu)
   if (HX.kp) { hxDrop('kp'); HX.kp = null; return; }   // (beside the pad: it goes)
   if (HX.pg) { hxPgClose(); return; }   // (a page from the hand menu: it goes)
+  if (HX.big && HX.pano) { hxBig(false); return; }
+  if (hxOut() && !HX.mv && CUBEVR.modelHit(R.e, R.d)) return;   // (a tap on the thing itself: it stays out)
   if (HX.big) { hxBig(false); return; }
   if (room.held) { hxPutBack(); return; }
   hxDrop('bm');
   const h = rmPickRay(R);
   if (h && h.it) hxHold(h.it); else if (h && h.sign) hxKpOpen(h.sign); else if (h && h.bm) hxBmOpen();
-  else { const U = hxUseAt(R); if (U) U.go(); }   // (what the screen's E would use: a seat, the tap, the jukebox, the lectern...)
+  else { const U = hxUseAt(R); if (U) U.go();   // (what the screen's E would use: a seat, the tap, the jukebox, the lectern...)
+    else if (e.inputSource.hand || e.inputSource.targetRayMode === 'transient-pointer') { const T = hxAim(e.frame, e.inputSource, HX.o, HX.floor ? 0 : EYE); if (T && T.ok) { const p = room.p; p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; p.sit = false; if (T.cross) rmCross(T.cross); } } }   // (22 Dec 2026: bare hands: a pinch at the floor, and you are there)
 }
 // a parcel comes to you: drawn on its own, turning slowly, a little below your eyes; the tablet beside it, on your right
 function hxHold(it) {
   rmHold(it); const H = room.held; if (!H || H.back) return;
-  const X = H.it, v = room.view, e = v.eye, a = hxAhead(e, nrm([v.dir[0], 0, v.dir[2]]), .24, .72, .42, [0, .35, -.35, .7, -.7]), f = a ? a.g : nrm([v.dir[0], 0, v.dir[2]]), d = a ? a.d : .42;
-  const P = [e[0] + f[0] * d, e[1] - .2, e[2] + f[2] * d];   // (into the open space in front of you: nearer, or a little to one side, by a shelf or a wall)
-  X.gone = true; room.dirty = true;   // (the hall's own copy stays away while it is out)
-  hxLetGo(); HX.hold = {it: X, t: X.t, P, f, r: [-f[2], 0, f[0]], sig: ''};
-  CUBEVR.scale(.62); CUBEVR.out(X.t, {P, from: X.w.slice()});
+  // (into the open space in front of you, a little to the left, its tablet to the right of it: both in view. By a shelf or a wall it is
+  // nearer, and it and its tablet that much smaller, so they look the same to you. 22 Dec 2026)
+  const X = H.it, v = room.view, e = v.eye, f0 = nrm([v.dir[0], 0, v.dir[2]]); let a = null, d = .72; for (; d >= .36; d -= .04) if ((a = hxAhead(e, f0, .24 * d / .72, d, d, [-.2, 0, .2, -.5, .5]))) break;
+  if (!a) d = .42; const f = a ? a.g : f0, sc = Math.max(.5, d / .72), P = [e[0] + f[0] * d, e[1] - .2 * sc, e[2] + f[2] * d];
+  X.gone = true; X.ho = false; room.dirty = true;   // (the hall's own copy stays away while it is out)
+  hxLetGo(); HX.hold = {it: X, t: X.t, P, f, r: [-f[2], 0, f[0]], sig: '', sc}; hxPanoAsk(HX.hold);
+  CUBEVR.scale(.62 * sc); CUBEVR.out(X.t, {P, from: X.w.slice()});
   hxModel(X.t);
 }
 function hxPutBack() { hxLetGo(); rmPut(); }
@@ -9420,6 +9655,7 @@ function hxFamAgain() {
 }
 // what was out in the headset, put away (the parcel itself is put back, or stays held on the screen, by whoever called)
 function hxLetGo(all) {
+  XRH.end(); if (HX.pano) { try { gl.deleteTexture(HX.pano.tex); } catch (e) {} HX.pano = null; } HX.film = null;
   HX.mdlAsk = (HX.mdlAsk || 0) + 1; HX.hold = null; HX.mdlSt = null; HX.mv = null; HX.big = false; HX.kp = null; HX.hovKey = undefined; HX.useW = '';
   try { CUBEVR.out(null); CUBEVR.scale(1); CUBEVR.top(false); } catch (e) {}
   if (all) { HX.hm = false; HX.pg = null; hxDrop(); } else HX.panels = HX.panels.filter(pn => { if (pn.kind === 'hm' || pn.kind === 'pg' || pn.kind === 'mpl' || pn.kind.startsWith('nm:')) return true; if (pn.tex) gl.deleteTexture(pn.tex); return false; });
@@ -9442,7 +9678,7 @@ function hxTick(tn) {
     else if (G && G.id === 'wp' && G.wpKey !== hxWpKey()) hxPgDraw(); }
   { const G = HX.pg; if (G && ((G.id === 'ch' && G.cn !== (crew.logN || 0)) || (G.id === 'em' && G.ec !== em.cur) || (G.id === 'pp' && tn - (G.pkAt || 0) > 1 && (G.pkAt = tn) && G.pk !== hxPeopleKey()))) hxPgDraw(); }
   { const G = HX.pg, fk = hxFrontKey(); if (G && fk !== G.fk) { G.fk = fk; if (fk) { const A = hxPgSpot(G.id); if (Math.hypot(A[0] - G.A[0], A[2] - G.A[2]) > .05) { G.A = A; hxPgDraw(); } } } }   // (7 Dec 2026: something else came out in front of you: the page steps to its left)
-  hxMsg();
+  hxMsg(); hxFilmTick();
   if (HX.mv) hxMovesTick();
 }
 // (7 Dec 2026, the full test) where a page from the hand menu stands: in front of you or, when something else is out in front of you (what
@@ -9457,7 +9693,7 @@ function hxPgSpot(id) {
 // (and, with held, what you hold), a door's number pad, the bitmap card; 0 when straight ahead is already clear
 function hxClearLeft(e, f, half, held) {
   const r = [-f[2], 0, f[0]], ang = (P, hw) => { const d = sub(P, e), fw = d[0] * f[0] + d[2] * f[2]; return fw > .05 ? Math.atan2(d[0] * r[0] + d[2] * r[2] - hw, fw) : Infinity; };
-  const o = held && HX.hold && CUBEVR.outInfo ? CUBEVR.outInfo() : null; let left = held && HX.hold ? ang(HX.hold.P, o && o.kind === 'model' ? .25 : .14) : Infinity;   // (what you hold, as big as it is drawn out: a parcel .25 m across, a 3D model .47 m)
+  const o = held && HX.hold && CUBEVR.outInfo ? CUBEVR.outInfo() : null; let left = held && HX.hold ? ang(HX.hold.P, (o && o.kind !== 'parcel' ? .25 : .14) * (HX.hold.sc || 1)) : Infinity;   // (what you hold, as big as it is drawn out: a parcel .25 m across, a 3D model .47 m)
   for (const pn of HX.panels) if (pn.kind === 'card' || pn.kind === 'btns' || pn.kind === 'kp' || pn.kind === 'bm') left = Math.min(left, ang(pn.A, pn.w / 2));
   return Math.min(0, left - .06 - half);
 }
@@ -9491,9 +9727,10 @@ function hxButtons(H) {
   const L = [];
   for (const id of HX_BTN) {
     const b = document.getElementById(id); if (!b || b.disabled || getComputedStyle(b).display === 'none') continue;
-    if (id === 'cvw' && !(HX.mv || artPic(H.t) || (CUBEVR.outInfo && (CUBEVR.outInfo() || {}).kind === 'model'))) continue;   // (big in a headset: a picture or a 3D model)
-    const words = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim(); if (words) L.push({id, words: id === 'cvw' && HX.big ? 'VIEW SMALL' : words});
+    if (id === 'cvw' && !(HX.mv || artPic(H.t) || hxFilm() || /^(model|splat)$/.test((CUBEVR.outInfo && CUBEVR.outInfo() || {}).kind || ''))) continue;   // (big in a headset: a picture, a 3D model, a scan or a film)
+    const words = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/\u26f6/g, '').replace(/\s+/g, ' ').trim(); if (words) L.push({id, words: id === 'cvw' && HX.big ? 'VIEW SMALL' : words});
   }
+  { const el = hxMedia(); if (el) L.unshift({id: 'play', words: el.paused || el.ended ? 'PLAY ▶' : 'STOP ■'}); }   // (22 Dec 2026: a sound or a film: the tablet's own player, from here)
   if (H.pages > 1) L.push({id: 'more', words: H.pgN + 1 < H.pages ? 'MORE ▾' : 'LESS ▴'});   // (7 Dec 2026: the card's every fact, as the screen's more ▾)
   L.push({id: 'put', words: 'PUT IT BACK'});
   return L;
@@ -9513,9 +9750,9 @@ function hxCard() {
   H.pages = Math.max(1, Math.ceil(F.length / HX_ROWS)); H.pgN = Math.min(H.pgN || 0, H.pages - 1);
   const T = cn ? cn.textContent.replace(/\s+/g, ' ').trim() : '', B = hxButtons(H), sig = T + '|' + H.pgN + '|' + JSON.stringify(F) + '|' + B.map(b => b.words).join();
   if (sig === H.sig) return; H.sig = sig;
-  const C = ART.vr.factsCard(T || 'HOLDING', F.slice(H.pgN * HX_ROWS, (H.pgN + 1) * HX_ROWS), {hi: !!(S && S.line) && !H.pgN, btn: !!(S && S.btn), cvOnly: true}), w = .5, h = w * C.Hc / 1024; C.cv = C.tex.cv; C.tex = null;
-  const x = H.P[0] + H.r[0] * .46, z = H.P[2] + H.r[2] * .46, bt = H.P[1] + .02;   // (the buttons stay where they are: the card grows up from just above them as it fills in)
-  hxPanel('card', C, [x, bt + .025 + h / 2, z], w, (u, v) => { if (C.btn && S && S.id && u >= C.btn[0] && u <= C.btn[2] && v >= C.btn[1] && v <= C.btn[3]) { ART.vr.allow(S.id); hxModel(H.t, true); } });
+  const C = ART.vr.factsCard(T || 'HOLDING', F.slice(H.pgN * HX_ROWS, (H.pgN + 1) * HX_ROWS), {hi: !!(S && S.line) && !H.pgN, btn: !!(S && S.btn), cvOnly: true}), sc = H.sc || 1, w = .6 * sc, h = w * C.Hc / 1024; C.cv = C.tex.cv; C.tex = null;
+  const x = H.P[0] + H.r[0] * .5 * sc, z = H.P[2] + H.r[2] * .5 * sc, bt = H.P[1] + .02 * sc;   // (the buttons stay where they are: the card grows up from just above them as it fills in)
+  hxPanel('card', C, [x, bt + .025 * sc + h / 2, z], w, (u, v) => { if (C.btn && S && S.id && u >= C.btn[0] && u <= C.btn[2] && v >= C.btn[1] && v <= C.btn[3]) { ART.vr.allow(S.id); hxModel(H.t, true); } });
   hxButtonsPanel(B, [x, bt, z], w);
 }
 function hxButtonsPanel(B, top, w, kind = 'btns', act = hxDo) {
@@ -9535,6 +9772,7 @@ function hxButtonsPanel(B, top, w, kind = 'btns', act = hxDo) {
 // a tablet button: the same as the screen's card button does (a person's own press: the club and the display stand ask for one)
 function hxDo(b) {
   if (b.id === 'put') return hxPutBack();
+  if (b.id === 'play') { const el = hxMedia(); if (el) { if (el.paused || el.ended) { const p = el.play(); if (p && p.catch) p.catch(() => {}); } else el.pause(); } HX.cardAt = 0; if (HX.hold) HX.hold.sig = ''; return; }
   if (b.id === 'more') { const H = HX.hold; if (H) { H.pgN = H.pgN + 1 < H.pages ? H.pgN + 1 : 0; hxCard(); } return; }
   if (b.id === 'cvw') return hxBig(!HX.big);
   if (b.id === 'ccl') return clGo(true);
@@ -9546,13 +9784,13 @@ async function hxModel(t, force) {
   const my = HX.mdlAsk = (HX.mdlAsk || 0) + 1, live = () => !!HX.s && HX.mdlAsk === my && !!HX.hold && HX.hold.t === t, V = ART.vr;
   const set = (line, btn, id) => { if (!live()) return; HX.mdlSt = line ? {line, btn: !!btn, id} : null; HX.hold.sig = ''; };
   let M = null; try { M = await V.modelIn(t); } catch (e) {} if (!live() || !M) return;
-  let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…');
+  let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…'); if (M.spl) return V.splatIn(M, set, live, force).catch(() => set('its file could not be read just now'));
   try {
-    const K = await mdlKind(id); if (!live()) return;
+    const K = M.bytes && t.art && t.art.mdl ? {} : await mdlKind(id);   // (read with its block and drawn already: nothing to ask) if (!live()) return;
     if (K && K.empty) return K.moves ? hxMoves(t, id, set, live) : set('a 3D file with no shape in it');
     if (K && K.ptr) { id = K.ptr.id; ct = String(K.ptr.ct || '').split(';')[0].trim().toLowerCase(); bytes = null; if (!V.MODEL.test(ct)) return set('it points to a file that is not a 3D model'); }
     if (!force) set('checking it first…');
-    const v = window.FamilyGuard ? await mdlVerdict(id, ct) : /^model\/(stl|obj)\b/.test(ct) ? 'ok' : 'unchecked'; if (!live()) return;
+    const v = window.FamilyGuard ? await mdlVerdict(id, ct, bytes || undefined) : /^model\/(stl|obj)\b/.test(ct) ? 'ok' : 'unchecked'; if (!live()) return;
     if (v === 'adult') return set('hidden: it may be adult (18+)');
     if (!V.shown(id) && (v !== 'ok' || (window.FamilyGuard && FamilyGuard.strict()))) return set(v !== 'ok' ? 'hidden: it could not be checked' : 'hidden: Family mode is on', true, id);
     set('reading it…');
@@ -9578,7 +9816,7 @@ async function hxMoves(t, id, set, live) {
 function hxMvPlace() {
   const M = HX.mv, H = HX.hold; if (!M || !H) return;
   if (HX.big) { const v = room.view; M.k = 1; M.at = hxMvSpot(v.eye, nrm([v.dir[0], 0, v.dir[2]])); }
-  else { M.k = .22; M.at = [H.P[0], H.P[1] - .2, H.P[2]]; }
+  else { M.k = .22 * (H.sc || 1); M.at = [H.P[0], H.P[1] - .2 * (H.sc || 1), H.P[2]]; }
   M.lbl = '';   // (its words go up again, over where it is now)
 }
 // our model, life size: on open floor ahead of you, room round it for its arms; its feet
@@ -9622,18 +9860,20 @@ function hxMovesTick() {
 function hxBig(on) {
   const H = HX.hold; HX.big = !!on && !!H; hxDrop('big'); if (H) H.sig = '';
   if (HX.mv) return hxMvPlace();   // (our model doing a file's moves: life size on the floor, or small again where you hold it)
-  const md = CUBEVR.outInfo && (CUBEVR.outInfo() || {}).kind === 'model';
-  if (!HX.big) { if (md && H) { CUBEVR.scale(.62); CUBEVR.top(false); CUBEVR.moveTo(H.P); } return; }
+  const md = /^(model|splat)$/.test((CUBEVR.outInfo && CUBEVR.outInfo() || {}).kind || '');
+  if (!HX.big) { HX.film = null; if (md && H) { CUBEVR.scale(.62 * (H.sc || 1)); CUBEVR.top(false); CUBEVR.moveTo(H.P); } return; }
+  if (HX.pano) return;   // (a 360° photo: all round you, see hxDraw)
   const v = room.view, e = v.eye, f = nrm([v.dir[0], 0, v.dir[2]]);
   if (md) {   // (a 3D model: 1.8 times as big, in front of you, no shelf or wall cutting through what you see of it; with no room for it, close
               //  to a shelf: as near as is easy on the eyes, drawn over the hall)
     const k = 1.8, r = .38 * k, d = r + .4, th = hxClearLeft(e, f, Math.atan2(r, d), false), g = [f[0] * Math.cos(th) - f[2] * Math.sin(th), 0, f[2] * Math.cos(th) + f[0] * Math.sin(th)], a = hxAhead(e, g, .1, 1.5, r + .4, [0, .3, -.3], r);   // (7 Dec 2026: clear of its tablet)
     CUBEVR.scale(k); CUBEVR.top(!a); CUBEVR.moveTo(a ? [a.x, e[1] - .3, a.z] : [e[0] + g[0] * d, e[1] - .3, e[2] + g[2] * d]); return; }
-  if (artPic(H.t)) {   // (a picture: 1.45 m off, or nearer and as big to the eye when a shelf or a wall is nearer)
+  const fm = !md && hxFilm();
+  if (fm || artPic(H.t)) {   // (a picture, or a film: 1.45 m off, or nearer and as big to the eye when a shelf or a wall is nearer)
     const th = hxClearLeft(e, f, Math.atan2(.575, 1.45), false), g = [f[0] * Math.cos(th) - f[2] * Math.sin(th), 0, f[2] * Math.cos(th) + f[0] * Math.sin(th)];   // (7 Dec 2026: clear of its tablet)
     const R = room.rooms[1], X = [-g[2], g[0]]; let d = 1.45;
     for (; d > .7; d -= .05) { const x = e[0] + g[0] * d, z = e[2] + g[2] * d, hw = .575 * d / 1.45; if (R && [0, 1, -1].every(q => hxRoomFor(R, x + X[0] * hw * q, z + X[1] * hw * q, .06))) break; }
-    hxBigPic(H.t, [e[0] + g[0] * d, e[1] + .05, e[2] + g[2] * d], d / 1.45);
+    const A = [e[0] + g[0] * d, e[1] + .05, e[2] + g[2] * d]; if (fm) hxBigFilm(fm, A, d / 1.45); else hxBigPic(H.t, A, d / 1.45);
   }
 }
 async function hxBigPic(t, A, sc = 1) {
@@ -9646,6 +9886,37 @@ async function hxBigPic(t, A, sc = 1) {
   if (!HX.big || !HX.hold || HX.hold.t !== t) { gl.deleteTexture(tex); return; }
   const asp = (pic.height || Hh) / (pic.width || W), w = (asp > 1 ? 1.15 / asp : 1.15) * sc;
   hxPanel('big', {Hc: 1024 * asp, tex}, A, w, () => hxBig(false));
+}
+// (22 Dec 2026) the sound or the film on the tablet of what you hold (its own player, on the page's card): played and stopped from the
+// headset's tablet too. A film the Family Guard is still checking, or holds, is never shown here
+const hxMedia = () => { const el = HX.hold && $cp.style.display === 'block' ? $cp.querySelector('audio,video') : null; return el && !el.classList.contains('fg-hold') ? el : null; };
+const hxFilm = () => { const el = hxMedia(); return el && el.tagName === 'VIDEO' && !el.classList.contains('fg-wait') && el.videoWidth > 0 ? el : null; };
+function hxBigFilm(el, A, sc) {   // VIEW BIG: a film on its own big screen in front of you, playing
+  const asp = el.videoHeight / el.videoWidth || .5625, w = (asp > 1 ? 1.15 / asp : 1.15) * sc, tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+  for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  hxPanel('big', {Hc: 1024 * asp, tex}, A, w, () => hxBig(false)); HX.film = {el, at: -1}; const p = el.play(); if (p && p.catch) p.catch(() => {});
+}
+function hxFilmTick() {   // (each new picture of the film, onto its screen)
+  const M = HX.film, pn = M && HX.panels.find(q => q.kind === 'big'); if (!M) return; if (!pn || !hxFilm()) { HX.film = null; if (HX.big) hxBig(false); return; }
+  if (M.el.readyState < 2 || M.el.currentTime === M.at) return; M.at = M.el.currentTime; gl.bindTexture(gl.TEXTURE_2D, pn.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, M.el); } catch (e) { HX.film = null; }
+}
+// (22 Dec 2026) a 360° photo (both of PANO's standards met): VIEW BIG puts you inside it. Clear only when the Family Guard said fine
+async function hxPanoAsk(H) {
+  const t = H.t; if (!t.art || !t.art.bytes || !/^image\/(jpeg|png|webp|avif)/i.test(t.art.ct || '') || !artPic(t)) return;
+  let R = null; try { R = await PANO.check('hx:' + t.id, {bytes: t.art.bytes, ct: t.art.ct}); } catch (e) {} if (!R || !R.ok || HX.hold !== H) return;
+  let img = null; try { img = await decodeArt(t.art); } catch (e) {} const done = () => { if (img && img.close) img.close(); }; if (!img) return;
+  const put = v => { if (v !== 'ok' || HX.hold !== H || !HX.s || (window.FamilyGuard && FamilyGuard.strict())) return done();
+    const w = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE), img.naturalWidth || img.width), c = document.createElement('canvas'); c.width = w; c.height = w / 2; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, w, w / 2); done();
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    HX.pano = {tex, yaw: Math.atan2(H.f[0], -H.f[2])}; if (HX.big) hxBig(true); };
+  if (!window.FamilyGuard) return put('ok'); const v = fgTile(t, img); if (v) put(v); else fgWhen(t, put);
+}
+let hxPP = null;
+function hxPanoDraw(E) {   // (the photo on the inside of a ball, you at its middle: as PANO draws it on the screen)
+  if (!hxPP) hxPP = prog(V + `out vec2 s;void main(){vec2 p=vec2(float((gl_VertexID&1)<<2)-1.,float((gl_VertexID&2)<<1)-1.);s=p;gl_Position=vec4(p,.99999,1.);}`, V + `in vec2 s;out vec4 o;uniform sampler2D t;uniform vec3 F,X,Y;uniform float yaw;
+void main(){vec3 d=normalize(F+X*s.x+Y*s.y);vec2 uv=vec2(.5+(atan(d.x,-d.z)-yaw)/6.28318530718,.5-asin(clamp(d.y,-1.,1.))/3.14159265359);vec2 gx=dFdx(uv),gy=dFdy(uv);gx.x-=floor(gx.x+.5);gy.x-=floor(gy.x+.5);o=vec4(textureGrad(t,uv,gx,gy).rgb,1.);}`);
+  const p = hxPP.p, u = k => hxPP.u[k] || (hxPP.u[k] = gl.getUniformLocation(p, k)); gl.useProgram(p); gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, HX.pano.tex);
+  gl.uniform1i(u('t'), 0); gl.uniform3fv(u('F'), E.sky.F); gl.uniform3fv(u('X'), E.sky.X); gl.uniform3fv(u('Y'), E.sky.Y); gl.uniform1f(u('yaw'), HX.pano.yaw); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.clear(gl.DEPTH_BUFFER_BIT);
 }
 // the number over a door: a number pad, to send that door to another block (as the screen's box: GO, a block either side, CLOSE)
 const HX_KP = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['−1', '0', '+1'], ['⌫', 'GO', 'CLOSE']];
@@ -9691,13 +9962,16 @@ function hxBmOpen() {
 }
 // each eye: what came out (or our model doing moves), the panels over everything
 function hxShowHeld(E, S, tn) {
-  CUBEVR.drawOut(E.VP, E.eye, tn, hxSee());
+  // (22 Dec 2026) the farthest first: each panel, what is out in front of you and your hands in their own places, so what is nearer to you
+  // is in front, as it looks to your two eyes. In AR your own hands show, so none are drawn
+  const e = E.eye, away = P => Math.hypot(P[0] - e[0], P[1] - e[1], P[2] - e[2]), M = hxOut(), HD = hxSee() ? [] : HX.hands || [], L = [];
+  if (M) L.push([away(M.P) - M.r * .5, () => CUBEVR.drawOut(E.VP, e, tn, hxSee(), E)]); if (HD.length) L.push([Math.min(...HD.map(H => away(H.P))), () => XRH.draw(gl, E.VP, e, HD)]);
   if (HX.mv) try { const M = HX.mv, k = M.k || 1, a = M.at;
     if (k === 1) BCH.draw([M.H], E.VP, E.eye, {rf: S.rf});
     else BCH.draw([M.H], mul(E.VP, [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, a[0] * (1 - k), a[1] * (1 - k), a[2] * (1 - k), 1]), [0, 1, 2].map(i => a[i] + (E.eye[i] - a[i]) / k), {rf: S.rf, fog: .034 * k});   // (small: drawn scaled about its feet)
   } catch (e) { HX.mv = null; }
-  if (HX.panels.length) { const e = E.eye, L = HX.panels.filter(pn => pn.P).map(pn => [pn, pn.kind === 'msg' ? -1 : Math.hypot(pn.P[0] - e[0], pn.P[1] - e[1], pn.P[2] - e[2])]).sort((a, b) => b[1] - a[1]);   // (7 Dec 2026: the nearer drawn over the farther, as your pointer picks the nearer; a message over all)
-    CUBEVR.quads(E.VP, L.map(([pn]) => ({P: pn.P, X: pn.X, Y: pn.Y, w: pn.w, h: pn.h, k: 3, col: [1, 1, 1, .97], tex: pn.tex, r: .012}))); }
+  for (const pn of HX.panels) if (pn.P) L.push([pn.kind === 'msg' ? -1 : away(pn.P), () => CUBEVR.quads(E.VP, [{P: pn.P, X: pn.X, Y: pn.Y, w: pn.w, h: pn.h, k: 3, col: [1, 1, 1, .97], tex: pn.tex, r: .012}])]);   // (7 Dec 2026: the nearer drawn over the farther, as your pointer picks the nearer; a message over all)
+  L.sort((a, b) => b[0] - a[0]); for (const q of L) q[1]();
 }
 // each eye: the ray from your hand, the ring round what it meets, a dot where it meets a panel
 function hxShowPoint(E) {
@@ -9705,6 +9979,7 @@ function hxShowPoint(E) {
   if (HX.hovPn) { len = HX.hovPn.t; col = [1, .85, .6, .85]; const n = HX.hovPn.pn.N, a = HX.hovPn.at; L.push({P: [a[0] + n[0] * .004, a[1] + n[1] * .004, a[2] + n[2] * .004], X: HX.hovPn.pn.X, Y: HX.hovPn.pn.Y, w: .02, h: .02, k: 5, col: [1, .82, .55, .95], r: .01}); }
   else if (HX.hov) { const c = hxHovC(HX.hov); if (c) { len = Math.max(.05, Math.hypot(c.c[0] - R.e[0], c.c[1] - R.e[1], c.c[2] - R.e[2]) - Math.min(c.w, c.h) * .3); col = [1, .8, .55, .8];
     const n = nrm(sub(E.eye, c.c)), X = nrm(crs([0, 1, 0], n)), Y = crs(n, X); L.push({P: c.c, X, Y, w: c.w, h: c.h, k: 2, col: [1, .72, .32, .95], r: Math.min(c.w, c.h) * .12}); } }
+  if (HX.fl && HX.fl.ok) { const to = HX.fl.to; len = Math.hypot(to[0] - R.e[0], to[1] - R.e[1], to[2] - R.e[2]); L.push({P: [to[0], .015, to[2]], X: [1, 0, 0], Y: [0, 0, -1], w: .6, h: .6, k: 6, col: [1, .69, .29, .8]}); }
   const end = [0, 1, 2].map(a => R.e[a] + R.d[a] * len), mid = [0, 1, 2].map(a => (R.e[a] + end[a]) / 2);
   L.unshift({P: mid, X: nrm(crs(R.d, nrm(sub(E.eye, mid)))), Y: R.d, w: .008, h: len, k: 4, col});
   CUBEVR.quads(E.VP, L);
@@ -9725,8 +10000,9 @@ function hxHand(fr, o, yOff) {
   const P = L && fr.getPose(L.gripSpace, HX.ref), V = fr.getViewerPose(HX.ref); let A = null;
   if (P && V && o.x != null) {
     const m = P.transform.matrix, h = V.transform.position, d = nrm([h.x - m[12], h.y - m[13], h.z - m[14]]), k = m[0] * d[0] + m[1] * d[1] + m[2] * d[2];
-    if (k > (HX.hm ? .25 : .55)) { const [ax, az] = hxRot(o.yaw, m[12] + d[0] * .03, m[14] + d[2] * .03); A = [o.x + ax, m[13] + .15 + yOff + hxLift(), o.z + az]; }
+    if (k > (HX.hm ? .48 : .66)) { const [ax, az] = hxRot(o.yaw, m[12] + d[0] * .03, m[14] + d[2] * .03); A = [o.x + ax, m[13] + .15 + yOff + hxLift(), o.z + az]; }
   }
+  if (XRH.holds('left')) { A = null; HX.hmOff = true; } else if (HX.hmOff) { if (!A) HX.hmOff = false; A = null; }   // (22 Dec 2026: gone once a page is picked from it, until your palm turns away and back; and while that hand holds something)
   if (A && !HX.hm) { HX.hm = true; hxHmShow(A); }
   else if (!A && HX.hm) { HX.hm = false; hxDrop('hm'); }
   if (A) { const pn = HX.panels.find(q => q.kind === 'hm'); if (pn) { pn.A = A; hxFace(pn, room.view.eye); } }
@@ -9747,7 +10023,7 @@ function hxHmDo(b, e) {
   if (b.id === 'gu') { $gub.click(); return hxHmShow(); }
   if (b.id === 'fam') { const f = document.getElementById('tf'); if (f && f.vr) f.vr(e); return hxHmShow(); }   // (as the shield's button: only a person's own press)
   if (b.id === 'cube') return hxCube();
-  hxPgOpen(b.id);
+  HX.hmOff = true; hxPgOpen(b.id);
 }
 // BACK TO THE CUBE: the hall lets the headset go, still open, and the art view's headset takes it, showing the cube (as its house
 // button does); where this browser has no art view, out of the headset and out to the cube
@@ -9936,8 +10212,13 @@ function hxMapPaint(x, x0, y0, S) {
   }
   x.textAlign = 'left'; x.textBaseline = 'middle';
   const dot = (h, c, r, fill) => { const [px, py] = at(h); x.lineWidth = 3; x.strokeStyle = c; x.beginPath(); x.arc(px, py, r, 0, 7); if (fill) { x.fillStyle = c; x.fill(); } x.stroke(); return [px, py]; };
-  for (const [h, n] of M.marks) { if (h > tip) continue; const [px, py] = dot(h, '#ffffff', 6); x.font = HXF(600, 17); x.fillStyle = 'rgba(255,255,255,.85)'; x.fillText(n, px + 11, py - 1); }
-  if (V.here >= 0) { const [px, py] = dot(V.here, '#3df5ff', 11); x.font = HXF(800, 17); x.fillStyle = '#3df5ff'; x.fillText('YOU ARE HERE', px + 16, py); }
+  // (22 Dec 2026: each name in a clear place by its dot, a thin line to it when it had to step away: near the middle they lay over one another)
+  const LB = [], put = (n, px, py, c, f) => { x.font = f; const w = x.measureText(n).width, H = 19; let b = null;
+    for (const dy of [0, 20, -20, 40, -40, 60, -60, 80, -80]) { for (const sd of [1, -1]) { const lx = sd > 0 ? px + (dy ? 24 : 12) : px - (dy ? 24 : 12) - w, ly = py - 1 + dy; if (lx < x0 + 4 || lx + w > x0 + S - 4 || ly < y0 + 12 || ly > y0 + S - 12) continue; if (LB.some(q => lx < q[2] + 4 && q[0] < lx + w + 4 && Math.abs(ly - q[1]) < H)) continue; b = [lx, ly, lx + w, dy, sd]; break; } if (b) break; }
+    if (!b) b = [px + 12, py - 1, px + 12 + w, 0, 1]; LB.push(b); if (b[3]) { x.lineWidth = 1.5; x.strokeStyle = c; x.beginPath(); x.moveTo(px, py); x.lineTo(b[4] > 0 ? b[0] - 4 : b[2] + 4, b[1]); x.stroke(); } x.fillStyle = c; x.fillText(n, b[0], b[1]); };   // map labels
+  for (const [h, n] of M.marks) if (h <= tip) { const [px, py] = at(h); LB.push([px - 7, py, px + 7]); } if (V.here >= 0) { const [px, py] = at(V.here); put('YOU ARE HERE', px + 4, py + 1, '#3df5ff', HXF(800, 17)); }
+  for (const [h, n] of M.marks) { if (h > tip) continue; const [px, py] = dot(h, '#ffffff', 6); put(n, px, py, 'rgba(255,255,255,.9)', HXF(600, 17)); }
+  if (V.here >= 0) dot(V.here, '#3df5ff', 11);
   if (V.sel >= 0 && V.sel !== V.here) dot(V.sel, '#ffd28c', 9, true);
   x.restore(); x.lineWidth = 3; x.strokeStyle = 'rgba(247,147,26,.5)'; x.strokeRect(x0 + 1.5, y0 + 1.5, S - 3, S - 3);
 }
@@ -10161,7 +10442,8 @@ function hxTagCv(V) {
 function hxPgInfo() {
   const G = HX.pg, D = ciData(G.tab), I = [{t: 'title', text: 'THE i LIST · ' + (D.where || '').toUpperCase()}];
   I.push({t: 'chips', fill: true, stick: true, items: [['keys', 'BUTTONS AND KEYS'], ['how', 'HOW TO']].map(([k, w]) => ({text: w, on: G.tab === k, act: () => { G.tab = k; G.n = 0; hxPgDraw(); }}))});
-  for (const S of D.sections) { I.push({t: 'h', text: String(S.t || '').toUpperCase()}); for (const r of S.rows || []) I.push({t: 'kv', k: r[0], v: r[1]}); for (const p of S.p || []) I.push({t: 'p', text: p}); }
+  for (const S of D.sections.slice().sort((a, b) => (b.hx || 0) - (a.hx || 0))) { I.push({t: 'h', text: String(S.t || '').toUpperCase()});   // (22 Dec 2026: in a headset, the headset's own part first)
+    for (const r of S.rows || []) I.push({t: 'kv', k: r[0], v: r[1]}); for (const p of S.p || []) I.push({t: 'p', text: p}); }
   return I;
 }
 
@@ -18676,11 +18958,18 @@ o=vec4(c,1.);}`;
       if (X && X.mode === 'cube') { const t = X.selT; close(); try { if (FEED.on()) FEED.close(false, true); } catch (e) {} try { if (t && inst.includes(t)) select(t); } catch (e) {} return; }   // (out of the headset at the cube: the cube on screen, the card of what you picked up)
       if (X) { for (const q of X.panels) if (q.tex && (q.kind === 'facts' || q.kind === 'kp')) gl.deleteTexture(q.tex); if (X.sayP) gl.deleteTexture(X.sayP.tex); if (X.slots) for (const o of Object.values(X.slots)) if (o.t instanceof WebGLTexture) gl.deleteTexture(o.t); } const p = A.sel; A.sel = null; if (A.on) { if (p) pick(p); lastT = 0; A.raf = requestAnimationFrame(screenLoop); } });
     s.addEventListener('selectstart', e => xrSel(e, 'start')); s.addEventListener('selectend', e => xrSel(e, 'end')); s.addEventListener('select', e => xrSel(e, 'tap'));
+    XRH.end(); s.addEventListener('squeezestart', e => xrGrab(e, 'sq')); s.addEventListener('squeezeend', e => XRH.drop(e.inputSource));   // (22 Dec 2026: your hands take hold of what is out, see XRH)
     s.requestAnimationFrame(xrFrame);
   }
   const rayOf = (fr, src) => { const P = fr.getPose(src.targetRaySpace, A.xr.ref); if (!P) return null; const m = P.transform.matrix; return {o: [m[12], m[13], m[14]], d: [-m[8], -m[9], -m[10]]}; };
+  function xrGrab(e, how) {
+    const X = A.xr; if (!X || !X.C || X.mode !== 'cube' || !CUBEVR.modelOn()) return false; const H = (X.hands || []).find(h => h.src === e.inputSource), R = rayOf(e.frame, e.inputSource), M = CUBEVR.pose(); if (!H || !R || !M) return false;
+    if (XRH.moving) return XRH.grab(H, how); if (how === 'tr' && X.panels.some(pn => pn.kind !== 'board' && pn.kind !== 'fw' && pn.kind !== 'blk' && pn.kind !== 'blkf' && pn.kind !== 'say' && panelHit(pn, R))) return false;
+    return XRH.reach(H, M) || CUBEVR.modelHit(R.o, R.d) ? XRH.grab(H, how) : false;
+  }
   function xrSel(e, how) {
     const X = A.xr; if (!X || !X.C) return; const R = rayOf(e.frame, e.inputSource); if (!R) return;
+    if (how === 'start' && xrGrab(e, 'tr')) { X.hold = null; return; } if (how === 'end') XRH.drop(e.inputSource); if (how === 'tap' && XRH.took(e.inputSource)) return;
     const outOn = X.mode === 'cube' && CUBEVR.modelOn();
     const onRow = X.mode === 'cube' && X.panels.some(pn => (pn.kind === 'blk' || pn.kind === 'fw') && panelHit(pn, R));
     if (how === 'start') { X.hold = {src: e.inputSource, az: Math.atan2(R.d[0], -R.d[2]), spin0: A.spin, yaw0: X.mode === 'cube' ? CUBEVR.yaw : 0, out: outOn && !onRow, spin1: outOn ? CUBEVR.spin : 0, row: onRow ? X.rowOff : null, moved: false}; if (outOn && !onRow) CUBEVR.hold(true); return; }
@@ -19111,12 +19400,23 @@ o=vec4(c,1.);}`;
   // that model (its type asked of ordinals.com once, for the first delegate in it)
   async function modelIn(t) {
     const ins = t.ins || [], ids = t.ordIds || []; let dg = false;
+    if (t.vox && t.mdl) { const i = t.mdlI || 0, k = ins.findIndex(e => e.i === i); return {id: k >= 0 && ids[k] || t.id + 'i' + i, ct: 'model/x-vox', bytes: t.mdl}; }   // (22 Dec 2026: a voxel model, see VOX)
+    if (t.spl) { const i = t.splI || 0, k = ins.findIndex(e => e.i === i); return {id: k >= 0 && ids[k] || t.id + 'i' + i, ct: 'splat', bytes: t.spl, spl: true}; }   // (and a 3D splat, see SPL)
     for (let k = 0; k < ins.length; k++) {
       const e = ins[k], ct = String(e.ct || '').split(';')[0].trim().toLowerCase();
       if (MODEL.test(ct)) return {id: ids[k] || t.id + 'i' + e.i, ct, bytes: t.mdl || null};
       if (e.del && e.dg && !dg) { dg = true; const m = await galGet('/r/inscription/' + e.dg), c2 = String(m && m.content_type || '').split(';')[0].trim().toLowerCase(); if (MODEL.test(c2)) return {id: e.dg, ct: c2, bytes: null}; }
     }
     return null;
+  }
+  // (22 Dec 2026) a 3D splat for a headset: read, seen by the Family Guard from its 6 sides (as on the screen), then out in front of you
+  async function splatIn(M, set, live, force) {
+    const K = await splKind(M.id, M.bytes), sp = K && K.sp; if (!live()) return; if (!sp) return set(''); if (sp.why) return set('a 3D splat: not drawn here (' + sp.why + ')');
+    if (CUBEVR.quest && sp.n > 400000) return set('a 3D splat, too big to stand here (' + fmt(sp.n) + ' splats)');
+    if (!force) set('checking it first…'); const v = await SPL.verdict(M.id, sp); if (!live()) return;
+    if (v === 'adult') return set('hidden: it may be adult (18+)');
+    if (!A.showOk.has(M.id) && (v !== 'ok' || (window.FamilyGuard && FamilyGuard.strict()))) return set(v !== 'ok' ? 'hidden: it could not be checked' : 'hidden: Family mode is on', true, M.id);
+    CUBEVR.splat(sp); set('');
   }
   // a model's file, read for drawing: one that moves by itself as the hall plays it; else still, with its full materials
   async function modelFrom(u8) {
@@ -19135,13 +19435,13 @@ o=vec4(c,1.);}`;
     const X = A.xr; if (!X || !t) return; const my = X.mdlAsk = (X.mdlAsk || 0) + 1, live = () => A.xr === X && X.mdlAsk === my && X.selT === t && X.mode === 'cube';
     const set = (line, btn, id) => { if (!live()) return; X.mdlSt = line ? {line, btn: !!btn, id} : null; cubeFacts(X.factsR); };
     let M = null; try { M = await modelIn(t); } catch (e) {} if (!live() || !M) return;
-    let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…');
+    let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…'); if (M.spl) return splatIn(M, set, live, force).catch(() => set('its file could not be read just now'));
     try {
-      const K = await mdlKind(id); if (!live()) return;
+      const K = M.bytes && t.art && t.art.mdl ? {} : await mdlKind(id);   // (read with its block and drawn already: nothing to ask) if (!live()) return;
       if (K && K.empty) return set('a 3D file with no shape in it');
       if (K && K.ptr) { id = K.ptr.id; ct = String(K.ptr.ct || '').split(';')[0].trim().toLowerCase(); bytes = null; if (!MODEL.test(ct)) return set('it points to a file that is not a 3D model'); }
       if (!force) set('checking it first…');
-      const v = window.FamilyGuard ? await mdlVerdict(id, ct) : /^model\/(stl|obj)\b/.test(ct) ? 'ok' : 'unchecked'; if (!live()) return;
+      const v = window.FamilyGuard ? await mdlVerdict(id, ct, bytes || undefined) : /^model\/(stl|obj)\b/.test(ct) ? 'ok' : 'unchecked'; if (!live()) return;
       if (v === 'adult') return set('hidden: it may be adult (18+)');
       if (!A.showOk.has(id) && (v !== 'ok' || (window.FamilyGuard && FamilyGuard.strict()))) return set(v !== 'ok' ? 'hidden: it could not be checked' : 'hidden: Family mode is on', true, id);
       set('reading it…');
@@ -19163,7 +19463,7 @@ o=vec4(c,1.);}`;
     { const y = Math.atan2(fw[0], -fw[2]); if (X.anch == null) X.anch = y; else { let d = y - X.anch; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .7) X.anch += d - Math.sign(d) * .7; else if (X.mode !== 'cube' && fw[1] < -.3 && Math.abs(d) > .1 && !X.hold && !X.panels.some(q => q.kind === 'kp')) X.anch += d * Math.min(1, (t - (X.anchT || t)) / 1000 * 4); } X.anchT = t; }   // (4 Dec 2026: the console used to rest up to 40 degrees to one side after you had looked round; now, when you look down for it, it comes round to the front)
     const yw = Math.atan2(fw[0], -fw[2]); if (X.lastYaw == null) X.yawAcc = yw; else { let d = yw - X.lastYaw; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; X.yawAcc += d; } X.lastYaw = yw; A.yaw = X.yawAcc; X.look = yw;
     if (X.toCube) { X.toCube = false; swap(); }   // (from a hall's headset, BACK TO THE CUBE: the cube, in front of you)
-    X.rays = []; X.rayRs = [];
+    X.rays = []; X.rayRs = []; X.hands = XRH.read(fr, X.s.inputSources, X.ref, {yaw: 0, x: 0, y: 0, z: 0}); XRH.tick(X.hands, head); if (X.ar) X.hands.forEach(H => { H.J = null; });   // (22 Dec 2026: your hands; in AR your own show)
     for (const src of X.s.inputSources) {
       const R = rayOf(fr, src); if (!R) continue; R.src = src; X.rayRs.push(R);
       if (X.hold && X.hold.src === src) { const az = Math.atan2(R.d[0], -R.d[2]); let d = az - X.hold.az; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > .03) X.hold.moved = true; if (X.mode === 'cube') { if (X.hold.row != null) X.rowOff = X.rowTo = X.hold.row - d / ROW_STEP; else if (X.hold.out && CUBEVR.modelOn()) CUBEVR.spin = X.hold.spin1 + d * 2.5; else if (!X.hold.out) CUBEVR.yaw = X.hold.yaw0 - d * 2.5; } else { A.spin = X.hold.spin0 - d * 2.5; if (X.hold.moved && A.sel) unpick(); } }
@@ -19186,7 +19486,8 @@ o=vec4(c,1.);}`;
     X.panels = X.back.concat(X.panels);
     try { X.panels.push(conPanel(t)); } catch (e) {}
     if (typeof CUBEVR !== 'undefined') X.panels.push(homePanel(t));
-    if (X.mode === 'cube' && mode === 'block' && want >= 0 && (!cur || cur.height !== want)) {   // (4 Dec 2026: while the cube is opening a block, it says so in front of you, for up to a minute)
+    if (X.mode === 'cube' && mode === 'block' && want >= 0 && (!cur || cur.height !== want || (shown.length && shown !== cur.txs))) {   // (22 Dec 2026: and back from a hall, while its block is still being laid out as the cube: what stands there until then is the block before it)
+        // (4 Dec 2026: while the cube is opening a block, it says so in front of you, for up to a minute)
       if (!X.busyT) X.busyT = t;
       if (t - X.busyT < 60000) try { const tex = slotCv('busy', 'b' + want, 1024, 170, (x, W, H) => { x.strokeStyle = 'rgba(247,147,26,.55)'; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd29a'; x.font = '700 46px ' + MONO; x.fillText('OPENING BLOCK ' + fmt(want), W / 2, H / 2 + 2); }, false, true);
         X.panels.push(Object.assign(panelAt(CUBEVR.facing(X.C), .02, 1.4, .8, .8 * 170 / 1024), {kind: 'say', tex})); } catch (e) {}
@@ -19195,8 +19496,9 @@ o=vec4(c,1.);}`;
     sharpGuard(t);
     const L = fr.session.renderState.baseLayer, views = pose.views.map((v, k) => { const vp = L.getViewport(v); return {fb: L.framebuffer, vp: [vp.x, vp.y, vp.width, vp.height], Pm: Array.from(v.projectionMatrix), V: Array.from(v.transform.inverse.matrix), eye: [v.transform.position.x, v.transform.position.y, v.transform.position.z], clear: k === 0, floor: X.floorY}; });
     if (views[0]) X.eyePx = [views[0].vp[2], views[0].vp[3]]; X.pxScale = L.scaleUsed || 1;
-    if (X.mode === 'cube') { try { CUBEVR.draw(views, X.panels, X.rays, X.ar, X.over); } catch (e) { frameErr(e); } return; }
+    if (X.mode === 'cube') { try { CUBEVR.draw(views, X.panels, X.rays, X.ar, X.over, X.hands); } catch (e) { frameErr(e); } return; }
     frameDraw(views, X.C, [yw, Math.asin(Math.max(-1, Math.min(1, fw[1])))], X.ar);
+    if (!X.ar) try { gl.bindFramebuffer(gl.FRAMEBUFFER, L.framebuffer); gl.disable(gl.SCISSOR_TEST); for (const v of views) { gl.viewport(...v.vp); gl.enable(gl.SCISSOR_TEST); gl.scissor(...v.vp); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.SCISSOR_TEST); XRH.draw(gl, mul(v.Pm, v.V), v.eye, X.hands); } } catch (er) { frameErr(er); }
   }
   // (30 Nov 2026, bitmap22: "quest 3 needs to be sharp 1440p min") the headset draws at its screens' full resolution; if over three seconds
   // more than a quarter of the frames come late, or fewer than half the frames come at all, twice running (so one hiccup is not enough;
@@ -19238,7 +19540,7 @@ o=vec4(c,1.);}`;
       picked: A.sel ? {n: A.sel.n, rows: Object.fromEntries(rows(A.sel)), links: links(A.sel).map(([a, u]) => ({name: a.replace(/\s*↗$/, ''), url: new URL(u, location.href).href}))} : null};
   }
   return {open, close, on: () => A.on, load: h => { if (A.on) start(h); }, ready: () => A.ready, info, unpick, repick: () => { if (A.on && A.sel && !A.xr) pick(A.sel); }, holo: () => A.sel ? holoGo(A.sel) : Promise.resolve(false), holoCan: () => !!(A.on && A.sel && holoCan(A.sel)),
-    vr: {factsCard, canvasPanel, modelIn, modelFrom, MODEL, shown: id => A.showOk.has(id), allow: id => A.showOk.add(id),   // (6 Dec 2026: the halls in a headset use these too)
+    vr: {factsCard, canvasPanel, modelIn, modelFrom, splatIn, MODEL, shown: id => A.showOk.has(id), allow: id => A.showOk.add(id),   // (6 Dec 2026: the halls in a headset use these too)
       cube: (h, s) => { if (A.xr || !open(h)) return false; xrStart('immersive-vr', s, true); return true; }},   // (a hall's headset, BACK TO THE CUBE: its session, the cube)
     pick: n => { const p = A.byN.get(Math.round(+n)); if (!A.on || !p) return false; face(p); pick(p); return true; },
     // (8 Dec 2026) the shield switched: the picked parcel asked again (on the screen, picked again; in a headset, put out again where it
@@ -24554,12 +24856,15 @@ function ciData(tab) {
         .concat(w === 'room' ? [['click the number over a door', 'send that door to another block']] : [])
         .concat([['[T]', 'the tablet: search and fast travel'], ['[M]', 'the map: every block, you are here'], ['[Esc]', 'put back what you hold, or close a box']])});
       const gw = w === 'garden' || w === 'club';   // (6 Dec 2026, VR step 7: the garden and the club in a headset too)
-      if (HX.ok) S.push({t: HX.okAR ? 'in a headset (VR, AR)' : 'in a headset (VR)', rows: [['your own steps, your head', gw ? 'walk and look round (the hedges and walls still stop you)' : 'walk and look round (the walls still stop you)'], ['left stick', 'walk where you look'],
-        ['right stick: a flick left or right', 'turn 30°'], ['right stick: push forward, point, let go', gw ? 'be there' : 'be there (into the next hall too, through its doorway)'], ['settings: VR MOVING', 'both, the stick, or teleport']]
+      if (HX.ok) S.push({hx: 1, t: HX.okAR ? 'in a headset (VR, AR)' : 'in a headset (VR)', rows: [['your own steps, your head', gw ? 'walk and look round (the hedges and walls still stop you)' : 'walk and look round (the walls still stop you)'], ['left stick', 'walk where you look'],
+        ['right stick: a flick left or right', 'turn 30°'], ['right stick: push forward, point, let go', gw ? 'be there' : 'be there (into the next hall too, through its doorway)'], ['settings: VR MOVING', 'both, the stick, or teleport'], ['bare hands (no controllers)', 'point and pinch, as the trigger; a pinch at the floor, and you are there']]
         .concat(gw ? [['point at a thing and pull the trigger', 'use it, as [E] does: a seat, the bar and your pint (in your right hand), ' + (w === 'garden' ? 'the pool, the swing, the hammock, the paper on the bench, your bitmap in its case (back the way you came)' : 'the jukebox, the light switch, the terminal, a frame, the photo wall, the show stand, the door')],
           ['the games: point and pull the trigger', w === 'garden' ? 'chess: a piece, then a square; ping-pong: pick up a bat, and it is in your right hand (move your hand to the ball; where you point, your return goes); cornhole: pick up a bag, point where it should land' : 'darts: at the line, point at the board; draughts: sitting, a piece, then a square; four in a row: sitting, a column'],
           ['a crewmate asks you to play', 'the question floats in front of you: point at YES or NO'], ['the menu over your left hand, in a game', 'GIVE UP, then once more to be sure']] : [
         ['point (either hand) and pull the trigger', 'on a parcel: hold it, its tablet floating beside it (its buttons: point and pull); at nothing: put it back'],
+        ['the grip, or the trigger held, on what you hold', 'take hold of it: move it, turn it any way round; take it in both hands and pull them apart, and it grows'],
+        ['the grip on a parcel on its shelf', 'it comes into your hand (reach for it, or point at it); let go by its own place, it goes back'],
+        ['VIEW BIG', 'a picture or a film on a big screen; a 3D model or scan, bigger; a 360\u00b0 photo, all round you'],
       ].concat(w === 'room' ? [['the trigger on a door\'s number', 'a number pad: send that door to another block'], ['the trigger on the bitmap sign', 'what is built on it']] : [])).concat([
         ['turn your left wrist up (its palm to you)', 'the menu over your hand (point at it with your right hand): search and fast travel, the map, sound, Family mode, settings, this list, back to the cube'],
         ['the menu, playing together: PEOPLE · CHAT · EMOTES', 'your crew (mute them, or go to them), the chat (read it; say something on its keys), and the emotes'],
@@ -26349,7 +26654,7 @@ window.AgentKit = window.AgentKit || (() => {
         const A = gd.asked.find(x => !id || x.from === id), why = gdAnswer(!!yes, id); if (why) return {ok: false, error: why};
         return {ok: true, answered: yes ? 'yes' : 'no', to: {untrusted: A ? A.name : ''}, then: yes && A ? 'goTo({place: "' + gdAskGo()[A.g] + '"}) to play ' + gdAskG()[A.g] : 'nothing more'}; }},
     /* ---- the club's and the how-to's tools (from cl_kit.txt) ---- */
-    {name: 'vr', ro: true, does: 'The halls in a headset (the common room, the bitmap garden and the clubs too, their games played by pointing and pulling the trigger; ping-pong\u2019s bat in the right hand): whether this device can walk them in VR, whether it can also show a hall in the person\u2019s own room (AR: the shelves and parcels on their own floor, the walls, ceiling and sky see-through; the common room drawn whole), whether a person is in a headset now and whether in AR, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there, whether it is VIEW BIG, what is floating in front of them, whether the menu over their left hand is up and which of its pages is open (search and fast travel, the map, settings, the i list; playing together: people, the chat, the emotes). A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, arSupported, on, ar, moving, holding, big, menu, page, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"arSupported":{"type":"boolean"},"on":{"type":"boolean"},"ar":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"big":{"type":"boolean"},"menu":{"type":"boolean"},"page":{},"showing":{"type":"array"}}},
+    {name: 'vr', ro: true, does: 'The halls in a headset (the common room, the bitmap garden and the clubs too, their games played by pointing and pulling the trigger; ping-pong\u2019s bat in the right hand): whether this device can walk them in VR, whether it can also show a hall in the person\u2019s own room (AR: the shelves and parcels on their own floor, the walls, ceiling and sky see-through; the common room drawn whole), whether a person is in a headset now and whether in AR, how they move there (settings, VR moving: both, the stick, or teleport), what they hold there (they can take hold of it, turn it and stretch it with their own hands), whether it is VIEW BIG (a 360\\u00b0 photo: all round them), what is floating in front of them, whether the menu over their left hand is up and which of its pages is open (search and fast travel, the map, settings, the i list; playing together: people, the chat, the emotes). A headset is a person\u2019s own: an agent cannot start, see through or steer one. Gives back {ok, supported, arSupported, on, ar, moving, holding, big, menu, page, showing}.', out: {"type":"object","properties":{"ok":{"type":"boolean"},"supported":{"type":"boolean"},"arSupported":{"type":"boolean"},"on":{"type":"boolean"},"ar":{"type":"boolean"},"moving":{"type":"string"},"holding":{},"big":{"type":"boolean"},"menu":{"type":"boolean"},"page":{},"showing":{"type":"array"}}},
       run: () => ({ok: true, supported: !!HX.ok, arSupported: !!HX.okAR, on: !!HX.s, ar: !!(HX.s && HX.ar), moving: SET.vrMove || 'both', holding: HX.s && HX.hold ? HX.hold.t.id || null : null, big: !!(HX.s && HX.hold && HX.big), menu: !!(HX.s && HX.hm), page: HX.s && HX.pg ? ({sr: 'search and fast travel', map: 'the map', set: 'settings', ci: 'the i list', pp: 'people', ch: 'the chat', em: 'the emotes', cmd: 'a box the screen opened (the big screen, the jukebox, a display floor base)', clw: 'a reading window', wp: 'the Bitcoin whitepaper', gf: 'the gifts to Satoshi', ask: 'asking to play: a crewmate asking you (yes or no), or you choosing a game for them'})[HX.pg.id] : null, showing: HX.s ? HX.panels.filter(p => !p.noHit).map(p => ({card: 'its card', btns: 'its tablet buttons', kp: 'a door\u2019s number pad', bm: 'the bitmap sign\u2019s card', big: 'its picture, big', hm: 'the menu over the left hand', pg: 'a page from that menu'})[p.kind] || p.kind) : []})},
     {name: 'controls', ro: true, does: 'The list a person sees behind the i button (top left, on a computer): the buttons and keys for where you are now, and how to: staying safe, who is who (people, AI agents, NPCs), muting, the wallet (read only), getting into the bitmap garden and the clubs, the display floor (for show only: nothing is bought, sold, traded or priced here), and the block halls. You play with these kit tools, not keys. Gives back {ok, where, page, sections[{title, rows[…]}], forAgents, credits, followOnX} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"page":{},"sections":{"type":"array","items":{"type":"object","properties":{"title":{},"rows":{"type":"array"}}}},"forAgents":{},"credits":{},"followOnX":{},"error":{"type":"string"}}}, args: [{name: 'page', does: '"keys" (the default) or "how to"'}],
       run: ({page}) => { const D = ciData(/how/i.test(String(page || '')) ? 'how' : 'keys'); return {ok: true, where: D.where, page: /how/i.test(String(page || '')) ? 'how to' : 'buttons and keys', sections: D.sections.map(s => Object.assign({title: s.t}, s.rows ? {rows: s.rows.map(([k, d]) => ({what: k.replace(/\[([^\]]+)\]/g, '$1'), does: d.replace(/\[([^\]]+)\]/g, '$1')}))} : {}, s.p ? {text: s.p.map(t => t.replace(/\[([^\]]+)\]/g, '$1'))} : {}, s.warn ? {warning: s.warn} : {})), forAgents: 'you act with the kit tools (look, goTo, use, ...), not keys or the mouse', credits: CI_BLOG, followOnX: CI_X}; }},
