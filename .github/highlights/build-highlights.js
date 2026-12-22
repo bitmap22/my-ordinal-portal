@@ -212,11 +212,15 @@ async function main() {
   }
 
 
-  /* ---------- Hall Visits: yesterday's totals, from its own saved day (13 Dec 2026: its card had no fact and no line) ---------- */
+  /* ---------- Hall Visits: the last 7 saved days added up, from the counter's own days (13 Dec 2026: its card had no fact and no line;
+     22 Dec 2026, bitmap22: "show the week instead": a quiet day read "0 walks by people"). A week with no visit at all makes no new
+     fact: the last one is kept, with its own date ---------- */
   await fact('hall-visits.html', 'Hall Visits', async () => {
-    const r = await T.hallVisits({day: D}), t = r && r.btc && r.btc.totals; if (!t || !t.walks) throw new Error('Hall Visits for ' + D + ' is not saved yet');
-    const pa = o => ((o && o.person) || 0) + ((o && o.agent) || 0);
-    return {text: 'On ' + Dw + ', visitors walked into ' + n0(t.blocks || 0) + ' block' + (t.blocks === 1 ? '' : 's') + ' in Agent Blockhall: ' + n0(t.walks.person || 0) + ' walk' + (t.walks.person === 1 ? '' : 's') + ' by people and ' + n0(t.walks.agent || 0) + ' by AI agents, and parcels were picked up ' + n0(pa(t.holds)) + ' time' + (pa(t.holds) === 1 ? '' : 's') + '.',
+    const r = await T.hallVisits(), from = new Date(Date.parse(D + 'T00:00:00Z') - 6 * 864e5).toISOString().slice(0, 10);
+    const L = ((r && r.days) || []).filter(x => x.day >= from && x.day <= D && x.btc && x.btc.walks); if (!L.some(x => x.day === D)) throw new Error('Hall Visits for ' + D + ' is not saved yet');
+    const add = (k, w) => L.reduce((n, x) => n + ((x.btc[k] && x.btc[k][w]) || 0), 0), ag = add('walks', 'agent'), walks = add('walks', 'person') + ag, held = add('holds', 'person') + add('holds', 'agent');
+    if (!walks) throw new Error('no visits in the 7 days to ' + D);
+    return {text: 'In the ' + L.length + ' days to ' + Dw + ', visitors walked into halls in Agent Blockhall ' + n0(walks) + ' time' + (walks === 1 ? '' : 's') + ' and picked up ' + n0(held) + ' parcel' + (held === 1 ? '' : 's') + '.' + (ag ? ' AI agents made ' + n0(ag) + ' of those walks.' : ''),
       link: PORTAL + 'hall-visits.html', linkText: 'See what they looked at', period: D};
   });
 

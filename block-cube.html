@@ -12464,7 +12464,8 @@ function zzzShow(t) {
    numbered keys (0 a gallery's list, 1 the title and traits, 2 a gallery's packed transaction ids), a key it does not know skipped;
    a trait's name may come only once, and its value is true/false, a whole number, null or text. Anything out of place anywhere
    means no properties at all, as in ord (Properties::from_cbor gives back the empty default). Tag 19 says how they are squashed:
-   "br" (Brotli) can't be opened in a browser (no browser's DecompressionStream does Brotli), anything else means none.
+   "br" (Brotli) is opened with Google's own decoder (vendor/brotli), loaded only when one is met (22 Dec 2026, bitmap22: no browser
+   opens Brotli by itself, so these were ordinals.com's reading alone); anything else means none.
    Two sources, so truth is truth: the inscription's own bytes (kept from its block's read, else its transaction from ord's on-chain
    /r/tx), and ordinals.com's own reading (ord is the reference). The words are the inscriber's own: shown tidied by the Family
    Guard's word list, and to agents as untrusted text (they are on the card). A gallery's list is not shown (for later). */
@@ -12546,7 +12547,19 @@ function txPayloads(b) {
   }
   return out;
 }
-const propsOf = e => !e || e.pr === undefined ? undefined : e.pr === null ? {none: true} : e.pr === 0 ? {big: true} : e.pe !== null ? (e.pe === 'br' ? {squashed: true} : {none: true}) : (ordProps(e.pr) || {none: true});
+const propsOf = e => !e || e.pr === undefined ? undefined : e.pr === null ? {none: true} : e.pr === 0 ? {big: true} : e.pe !== null ? (e.pe === 'br' ? {squashed: true, b: e.pr} : {none: true}) : (ordProps(e.pr) || {none: true});
+// squashed ones, opened as ord opens them (its inscription.rs, properties_cbor): at most 30 times their squashed size and 4,000,000
+// bytes; broken, or more than that, means none. The decoder only unpacks bytes: nothing from the inscription runs
+let brP = null;
+function brDecoder() {
+  if (brP) return brP;
+  const onSite = /(^|\.)github\.io$|(^|\.)ordportal\.com$/.test(location.hostname), url = new URL((onSite ? (/\/test\//.test(location.pathname) ? '../' : '/') : 'https://ordportal.com/') + 'vendor/brotli/decode.min.js', location.href).href;   // (as the Family Guard finds its files)
+  return brP = import(url).then(m => { if (typeof m.BrotliDecode !== 'function') throw new Error('no decoder'); return m.BrotliDecode; }).catch(e => { brP = null; throw e; });
+}
+async function propsOpen(b) {
+  let f; try { f = await brDecoder(); } catch (e) { return {squashed: true}; }   // (its decoder did not come: said so, never shown as none)
+  try { const max = Math.min(b.length * 30, 4e6), o = f(new Int8Array(b.buffer, b.byteOffset, b.length), {maxOutput: max}); return o.length > max ? {none: true} : ordProps(new Uint8Array(o.buffer, o.byteOffset, o.length)) || {none: true}; } catch (e) { return {none: true}; }
+}
 const propsJson = j => { const A = j && j.attributes; if (!A || typeof A !== 'object') return {none: true}; const tr = A.traits && typeof A.traits === 'object' ? Object.entries(A.traits) : []; return typeof A.title === 'string' || tr.length ? {title: typeof A.title === 'string' ? A.title : null, traits: tr} : {none: true}; };
 const traitWord = v => v === null ? 'null' : String(v);   // (as ord writes them: true, false, a number, null, the text)
 const propsSame = (a, b) => { if ((a.title || null) !== (b.title || null) || a.traits.length !== b.traits.length) return false; const m = new Map(b.traits.map(([k, v]) => [k, typeof v === 'bigint' ? String(Number(v)) : String(v)])); return a.traits.every(([k, v]) => m.get(k) === (typeof v === 'bigint' ? String(Number(v)) : String(v))); };
@@ -12599,6 +12612,7 @@ function propsFor(t, id, len) {
       const hex = await (await ordFetch('/r/tx/' + id.slice(0, 64), 20000)).json(), pays = txPayloads(hexB(String(hex))), pay = pays[+id.slice(65)];
       if (pay) own = propsOf(payProps(pay));
     } catch (er) {}
+    if (own && own.squashed) own = await propsOpen(own.b);
     let ord;   // ordinals.com's reading: asked only when there is something to check, or nothing could be read here
     const ask = !(own && own.none);
     if (ask) try { const j = await ordPropsPage(id); if (j && j.id === id) ord = propsJson(j.properties); } catch (er) { try { const j = await ordJson('/inscription/' + id); if (j && j.id === id) ord = propsJson(j.properties); } catch (e2) {} }
@@ -12607,9 +12621,9 @@ function propsFor(t, id, len) {
     const again = ask && ord === undefined;   // (ordinals.com did not answer: shown as it is, and asked again the next time it is picked up)
     if (found && ord && !ord.none && propsSame(own, ord)) { P = own; from = 'read from its own bytes · ordinals.com agrees'; }
     else if (found && ord === undefined) { P = own; from = 'read from its own bytes (ordinals.com did not answer)'; }
-    else if (ord && !ord.none) { P = ord; from = found ? 'ordinals.com’s reading (its bytes read differently here)' : own && own.squashed ? 'ordinals.com’s reading (squashed with Brotli, which a browser can’t open)' : own && own.big ? 'ordinals.com’s reading (too big to read here)' : 'ordinals.com’s reading'; }
+    else if (ord && !ord.none) { P = ord; from = found ? 'ordinals.com’s reading (its bytes read differently here)' : own && own.squashed ? 'ordinals.com’s reading (squashed, and it could not be opened here just now)' : own && own.big ? 'ordinals.com’s reading (too big to read here)' : 'ordinals.com’s reading'; }
     else if (found && ord && ord.none) { P = null; from = ''; }   // (ord finds none: none)
-    else if (own && (own.squashed || own.big)) return {rows: [['title and traits', 'it has them, ' + (own.squashed ? 'squashed with Brotli (a browser can’t open that)' : 'too big to read here') + ' · ordinals.com did not answer: try again later']], title: null, traits: [], from: '', again};   // (there, but not readable now: never shown as none)
+    else if (own && (own.squashed || own.big)) return {rows: [['title and traits', 'it has them, ' + (own.squashed ? 'squashed, and it could not be opened here just now' : 'too big to read here') + ' · ordinals.com did not answer: try again later']], title: null, traits: [], from: '', again};   // (there, but not readable now: never shown as none)
     if (!P) return {rows: [], title: null, traits: [], from: '', again};
     if (window.FamilyGuard && FamilyGuard.loadWords) try { await FamilyGuard.loadWords(); } catch (er) {}
     const tidy = s => { s = String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim(); return window.FamilyGuard && FamilyGuard.tidy ? FamilyGuard.tidy(s) : s; };
@@ -24594,7 +24608,7 @@ function ciData(tab) {
     ['a plain box', 'an ordinary transaction, or a kind with no picture or words of its own']]});
   S.push({t: 'the standards: what each does, and what is shown here', rows: [
     ['Ordinals inscriptions', 'any file written into Bitcoin. Here: pictures, words, 3D models, sound and films are shown; web pages and code are never run (they link to their own page)'],
-    ['titles and traits (ord)', 'since ord 0.24 an inscription can carry its own title and traits (like background: blue) inside it. Here: on its tablet and in the feed\'s facts, read from its own bytes as ord reads them and checked with ordinals.com; squashed ones (Brotli, which a browser can\'t open) are ordinals.com\'s reading. The words are the inscriber\'s own, tidied by the Family Guard. Not yet: a gallery\'s list (ord galleries)'],
+    ['titles and traits (ord)', 'since ord 0.24 an inscription can carry its own title and traits (like background: blue) inside it. Here: on its tablet and in the feed\'s facts, read from its own bytes as ord reads them and checked with ordinals.com; squashed ones (Brotli) are opened first, as ord opens them. The words are the inscriber\'s own, tidied by the Family Guard. Not yet: a gallery\'s list (ord galleries)'],
     ['BRC-20', 'tokens written as small text notes (deploy, mint, transfer). Here: each note, read by BRC-20’s own rules. Missing: whether a step is within the token’s limits, which needs the whole BRC-20 ledger (more than a page can hold)'],
     ['BRC2.0', 'programs (smart contracts) on BRC-20, from block 912,690. Here: which step it is (deploy, call, transact, withdraw). Missing: what the program does when it runs, which needs the BRC2.0 engine'],
     ['TAP, DMT and NAT', 'tokens as text notes; a DMT mint is made from a block’s own data. Here: each note, from TAP’s start block; NAT mints from block 885,588 are marked not counted (NAT now comes from each block’s reward)'],
