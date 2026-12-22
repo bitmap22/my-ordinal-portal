@@ -12,7 +12,7 @@ const fs = require('fs'), path = require('path');
 const T = require('./tools.js');
 const L = require('./look.js');
 const {esc} = require('./charts.js');
-const LANGS = require('./langs.js'), LANG_LIVE = false, LANG_TEST = true;   // (22 Dec 2026: the languages' own addresses: tried on the test pages first)
+const LANGS = require('./langs.js'), LANG_LIVE = true, LANG_TEST = false;   // (22 Dec 2026: the languages' own addresses: tried on the test pages first, live the same day)
 
 const VERSION = '1.0.0', PORTAL = 'https://ordportal.com/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE). What each site said is its own answer; Bitcoin\'s own data is public.';

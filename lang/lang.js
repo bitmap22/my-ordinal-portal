@@ -14,18 +14,27 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261218zb';
+  const VERSION = '20261222j';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
   const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  let lang = read(KEY); if (!LANGS.some(l => l[0] === lang)) lang = 'en';
+  // (22 Dec 2026) a page at a language's own address (/es/, /ja/ …: made when the site is published): that language, whatever was picked before.
+  // Picking another there goes to that language's address, at the same place in the page. The rest of the visit (this tab) stays in the
+  // language too, on the few pages with no address of their own for it; nothing picked before is changed by opening a link.
+  const PL = LANGS.some(l => l[0] !== 'en' && l[0] === window.PORTAL_LANG_PAGE) ? window.PORTAL_LANG_PAGE : null;
+  const visit = v => { try { if (v === undefined) return sessionStorage.getItem(KEY); if (v == null) sessionStorage.removeItem(KEY); else sessionStorage.setItem(KEY, v); } catch (e) {} return null; };
+  let lang = PL || read(KEY) || visit(); if (!LANGS.some(l => l[0] === lang)) lang = 'en';
+  if (PL) visit(PL);
+  const go = l => { try { if (typeof window.bcSaveBack === 'function') window.bcSaveBack(); } catch (e) {} const p = location.pathname.split('/').pop(); location.href = (window.PORTAL_LANG_DIR || '/') + (l === 'en' ? '' : l + '/') + (p === 'index.html' ? '' : p) + location.search + location.hash; };
   const collecting = read(CKEY) === '1';
   let D = null, N = null, W = [], ready = false;   // the words; the words with their numbers as #; the words with a name in them as *
   const ORIG = new WeakMap(), SET = new WeakMap(), AORIG = new WeakMap(), SENT = new Map();
   const ATTRS = ['title', 'aria-label', 'placeholder'];
-  const SKIP = 'script,style,noscript,textarea,pre,code,select,option,[data-noi18n],#for-ai-agents,[contenteditable=""],[contenteditable="true"],[data-agentbox]' + (window.PORTAL_LANG_SKIP ? ',' + window.PORTAL_LANG_SKIP : '');
+  const SKIP = 'script,style,noscript,textarea,pre:not([data-i18n]),code,select,option,[data-noi18n],#for-ai-agents,[contenteditable=""],[contenteditable="true"],[data-agentbox]' + (window.PORTAL_LANG_SKIP ? ',' + window.PORTAL_LANG_SKIP : '');
   const INLINE = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'SPAN', 'SMALL', 'KBD', 'SUP', 'SUB', 'MARK', 'U', 'S', 'TIME', 'ABBR', 'Q', 'BR']);
+  const TAG = /<[A-Z]\/?>/;   // (22 Dec 2026) a sentence with links or bold words in it: with a piece it doesn't know, its parts are looked up one by one instead
+  const ENG = /^[a-z]+ [a-z]|(?:^|[\s(,])(?:the|of|and|it|its|is|are|was|to|in|on|for|from|with|this|that|then|or|by|at|as|an?|not|no|your?)(?=[\s,.;:)]|$)/;   // (words of an English sentence, not a name)
   const NUM = /\d[\d,.]*\d|\d/g;
   const norm = s => s.replace(/\s+/g, ' ').trim();
   const seen = collecting ? (() => { try { return new Map(Object.entries(JSON.parse(read(SKEY) || '{}'))); } catch (e) { return new Map(); } })() : null;
@@ -44,12 +53,15 @@
     let t = D && D.get(k); if (t != null) return t;
     const nums = k.match(NUM) || [];
     if (N) { const f = N.get(nums.length ? k.replace(NUM, '#') : k); if (f != null) return nums.length ? f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x) : f; }
-    for (const [re, kinds, tr] of W) {
+    for (const [re, kinds, tr, few] of W) {
       const m = re.exec(k); if (!m) continue;
       // (a * is a name or a piece that changes: kept as it is, or put in the language too where it is one of the known pieces, as "19 min ago" or "DEC")
-      const got = {'#': [], '*': []}; kinds.forEach((kd, i) => { const v = m[i + 1], tv = kd === '*' && depth < 3 ? find(v, depth + 1) : null; got[kd].push(tv != null ? tv : v); });
+      const got = {'#': [], '*': []}; let half = false; kinds.forEach((kd, i) => { const v = m[i + 1], tv = kd === '*' && depth < 3 ? find(v, depth + 1) : null; if (kd === '*' && tv == null && few && ENG.test(v)) half = true; got[kd].push(tv != null ? tv : v); });
+      if (half) continue;   // (22 Dec 2026: a line known only by a word or two, "asks …" or "…, then …", never leaves the rest in English)
       return tr.replace(/([#*])(\d+)/g, (x, kd, i) => got[kd][i - 1] != null ? got[kd][i - 1] : x);
     }
+    // (22 Dec 2026) the same words known with a small first letter, or a big one
+    if (D && k.length < 60 && /^[A-Za-z][a-z]/.test(k)) { const f = k[0], g = f === f.toUpperCase() ? f.toLowerCase() : f.toUpperCase(), r = D.get(g + k.slice(1)); if (r != null) return (f === f.toUpperCase() ? r[0].toUpperCase() : r[0].toLowerCase()) + r.slice(1); }
     if (depth > 2) return null;
     // a date ("14 Dec 2022, 20:32 UTC"): written the language's own way
     const dm = DATE.exec(k);
@@ -57,7 +69,7 @@
       try { const f = new Intl.DateTimeFormat(code(lang), {day: 'numeric', month: long ? 'long' : 'short', ...(dm[4] ? {year: 'numeric'} : {}), ...(wd ? {weekday: /^[A-Z][a-z]{2},/.test(k) ? 'short' : 'long'} : {}), timeZone: 'UTC'}).format(new Date(Date.UTC(y, mo, +dm[2])));
         return f + (hm ? (/^(zh|ja|ko)$/.test(lang) ? ' ' : ', ') + dm[5] + ':' + dm[6] + (dm[7] || '') : '') + (dm[8] || ''); } catch (e) {} }
     // a known piece with a mark after it ("Found it ✓", "Reading…", "Its claim:") or a mark before it ("· in #12"): the piece put in the language, the mark kept
-    if (depth < 2) {
+    if (depth < 2 && !k.includes(' · ')) {
       let m = /^([\s\S]*?[^\s…✓✗–:▾▴↗])(\s*(?:…|✓|✗|–|:|▾|▴|↗|×\d[\d,]*)+)$/.exec(k);   // (a count after it, as "May be adult ×2", is kept too)
       if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
       m = /^((?:·|✓|✗|–|…|◈|⬡|\p{Extended_Pictographic}\uFE0F?)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/u.exec(k);   // (a mark or a picture-letter before it, as "⚠️ Risky code")
@@ -65,31 +77,37 @@
     }
     // words in capitals (a sign, a chip): the same words as they are known in small letters, put in capitals
     if (/[A-Z]{2}/.test(k) && !/[a-z]/.test(k)) {
+      // (22 Dec 2026: a line of pieces whose every piece is known as it stands, and a date, "22 DEC 2026")
+      if (k.includes(' · ')) { const ps = k.split(' · ').map(p => /[A-Z]{2}/.test(p) ? find(p, depth + 1) : p); if (ps.every(p => p != null)) return ps.join(' · '); }
+      if (/^\d{1,2} [A-Z]{3,9} \d{4}$/.test(k)) { const d = find(k.replace(/[A-Z]+/, w => w[0] + w.slice(1).toLowerCase()), depth + 1); if (d != null) return d.toLocaleUpperCase(code(lang)); }
       const lo = k.toLowerCase(), r = find(lo, depth + 1) ?? find(lo.charAt(0).toUpperCase() + lo.slice(1), depth + 1);
       if (r != null) return r.toLocaleUpperCase(code(lang));
     }
+    // (22 Dec 2026) a kind and how many of it ("text: 1", "3D models: 26"): the kind put in the language
+    if (depth < 3) { const m = /^([^:]*[A-Za-z]{2}[^:]*): (\d[\d,.]*%?)$/.exec(k), r = m && find(m[1], depth + 1); if (r) return r + (/^(zh|ja)$/.test(lang) ? '：' : ': ') + m[2]; }
     // a line made of pieces with · between them: each piece the language knows is put in it, the others stay as they are
     if (k.includes(' · ')) {
       let any = false; const ps = k.split(' · ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
-      if (any) return ps.join(' · ');
+      if (any && !(TAG.test(k) && ps.some((p, i) => p === k.split(' · ')[i] && /[A-Za-z]{2}/.test(p)))) return ps.join(' · ');
     }
     // a short list ("taproot payments, segwit payments and messages"): each item the language knows is put in it
     if (depth < 3 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, ''))) {
       const items = k.split(/, and |, | and /);
-      if (items.length > 1 && items.every(x => x.split(' ').length <= 5)) {
-        let any = false; const rs = items.map(x => { const r = /[A-Za-z]{2}/.test(x) ? find(x, depth + 1) : null; if (r != null) any = true; return r != null ? r : x; });
-        if (any) { const sep = {es: [', ', ' y '], pt: [', ', ' e '], zh: ['、', '和'], ja: ['、', 'と'], ko: [', ', ', ']}[lang] || [', ', ' and ']; return rs.length > 1 ? rs.slice(0, -1).join(sep[0]) + sep[1] + rs[rs.length - 1] : rs[0]; }
+      const most = Math.max(...items.map(x => x.split(' ').length));   // (22 Dec 2026: longer items too, when every one of them is known)
+      if (items.length > 1 && most <= 14) {
+        let any = false, all = true, known = true; const rs = items.map(x => { const r = /[A-Za-z]{2}/.test(x) ? find(x, depth + 1) : null; if (r != null) any = true; else if (/[A-Za-z]{2}/.test(x)) { all = false; if (ENG.test(x)) known = false; } return r != null ? r : x; });
+        if (any && known && (most <= 5 || all)) { const sep = {es: [', ', ' y '], pt: [', ', ' e '], zh: ['、', '和'], ja: ['、', 'と'], ko: [', ', ', ']}[lang] || [', ', ' and ']; return rs.length > 1 ? rs.slice(0, -1).join(sep[0]) + (/ and /.test(k) ? sep[1] : sep[0]) + rs[rs.length - 1] : rs[0]; }
       }
     }
     // a run of whole sentences ("Read block 5. Every check agreed."): put in the language one by one, when every one of them is known
-    if (depth < 2 && /[.!?)] [A-Z“"(]/.test(k)) {
-      const ss = k.split(/(?<=[.!?)])\s+(?=[A-Z“"(])/);
+    if (depth < 2 && /[.!?)] (?:[A-Z“"(]|ord(?:inals\.com)? )/.test(k)) {
+      const ss = k.split(/(?<=[.!?])\s+(?=[A-Z“"(]|ord(?:inals\.com)? )|(?<=\))\s+(?=[A-Z“"]|ord(?:inals\.com)? )/)   /* (22 Dec 2026: a sentence can start with ord or ordinals.com) */;
       if (ss.length > 1) { const rs = ss.map(x => find(x, depth + 1)); if (rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '' : ' '); }
     }
     // (18 Dec 2026) a line of findings with ; between them ("a fetch that sends data (…); a peer-to-peer connection (…)"): the same, piece by piece
     if (k.includes('; ') && depth < 3) {
       let any = false; const ps = k.split('; ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
-      if (any) return ps.join(/^(zh|ja)$/.test(lang) ? '；' : '; ');
+      if (any && !(TAG.test(k) && ps.some((p, i) => p === k.split('; ')[i] && /[A-Za-z]{2}/.test(p)))) return ps.join(/^(zh|ja)$/.test(lang) ? '；' : '; ');
     }
     return null;
   };
@@ -98,7 +116,7 @@
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(v), k = norm(m[2]); if (!k) return null;
     const t = find(k);
     if (t == null && m[2].includes('\n')) {   // (words on several lines, "Chain: …" over "ordinals.com: …": each line the language knows put in it, the lines kept)
-      const ls = m[2].split('\n'), rs = ls.map(l => { const q = norm(l); return q && /[A-Za-z]{2}/.test(q) ? find(q) : null; });
+      const ls = m[2].split('\n'), rs = ls.map(l => { const q = norm(l); if (!q || !/[A-Za-z]{2}/.test(q)) return null; const r = find(q); if (r != null || !el || !el.matches('pre')) return r; const i = q.indexOf(': '); if (i < 1) return null; const a = find(q.slice(0, i)), b = find(q.slice(i + 2)); return a == null && b == null ? null : (a ?? q.slice(0, i)) + (/^(zh|ja)$/.test(lang) ? '：' : ': ') + (b ?? q.slice(i + 2)); });
       if (rs.some(r => r != null)) return m[1] + ls.map((l, i) => rs[i] != null ? l.match(/^\s*/)[0] + rs[i] : l).join('\n') + m[3];
     }
     if (t == null) { note(k, el, tag); return null; }
@@ -242,9 +260,10 @@
     if (l === 'en') { D = N = null; W = []; ready = true; return; }
     const r = await fetch(BASE + l + '.json?v=' + VERSION, {cache: 'force-cache'}); if (!r.ok) throw new Error('http ' + r.status);
     const j = await r.json(); D = new Map(Object.entries(j.t || {})); N = new Map(Object.entries(j.n || {}));
+    const own = j.p && j.p[location.pathname.split('/').pop() || 'index.html']; if (own) for (const k in own) D.set(k, own[k]);   // (22 Dec 2026) words that mean another thing on this page ("Day" is the light in Block Paint City, a date elsewhere)
     // (in a line with a name in it: # is a number, * a name or a piece that changes, and ## a # sign before a number, as in #1000)
     // (a * never runs over ". ", nor over " · " unless the line itself has one: a line of pieces is put in the language piece by piece)
-    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), p.includes(' · ') ? '((?:(?!\\. ).)+?)' : '((?:(?!\\. | · ).)+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
+    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), p.includes(' · ') ? '((?:(?!\\. ).)+?)' : '((?:(?!\\. | · ).)+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr, p.replace(/[^A-Za-z]/g, '').length < 13]; });
     ready = true;
   }
   // (18 Dec 2026) the page's name in the browser's tab: "Name: what it does | Ord Portal", each piece the language knows put in it
@@ -258,7 +277,9 @@
   const listeners = new Set();
   async function set(l) {
     if (!LANGS.some(x => x[0] === l)) return false;
-    lang = l; store(KEY, l === 'en' ? null : l); ready = false; D = N = null; W = [];   // (no words from the language before can come back while the new one loads)
+    store(KEY, l === 'en' ? null : l); visit(null);
+    if (PL && l !== PL) { go(l); return true; }
+    lang = l; ready = false; D = N = null; W = [];   // (no words from the language before can come back while the new one loads)
     restore();
     try { await load(l); } catch (e) { lang = 'en'; D = N = null; W = []; ready = true; }
     document.documentElement.lang = code(lang);
@@ -345,6 +366,6 @@
     seen() { return seen ? Object.fromEntries(seen) : null; },
     clearSeen() { if (seen) { seen.clear(); store(SKEY, null); } }
   };
-  addEventListener('storage', e => { if (e.key !== KEY) return; const l = LANGS.some(x => x[0] === e.newValue) ? e.newValue : 'en'; if (l !== lang) set(l); });
+  addEventListener('storage', e => { if (e.key !== KEY || PL) return; const l = LANGS.some(x => x[0] === e.newValue) ? e.newValue : 'en'; if (l !== lang) set(l); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();
 })();
