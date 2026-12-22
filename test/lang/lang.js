@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261222a';
+  const VERSION = '20261222b';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -33,6 +33,7 @@
   const ATTRS = ['title', 'aria-label', 'placeholder'];
   const SKIP = 'script,style,noscript,textarea,pre:not([data-i18n]),code,select,option,[data-noi18n],#for-ai-agents,[contenteditable=""],[contenteditable="true"],[data-agentbox]' + (window.PORTAL_LANG_SKIP ? ',' + window.PORTAL_LANG_SKIP : '');
   const INLINE = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'SPAN', 'SMALL', 'KBD', 'SUP', 'SUB', 'MARK', 'U', 'S', 'TIME', 'ABBR', 'Q', 'BR']);
+  const ENG = /^[a-z]+ [a-z]|\b(?:the|of|and|it|its|is|are|was|to|in|on|for|from|with|this|that|then|or|by|at|as|an?|not|no|your?)\b/;   // (words of an English sentence, not a name)
   const NUM = /\d[\d,.]*\d|\d/g;
   const norm = s => s.replace(/\s+/g, ' ').trim();
   const seen = collecting ? (() => { try { return new Map(Object.entries(JSON.parse(read(SKEY) || '{}'))); } catch (e) { return new Map(); } })() : null;
@@ -51,10 +52,11 @@
     let t = D && D.get(k); if (t != null) return t;
     const nums = k.match(NUM) || [];
     if (N) { const f = N.get(nums.length ? k.replace(NUM, '#') : k); if (f != null) return nums.length ? f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x) : f; }
-    for (const [re, kinds, tr] of W) {
+    for (const [re, kinds, tr, few] of W) {
       const m = re.exec(k); if (!m) continue;
       // (a * is a name or a piece that changes: kept as it is, or put in the language too where it is one of the known pieces, as "19 min ago" or "DEC")
-      const got = {'#': [], '*': []}; kinds.forEach((kd, i) => { const v = m[i + 1], tv = kd === '*' && depth < 3 ? find(v, depth + 1) : null; got[kd].push(tv != null ? tv : v); });
+      const got = {'#': [], '*': []}; let half = false; kinds.forEach((kd, i) => { const v = m[i + 1], tv = kd === '*' && depth < 3 ? find(v, depth + 1) : null; if (kd === '*' && tv == null && few && ENG.test(v)) half = true; got[kd].push(tv != null ? tv : v); });
+      if (half) continue;   // (22 Dec 2026: a line known only by a word or two, "asks …" or "…, then …", never leaves the rest in English)
       return tr.replace(/([#*])(\d+)/g, (x, kd, i) => got[kd][i - 1] != null ? got[kd][i - 1] : x);
     }
     if (depth > 2) return null;
@@ -64,7 +66,7 @@
       try { const f = new Intl.DateTimeFormat(code(lang), {day: 'numeric', month: long ? 'long' : 'short', ...(dm[4] ? {year: 'numeric'} : {}), ...(wd ? {weekday: /^[A-Z][a-z]{2},/.test(k) ? 'short' : 'long'} : {}), timeZone: 'UTC'}).format(new Date(Date.UTC(y, mo, +dm[2])));
         return f + (hm ? (/^(zh|ja|ko)$/.test(lang) ? ' ' : ', ') + dm[5] + ':' + dm[6] + (dm[7] || '') : '') + (dm[8] || ''); } catch (e) {} }
     // a known piece with a mark after it ("Found it ✓", "Reading…", "Its claim:") or a mark before it ("· in #12"): the piece put in the language, the mark kept
-    if (depth < 2) {
+    if (depth < 2 && !k.includes(' · ')) {
       let m = /^([\s\S]*?[^\s…✓✗–:▾▴↗])(\s*(?:…|✓|✗|–|:|▾|▴|↗|×\d[\d,]*)+)$/.exec(k);   // (a count after it, as "May be adult ×2", is kept too)
       if (m) { const r = find(m[1], depth + 1); if (r != null) return r + (m[2] === ':' && /^(zh|ja)$/.test(lang) ? '：' : m[2]); }
       m = /^((?:·|✓|✗|–|…|◈|⬡|\p{Extended_Pictographic}\uFE0F?)\s*)([\s\S]*[A-Za-z]{2}[\s\S]*)$/u.exec(k);   // (a mark or a picture-letter before it, as "⚠️ Risky code")
@@ -90,13 +92,13 @@
       const items = k.split(/, and |, | and /);
       const most = Math.max(...items.map(x => x.split(' ').length));   // (22 Dec 2026: items of 6 or 7 words too, when every one of them is known)
       if (items.length > 1 && most <= 7) {
-        let any = false, all = true; const rs = items.map(x => { const r = /[A-Za-z]{2}/.test(x) ? find(x, depth + 1) : null; if (r != null) any = true; else if (/[A-Za-z]{2}/.test(x)) all = false; return r != null ? r : x; });
-        if (any && (most <= 5 || all)) { const sep = {es: [', ', ' y '], pt: [', ', ' e '], zh: ['、', '和'], ja: ['、', 'と'], ko: [', ', ', ']}[lang] || [', ', ' and ']; return rs.length > 1 ? rs.slice(0, -1).join(sep[0]) + sep[1] + rs[rs.length - 1] : rs[0]; }
+        let any = false, all = true, known = true; const rs = items.map(x => { const r = /[A-Za-z]{2}/.test(x) ? find(x, depth + 1) : null; if (r != null) any = true; else if (/[A-Za-z]{2}/.test(x)) { all = false; if (ENG.test(x)) known = false; } return r != null ? r : x; });
+        if (any && known && (most <= 5 || all)) { const sep = {es: [', ', ' y '], pt: [', ', ' e '], zh: ['、', '和'], ja: ['、', 'と'], ko: [', ', ', ']}[lang] || [', ', ' and ']; return rs.length > 1 ? rs.slice(0, -1).join(sep[0]) + sep[1] + rs[rs.length - 1] : rs[0]; }
       }
     }
     // a run of whole sentences ("Read block 5. Every check agreed."): put in the language one by one, when every one of them is known
     if (depth < 2 && /[.!?)] (?:[A-Z“"(]|ord(?:inals\.com)? )/.test(k)) {
-      const ss = k.split(/(?<=[.!?)])\s+(?=[A-Z“"(]|ord(?:inals\.com)? )/)   /* (22 Dec 2026: a sentence can start with ord or ordinals.com) */;
+      const ss = k.split(/(?<=[.!?])\s+(?=[A-Z“"(]|ord(?:inals\.com)? )|(?<=\))\s+(?=[A-Z“"]|ord(?:inals\.com)? )/)   /* (22 Dec 2026: a sentence can start with ord or ordinals.com) */;
       if (ss.length > 1) { const rs = ss.map(x => find(x, depth + 1)); if (rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '' : ' '); }
     }
     // (18 Dec 2026) a line of findings with ; between them ("a fetch that sends data (…); a peer-to-peer connection (…)"): the same, piece by piece
@@ -255,9 +257,10 @@
     if (l === 'en') { D = N = null; W = []; ready = true; return; }
     const r = await fetch(BASE + l + '.json?v=' + VERSION, {cache: 'force-cache'}); if (!r.ok) throw new Error('http ' + r.status);
     const j = await r.json(); D = new Map(Object.entries(j.t || {})); N = new Map(Object.entries(j.n || {}));
+    const own = j.p && j.p[location.pathname.split('/').pop() || 'index.html']; if (own) for (const k in own) D.set(k, own[k]);   // (22 Dec 2026) words that mean another thing on this page ("Day" is the light in Block Paint City, a date elsewhere)
     // (in a line with a name in it: # is a number, * a name or a piece that changes, and ## a # sign before a number, as in #1000)
     // (a * never runs over ". ", nor over " · " unless the line itself has one: a line of pieces is put in the language piece by piece)
-    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), p.includes(' · ') ? '((?:(?!\\. ).)+?)' : '((?:(?!\\. | · ).)+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr]; });
+    W = (j.w || []).map(([p, tr]) => { const kinds = []; const src = p.split(/(##|#|\*)/).map(x => x === '##' ? (kinds.push('#'), '#(\\d[\\d,.]*\\d|\\d)') : x === '#' ? (kinds.push('#'), '(\\d[\\d,.]*\\d|\\d)') : x === '*' ? (kinds.push('*'), p.includes(' · ') ? '((?:(?!\\. ).)+?)' : '((?:(?!\\. | · ).)+?)') : esc(x)).join(''); return [new RegExp('^' + src + '$'), kinds, tr, p.replace(/[^A-Za-z]/g, '').length < 13]; });
     ready = true;
   }
   // (18 Dec 2026) the page's name in the browser's tab: "Name: what it does | Ord Portal", each piece the language knows put in it
