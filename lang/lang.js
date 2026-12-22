@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261222k';
+  const VERSION = '20261222l';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -53,6 +53,8 @@
     let t = D && D.get(k); if (t != null) return t;
     const nums = k.match(NUM) || [];
     if (N) { const f = N.get(nums.length ? k.replace(NUM, '#') : k); if (f != null) return nums.length ? f.replace(/#(\d+)/g, (x, i) => nums[i - 1] != null ? nums[i - 1] : x) : f; }
+    if (/: the link says .*; .*: the link says /.test(k) && !/[.] [A-Z]/.test(k) && !/^(Not as|Checked)/.test(k)) { const ps = k.split(/; (?=[^;]*: the link says )/), rs = ps.map(p => find(p, depth + 1)); if (rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '；' : '; '); }
+    if (/^Says: /.test(k) && D && D.has('Says:')) { const a = D.get('Says:'), v = k.slice(6); return a + (/：$/.test(a) ? '' : ' ') + (find(v, depth + 1) ?? v); }
     const vs = depth === 0 && /^(Chain:|ord's code:|Worked out here from ord's rules:) (.+?) ordinals\.com: (.+)$/.exec(k);
     if (vs && D && D.has(vs[1])) { const v = x => find(x, 1) ?? x.split(', ').map(y => find(y, 1) ?? y).join(', '), a = D.get(vs[1]); return a + (/：$/.test(a) ? '' : ' ') + v(vs[2]) + '\nordinals.com: ' + v(vs[3]); }
     for (const [re, kinds, tr, few] of W) {
@@ -87,6 +89,8 @@
     }
     // (22 Dec 2026) a kind and how many of it ("text: 1", "3D models: 26"): the kind put in the language
     if (depth < 3) { const m = /^([^:]*[A-Za-z]{2}[^:]*): (\d[\d,.]*%?)$/.exec(k), r = m && find(m[1], depth + 1); if (r) return r + (/^(zh|ja)$/.test(lang) ? '：' : ': ') + m[2]; }
+    if (depth < 3 && k.length < 260 && k.includes(': ') && !TAG.test(k) && !k.includes(' · ')) { const i = k.indexOf(': '), l = k.slice(0, i), a = /[.!?;(]|, /.test(l) ? D && D.get(l) : find(l, depth + 1), b = a != null ? find(k.slice(i + 2), depth + 1) : null; if (b != null) return a + (/^(zh|ja)$/.test(lang) ? '：' : ': ') + b; }
+    if (depth < 3 && /^[a-z][a-z']* .{18,}[^.!?:;…]$/.test(k)) { const b = find(k[0].toUpperCase() + k.slice(1) + '.', 3); if (b != null) return (/^(es|pt)$/.test(lang) && /^[A-ZÁÉÍÓÚÑ¿][a-záéíóúñãõç]/.test(b) ? b[0].toLowerCase() + b.slice(1) : b).replace(/[.。]$/, ''); }
     if (depth < 2 && k.includes(' — ') && !TAG.test(k)) { const i = k.indexOf(' — '), a = k.slice(0, i), b = k.slice(i + 3), rb = find(b, depth + 1), ra = find(a, depth + 1); if (rb != null && (ra != null || !ENG.test(a))) return (ra ?? a) + ' — ' + rb; }
     if (depth < 3 && k.includes(' / ') && k.length < 90 && !TAG.test(k)) { const ps = k.split(' / '), rs = ps.map(p => find(p, depth + 1)); if (rs.some(r => r != null) && ps.every((p, i) => rs[i] != null || !ENG.test(p))) return rs.map((r, i) => r ?? ps[i]).join(' / '); }
     if (depth < 2 && /\), /.test(k) && !/; | · /.test(k)) { const ps = k.split(/(?<=\)), /), rs = ps.map(p => /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : p); if (ps.length > 1 && rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '、' : ', '); }
@@ -106,7 +110,7 @@
     }
     // a run of whole sentences ("Read block 5. Every check agreed."): put in the language one by one, when every one of them is known
     if (depth < 2 && /[.!?)] (?:[A-Z“"(\d]|iPhone |ord(?:inals\.com)? )/.test(k)) {
-      const ss = k.split(/(?<=[.!?])\s+(?=[A-Z“"(\d]|iPhone |ord(?:inals\.com)? )|(?<=\))\s+(?=[A-Z“"]|ord(?:inals\.com)? )/)   /* (22 Dec 2026: a sentence can start with ord or ordinals.com) */;
+      const ss = k.split(/(?<=different now\.)\s+|(?<=[.!?])\s+(?=[A-Z“"(\d]|iPhone |ord(?:inals\.com)? )|(?<=\))\s+(?=[A-Z“"]|ord(?:inals\.com)? )/)   /* (22 Dec 2026: a sentence can start with ord or ordinals.com) */;
       if (ss.length > 1) { const rs = ss.map(x => find(x, depth + 1)); if (rs.every(r => r != null)) return rs.join(/^(zh|ja)$/.test(lang) ? '' : ' '); }
     }
     // (18 Dec 2026) a line of findings with ; between them ("a fetch that sends data (…); a peer-to-peer connection (…)"): the same, piece by piece
