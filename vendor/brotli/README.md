@@ -9,5 +9,6 @@ that many bytes, so a few hundred packed bytes made to unpack to gigabytes can't
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. MIT licence: see `LICENSE` in this folder.
 
 The portal's pages (the Provenance Check and the Trade Check) load it only when an inscription's file is stored packed with
-Brotli, which ord allows, so a browser can unpack that file and compare it with the copy a site shows. The free Agent
+Brotli, which ord allows, so a browser can unpack that file and compare it with the copy a site shows. Agent Blockhall (since
+22 Dec 2026) loads it only when a picked-up inscription's own title and traits are packed with Brotli, to read them. The free Agent
 Blockhall MCP tool does the same with Node.js's own Brotli, so it does not use this file.
