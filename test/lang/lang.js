@@ -14,7 +14,7 @@
 (() => {
   if (window.portalLang) return;
   const LANGS = [['en', 'English', 'en'], ['es', 'Español', 'es'], ['zh', '中文', 'zh-Hans'], ['ko', '한국어', 'ko'], ['ja', '日本語', 'ja'], ['pt', 'Português', 'pt-BR']];
-  const VERSION = '20261222b';
+  const VERSION = '20261222c';
   const KEY = 'ordportal.lang', CKEY = 'ordportal.i18nCollect', SKEY = 'ordportal.i18nSeen';
   const here = document.currentScript && document.currentScript.src, BASE = here ? here.replace(/[^/]*$/, '') : 'lang/';
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
@@ -33,7 +33,8 @@
   const ATTRS = ['title', 'aria-label', 'placeholder'];
   const SKIP = 'script,style,noscript,textarea,pre:not([data-i18n]),code,select,option,[data-noi18n],#for-ai-agents,[contenteditable=""],[contenteditable="true"],[data-agentbox]' + (window.PORTAL_LANG_SKIP ? ',' + window.PORTAL_LANG_SKIP : '');
   const INLINE = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'CODE', 'SPAN', 'SMALL', 'KBD', 'SUP', 'SUB', 'MARK', 'U', 'S', 'TIME', 'ABBR', 'Q', 'BR']);
-  const ENG = /^[a-z]+ [a-z]|\b(?:the|of|and|it|its|is|are|was|to|in|on|for|from|with|this|that|then|or|by|at|as|an?|not|no|your?)\b/;   // (words of an English sentence, not a name)
+  const TAG = /<[A-Z]\/?>/;   // (22 Dec 2026) a sentence with links or bold words in it: with a piece it doesn't know, its parts are looked up one by one instead
+  const ENG = /^[a-z]+ [a-z]|(?:^|[\s(,])(?:the|of|and|it|its|is|are|was|to|in|on|for|from|with|this|that|then|or|by|at|as|an?|not|no|your?)(?=[\s,.;:)]|$)/;   // (words of an English sentence, not a name)
   const NUM = /\d[\d,.]*\d|\d/g;
   const norm = s => s.replace(/\s+/g, ' ').trim();
   const seen = collecting ? (() => { try { return new Map(Object.entries(JSON.parse(read(SKEY) || '{}'))); } catch (e) { return new Map(); } })() : null;
@@ -85,7 +86,7 @@
     // a line made of pieces with · between them: each piece the language knows is put in it, the others stay as they are
     if (k.includes(' · ')) {
       let any = false; const ps = k.split(' · ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
-      if (any) return ps.join(' · ');
+      if (any && !(TAG.test(k) && ps.some((p, i) => p === k.split(' · ')[i] && /[A-Za-z]{2}/.test(p)))) return ps.join(' · ');
     }
     // a short list ("taproot payments, segwit payments and messages"): each item the language knows is put in it
     if (depth < 3 && /, | and /.test(k) && !/[.;:]/.test(k.replace(/\.\w/g, ''))) {
@@ -104,7 +105,7 @@
     // (18 Dec 2026) a line of findings with ; between them ("a fetch that sends data (…); a peer-to-peer connection (…)"): the same, piece by piece
     if (k.includes('; ') && depth < 3) {
       let any = false; const ps = k.split('; ').map(p => { const r = p && /[A-Za-z]{2}/.test(p) ? find(p, depth + 1) : null; if (r != null) { any = true; return r; } return p; });
-      if (any) return ps.join(/^(zh|ja)$/.test(lang) ? '；' : '; ');
+      if (any && !(TAG.test(k) && ps.some((p, i) => p === k.split('; ')[i] && /[A-Za-z]{2}/.test(p)))) return ps.join(/^(zh|ja)$/.test(lang) ? '；' : '; ');
     }
     return null;
   };
