@@ -12,6 +12,7 @@ const fs = require('fs'), path = require('path');
 const T = require('./tools.js');
 const L = require('./look.js');
 const {esc} = require('./charts.js');
+const LANGS = require('./langs.js'), LANG_LIVE = false, LANG_TEST = true;   // (22 Dec 2026: the languages' own addresses: tried on the test pages first)
 
 const VERSION = '1.0.0', PORTAL = 'https://ordportal.com/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE). What each site said is its own answer; Bitcoin\'s own data is public.';
@@ -230,6 +231,13 @@ function main() {
       `<p class="pd-foot">For AI agents: <a href="latest.json">latest.json</a> has every tool's newest numbers and fact in one file; each tool's <code>index.json</code> lists every day. The raw files are on GitHub: <a href="https://github.com/bitmap22/my-ordinal-portal/tree/reports">reports</a>, <a href="https://github.com/bitmap22/my-ordinal-portal/tree/daily-data">daily-data</a>, <a href="https://github.com/bitmap22/my-ordinal-portal/tree/hall-visits">hall-visits</a>. Free to download and use. © 2026 bitmap22.</p></section>`}));
   write(path.join(site, 'reports', 'latest.json'), JSON.stringify({data: 'Ord Portal Reports ' + VERSION, made: BUILT, what: 'The newest report of each of the Ord Portal\'s GitHub jobs, in one file: when its data is from (at: it is not live, but as of that time), its main fact in plain words (fact), the numbers of its newest dated report (newestDayNumbers: sats, bytes and percentages say so in their names), and where every day is kept (reports, everyDay).', tools: latest, licence: LICENCE}, null, 1) + '\n');
   sitemap.unshift('reports/');
+
+  // (22 Dec 2026) every page in the sitemap, in each other language, at that language's own address (/es/, /ja/ …: langs.js)
+  try {
+    const list = [...fs.readFileSync(path.join(site, 'sitemap.xml'), 'utf8').matchAll(/<loc>https:\/\/ordportal\.com\/([^<\/]*)<\/loc>/g)].map(m => m[1] || 'index.html');
+    if (LANG_TEST) LANGS.make(site, {dir: 'test/', pages: list, say});
+    if (LANG_LIVE) sitemap.push(...LANGS.make(site, {pages: list, say}));
+  } catch (e) { say(`Languages: their own addresses could not be made (${e.message})`); console.error(e.stack); }
 
   // the sitemap and the guide for AI agents
   try {
