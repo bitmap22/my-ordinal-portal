@@ -75,7 +75,7 @@ html,body,body *{touch-action:manipulation;touch-action:pan-x pan-y}
 #tg i{width:7px;height:7px;border-radius:50%;background:#f7931a;box-shadow:0 0 10px #f7931a;display:none}
 #tg.live i{display:block;animation:bl 1.6s infinite}
 #h{font:600 44px/1.1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:-1px;background:none;border:0;padding:0;margin:0;color:#f7efe3;width:11ch;outline:none;caret-color:#f7931a;text-shadow:0 0 22px rgba(247,147,26,.45)}
-#h:focus{color:#fff}
+#h:focus{color:#fff}#h::placeholder{color:#f7efe3;opacity:1;font-size:.75em;letter-spacing:.3px}
 #st{margin-top:6px;font-size:12px;line-height:1.5;color:#cdbca3;max-width:calc(100vw - 40px)}
 #st b{font-weight:400}
 #ot{margin-top:3px;font-size:11px;line-height:1.5;color:#c9a67a;max-width:calc(100vw - 40px)}
@@ -1206,13 +1206,13 @@ vec3 gvS(vec3 n,vec3 w,float dep,vec3 dir){float y=w.y;if(y>2.63||dep>.52||dep<-
  return vec3(1.,.84,.58)*min(max(max(dot(n,ldir),0.),(1.-abs(dot(n,dir))-abs(n.y))*.4)/(ld*ld),7.)*.34;}
 // what a polished thing sees in the room: the red carpet below, the lit walls round it, the lamps above
 vec3 gvEnv(vec3 r){vec3 c=mix(vec3(.2,.02,.025),vec3(.2,.11,.06),smoothstep(-.25,.15,r.y));c+=vec3(1.,.74,.36)*exp(-pow((r.y-.18)*16.,2.))*.7;return mix(c,vec3(.03,.025,.03),smoothstep(.3,.8,r.y));}
-vec3 gvLit(vec3 K,vec3 n,vec3 g,vec3 vd,float gs,float sh,float ao){
- vec3 li=vec3(.074,.064,.057)*(.7+.3*n.y)*ao,sp=vec3(0.);vec2 b=floor(g.xz/uGw.x)*uGw.x;
+void gvL(vec3 n,vec3 g,vec3 vd,float sh,float ao,out vec3 li,out vec3 sp){
+ li=vec3(.074,.064,.057)*(.7+.3*n.y)*ao;sp=vec3(0.);vec2 b=floor(g.xz/uGw.x)*uGw.x;
  for(int i=0;i<4;i++){vec2 c=b+vec2(float(i-(i/2)*2),float(i/2))*uGw.x;if(max(abs(c.x),abs(c.y))>uGw.y+.1)continue;bool md=abs(c.x)+abs(c.y)<.1;
-  vec3 l=vec3(c.x,md?3.4:uGw.z-.8,c.y)-g;float r2=dot(l,l);l*=inversesqrt(r2);
-  float at=(md?10.:25.)/(1.+r2)*smoothstep(md?.5:.46,md?.94:.99,l.y);
-  li+=vec3(1.,.87,.68)*at*(max(dot(n,l),0.)*.93+.07)*mix(.45,1.,ao);sp+=vec3(1.,.88,.7)*at*pow(max(dot(n,normalize(l+vd)),0.),sh);}
- return K*li+sp*gs;}
+  vec3 l=vec3(c.x,md?3.4:uGw.z-.8,c.y)-g;float r2=dot(l,l);l*=inversesqrt(r2);if(l.y<.46)continue;
+  float at=(md?10.:25.)/(1.+r2)*smoothstep(md?.5:.46,md?.94:.99,l.y),nl=dot(n,l);
+  li+=vec3(1.,.87,.68)*at*(max(nl,0.)*.93+.07)*mix(.45,1.,ao);if(sh>0.&&nl>-.3)sp+=vec3(1.,.88,.7)*at*pow(max(dot(n,normalize(l+vd)),0.),sh);}}
+vec3 gvLit(vec3 K,vec3 n,vec3 g,vec3 vd,float gs,float sh,float ao){vec3 li,sp;gvL(n,g,vd,gs>0.?sh:0.,ao,li,sp);return K*li+sp*gs;}
 void main(){bool sg=vTw<-3.5&&vTw>-4.5,bw=vTw<-2.5&&vTw>-3.5,bb=vTw<-4.5,gv=uGv.x>.5;vec3 fq=fwidth(vQ);vec3 K=vK;vec3 aS=vec3(0.);bool ar=false;vec3 an0=abs(normalize(vN));vec3 sn=sign(vN);vec2 fu=an0.x>.5?vec2(-sn.x*vQ.z/vS.z,vQ.y/vS.y):an0.y>.5?vec2(vQ.x/vS.x,-sn.y*vQ.z/vS.z):vec2(sn.z*vQ.x/vS.x,vQ.y/vS.y);
 bool ds=vA.w>4.5,nr=vA.w>2.5&&!ds;float aw=nr?vA.w-2.:ds?2.:vA.w;
 vec2 ts=ds?vec2(textureSize(uArt3,0)):nr?vec2(textureSize(uArt2,0)):vec2(textureSize(uArt,0)),tz=vec2(vA.z,vA.z*ts.x/ts.y),p=(vA.xy+vec2(fu.x+.5,.5-fu.y)*tz)*ts,dd=fwidth(p);
@@ -1224,14 +1224,14 @@ float fw=fwidth(m),es=.25+.75*smoothstep(.3,1.4,min(vS.x,min(vS.y,vS.z))),edge=(
 vec3 L=normalize(vec3(.42,.86,.3)),F=normalize(vec3(-.75,.15,-.45));
 float dif=max(dot(n,L),0.),fil=max(dot(n,F),0.),sky=.5+.5*n.y;
 vec3 c=K*(.12*sky+1.08*dif)+K*vec3(.95,.72,.55)*.26*fil+K*uAmb;
-if(bw||bb){vec3 Lh=normalize(vec3(vW.x<0.?.42:-.42,.86,0.));c=(K*(.1*sky+.85*max(dot(n,Lh),0.)+.75*uAmb)+K*bkLamp(n,vW))*bkAo(vW,an,bb);}   // (a bookcase: the hall's light falls on both walls alike, and each shelf has its own)
+if((bw||bb)&&!gv){vec3 Lh=normalize(vec3(vW.x<0.?.42:-.42,.86,0.));c=(K*(.1*sky+.85*max(dot(n,Lh),0.)+.75*uAmb)+K*bkLamp(n,vW))*bkAo(vW,an,bb);}   // (a bookcase: the hall's light falls on both walls alike, and each shelf has its own)
 vec3 vd=normalize(uE-vW);int cz=-1;vec2 cq=vec2(0.);if(uCmT.w>.5&&uMir<.5){cq=cmQ(vW);cz=cmZ(cq);}
 float gk=cz>=0?.42:1.;if(cz>=0){c=cmLit(K,n,vW,vd,cz,cq,.12);if(cz==5&&uCmD.x>.01)c+=cmDisco(vW,cq)*(.45+K*2.5);if(vA.w>.5&&min(vS.x,min(vS.y,vS.z))<.03)c+=K*.5;}else{c+=vec3(1.,.58,.2)*pow(1.-max(dot(n,vd),0.),3.)*(uAmb>0.?.05:.16);
 c+=vec3(1.,.8,.55)*pow(max(dot(reflect(-L,n),vd),0.),28.)*(uAmb>0.?.09:.22);}
 if(gv&&uMir<.5){   // the collection room
  vec3 g=vec3(vW.x,vW.y,vW.z-uGv.z);float nv=max(dot(n,vd),0.),fr=pow(1.-nv,5.);vec3 rf=reflect(-vd,n);bool pc=vG>.25&&vG<.35,tx=vA.w>.5&&!pc;
  if(!pc&&!tx&&!bw&&!bb){   // the building itself, and the pedestal
-  if(vA.z>2.5){vec3 M=K,ev=gvEnv(rf);ev=mix(vec3(dot(ev,vec3(.4,.45,.15)))*vec3(1.05,1.,.9),ev,.3);c=gvLit(M*.4,n,g,vd,0.,8.,1.)+M*ev*2.7+M*gvLit(vec3(0.),n,g,vd,2.2,36.,1.)*3.;}   // brass
+  if(vA.z>2.5){vec3 M=K,ev=gvEnv(rf);ev=mix(vec3(dot(ev,vec3(.4,.45,.15)))*vec3(1.05,1.,.9),ev,.3);vec3 li,sp;gvL(n,g,vd,36.,1.,li,sp);c=M*(li*.4+ev*2.7+sp*6.6);}   // brass
   else if(vA.z>1.5){vec2 q=an.x>.5?vQ.zy:an.y>.5?vQ.xz:vQ.xy;q+=vec2(vN.x*3.+vN.z*5.,vN.x);float w1=bkN(q*5.)*1.6+bkN(q*13.)*.7,v1=abs(sin(q.x*7.+q.y*11.+w1*4.2)),v2=abs(sin(q.x*17.-q.y*9.+w1*6.));   // black marble with gold veins
    K=vec3(.012,.0105,.012)*(.7+.9*bkN(q*3.))+vec3(.66,.43,.15)*pow(1.-v1,26.)*.75+vec3(.5,.46,.4)*pow(1.-v2,40.)*.16;c=gvLit(K,n,g,vd,.5,110.,1.)+gvEnv(rf)*(.05+.95*fr)*.8;}
   else c=gvLit(K,n,g,vd,.05,24.,1.);}
@@ -6531,7 +6531,7 @@ function notReachable(h, still) {
   bhSaved(h).then(sv => { if (!sv || !still()) return; const b = sv.block; head('block ' + fmt(h) + ' not reachable \u00b7 saved copy (' + bhSavedWhen(sv) + '): ' + (b.minedBy || 'unknown') + ' \u00b7 ' + fmt(b.transactions) + ' transactions \u00b7 ' + fmt((b.counts || {}).inscriptions || 0) + ' inscriptions'); }, () => {});
 }
 function head(msg) {
-  drawKinds(); setHeat();
+  drawKinds(); setHeat(); $h.placeholder = '';
   if (room && room.at && room.at.gal) { galHead(msg); return; }
   if (room && room.at && room.at.cl) { $tgt.textContent = 'THE CLUB'; if (document.activeElement !== $h) $h.value = ''; $ot.innerHTML = ''; $mn.textContent = ''; $st.textContent = msg || (noteMsg && now() < noteMsg.until ? noteMsg.text : clHeadWords()); document.body.classList.remove('halv'); return; }
   if (room && room.at && room.at.gd) { $tgt.textContent = 'THE BITMAP GARDEN'; if (document.activeElement !== $h) $h.value = ''; $ot.innerHTML = ''; $mn.textContent = ''; $st.textContent = msg || (noteMsg && now() < noteMsg.until ? noteMsg.text : (typeof gd !== 'undefined' && typeof gdWxWords === 'function' ? gdWxWords(gd.wx || gdWeather()) : 'THE BITMAP GARDEN')); document.body.classList.remove('halv'); return; }
@@ -9364,10 +9364,11 @@ function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
     gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, dsTex); gl.uniform1i(parP.u.uArt3, 8); gl.activeTexture(gl.TEXTURE0);
     galLU(true);
     const nf = mir ? room.nFixCur || 0 : room.nFix, np = mir ? room.nParCur || 0 : room.nPar;
-    if (nf) { gl.bindVertexArray(rmFixVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, nf); }
-    if (room.nDoor) { gl.bindVertexArray(rmDoorVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, room.nDoor); }
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1f(parP.u.uP3, DC.p3 ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
-    if (np) { gl.bindVertexArray(rmParVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, np); }
+    const hall = () => { if (nf) { gl.bindVertexArray(rmFixVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, nf); }
+      if (room.nDoor) { gl.bindVertexArray(rmDoorVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, room.nDoor); } };
+    const its = () => { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1f(parP.u.uP3, DC.p3 ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
+      if (np) { gl.bindVertexArray(rmParVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, np); } };
+    if (room.at && room.at.gal) { its(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, labTex); gl.uniform1f(parP.u.uP3, 0); gl.activeTexture(gl.TEXTURE0); hall(); } else { hall(); its(); }   // (a collection room: the pieces first, so nothing hidden behind them is worked out)
     gl.uniform1f(parP.u.uAmb, 0); gl.uniform1f(parP.u.uMir, 0); cmLU(parP, tn, false); galLU(false);
     if (crewList.length) { chDraw(crewList, VP, eye, mir, rf); if (mir) gl.cullFace(gl.BACK); }
     if (crew.hum && crew.hum.length) ppSafe(() => BCH.draw(crew.hum, VP, eye, {mir, rf}));
@@ -9381,14 +9382,15 @@ function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
   // the reflection, then the heat floor over it (as shiny as its season makes it)
   gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
   gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.frontFace(gl.CW);
-  if (!SET.calm && !see) all(1);   // (a carpet shows no reflection, so the mirrored hall is not drawn under it; in AR, your own floor)
+  const gal = !!(room.at && room.at.gal && !room.rooms[0] && !room.rooms[2]);   // (22 Dec 2026: a collection's red carpet covers the whole floor: nothing under it is drawn)
+  if (!SET.calm && !see && !gal) all(1);   // (a carpet shows no reflection, so the mirrored hall is not drawn under it; in AR, your own floor)
   gl.frontFace(gl.CCW); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
   // the floor's life: both copies of the ring, laid along the hall (fish first: they swim under the water)
   const ft = flTime(tn) * HALLSLOW;   // (the floor's own clock: it waits while a hall is built; and in a hall it runs at half speed)
   const [R0, R1, R2] = room.rooms, wz = (R, f, d) => R && R.z0 != null ? R.z0 - (f ? R.L : 0) : d;
   { const Rc = room.rooms.find(q => cmOn(q) && q.ready); LCM = Rc ? [Rc.z0 - Rc.L - .3, Rc.z0 + .3] : [1e9, -1e9]; }
   const rings = (f, both) => { if (room.at && room.at.gal) return; LWALL = [wz(R0, 0, 1e5), wz(R1, 0, 1e5), wz(R1, 1, -1e5), wz(R2, 1, -1e5)]; for (const [q, z] of [[0, 0], [1, 16]]) for (const m of both ? [1, -1] : [1]) { LROOM = [1, q, z, p.z]; LMIR = m; f(); } LROOM = [0, 0, 0, 0]; LMIR = 1; LWALL = [1e5, 1e5, -1e5, -1e5]; };   // (both: each ring on both sides of the hall's middle, the second its mirror)
-  if (!see) {   // (the floor and the life in it: in AR, your own floor)
+  if (!see && !gal) {   // (the floor and the life in it: in AR, your own floor)
   if (LW[1] > 0.01) rings(() => lifeDraw(VP, eye, ft, LW, true), true);
   gl.disable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND); gl.useProgram(mtP.p); gl.uniformMatrix4fv(mtP.u.uVP, false, VP);
@@ -15400,7 +15402,11 @@ function galFix(R) {
     box(0, (RH - .3 + 3.6) / 2, zc, .018, RH - .3 - 3.6, .018, BR, 0, null, 3);
     box(0, 3.52, zc, .26, .13, .26, BR, 0, null, 3); box(0, 3.59, zc, .32, .02, .32, BR, 0, null, 3); box(0, 3.449, zc, .2, .012, .2, LC('#fff1cf'), 2);
   }
-  R.fix = new Float32Array(d); R.fixAR = arFix(d, sh);
+  {   // the furniture first, then the walls' and the floor's faces, then the walls themselves: drawn front to back, so what is hidden is never worked out
+    const n = sh.length, w = sh.map((s, i) => !s ? 0 : d[i * NF + 17] ? 1 : 2), e = new Float32Array(n * NF), es = []; let j = 0;
+    for (const g of [0, 1, 2]) for (let i = 0; i < n; i++) if (w[i] === g) { for (let q = 0; q < NF; q++) e[j * NF + q] = d[i * NF + q]; es.push(sh[i]); j++; }
+    R.fix = e; R.fixAR = arFix(e, es);
+  }
 }
 // the last page of the parent's children, found in a few jumps (not page by page)
 async function galQuick(path) { try { const r = await ordFetch(path, 12000); if (r && r.ok === false) throw new Error('no'); return await r.json(); } catch (e) { return galGet(path); } }
@@ -15531,6 +15537,7 @@ function galHead(msg) {
   if (!msg && noteMsg && now() < noteMsg.until) msg = noteMsg.text;
   $tgt.textContent = G.num != null ? (G.name ? G.name.toUpperCase() + ' · #' : 'COLLECTION #') + fmt(G.num) : 'A COLLECTION';   // (11 Dec 2026: its name, when it has one)
   if (document.activeElement !== $h) $h.value = '';
+  $h.placeholder = G.n ? fmt(G.n) + (G.n === 1 ? ' piece' : ' pieces') : '';
   $ot.innerHTML = ''; $mn.textContent = '';
   $st.textContent = msg || (!G.n ? 'reading the collection…' : G.done || GAL_ST < 3 ? fmt(G.n) + (G.n === 1 ? ' piece' : ' pieces') + ' · the parent stands in the middle, on the red carpet' : 'hanging the pieces: ' + fmt(G.loaded) + ' of ' + fmt(G.n) + ' · the shelves nearest you first');
   document.body.classList.remove('halv');
