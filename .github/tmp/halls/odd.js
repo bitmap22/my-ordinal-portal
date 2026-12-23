@@ -1,3 +1,5 @@
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const fs=require('fs'),path=require('path'),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let s=fs.readFileSync(path.join(__dirname,'../../../block-cube.html'),'utf8');const a='{ const a = stampArt(key, mso, wsh);';if(s.split(a).length!==2)throw new Error('mark');s=s.replace(a,a+' console.log("ODD at",t,"artN",artN,"artB",artB,"a",a&&Object.keys(a),"mso",mso&&mso.length,"s20",!!(a&&a.s20));');fs.writeFileSync('/tmp/h.html',s);
+const H=require('./hall2.js')('/tmp/h.html');
 async function get(p){for(let k=0;k<7;k++){try{const r=await fetch(['https://mempool.space','https://blockstream.info'][k%2]+p,{signal:AbortSignal.timeout(60000)});if(r.ok)return r;}catch(e){}await sleep(1500*(k+1));}throw new Error(p)}
-(async()=>{for(const id of ['a07742dfdd23d339cb60244f3a595ed872b8935cc1bf38b3201154f671f40c2a','ee3232305d0d487852efbe0f86bd1db072d785d3957d6aa184ecee7cd49e47fe','74e4699b4a9111c9bcce1ce1b5842ac7c37247cbd178750c75878ab644cf8035'])console.log('TX '+id+' '+(await(await get('/api/tx/'+id+'/hex')).text()).trim());process.exit(0)})();
+(async()=>{const h=791540,hash=(await(await get('/api/block-height/'+h)).text()).trim(),X=new Uint8Array(await(await get('/api/block/'+hash+'/raw')).arrayBuffer());const A=(await H.scanBytes(X.slice(),h)).txs;let mdl=0;A.forEach((r,i)=>{if(r.mdl||r.spl)console.log('ODD model',i,(r.mdl||r.spl).length)});process.exit(0)})();
