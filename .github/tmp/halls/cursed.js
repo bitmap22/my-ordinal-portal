@@ -1,0 +1,5 @@
+// TEMPORARY: which transactions the new reader calls cursed, block by block (compared with ordinals.com's own numbers by hand)
+const path=require('path'),H=require('./hall2.js')(path.join(__dirname,'../../../block-cube.html')),M=require('../../../agent-blockhall-mcp/server/manifest.js'),sleep=ms=>new Promise(r=>setTimeout(r,ms)),SITES=['https://mempool.space','https://blockstream.info'];
+async function get(p){for(let k=0;k<7;k++){try{const r=await fetch(SITES[k%2]+p,{signal:AbortSignal.timeout(60000)});if(r.ok)return r;}catch(e){}await sleep(1500*(k+1));}throw new Error(p)}
+(async()=>{for(const h of [784300,791360,793068,803000,815000,908196]){const hash=(await(await get('/api/block-height/'+h)).text()).trim(),X=new Uint8Array(await(await get('/api/block/'+hash+'/raw')).arrayBuffer());const A=(await H.scanBytes(X.slice(),h)).txs,B=M.scanBlock(X,h).txs;
+ console.log('CURSED '+JSON.stringify([h,B.filter((b,i)=>(A[i].sc>>H.TF.cursed)&1).map(b=>b.txid.slice(0,16)),A.filter(a=>a.labitbu).length,B.filter(b=>b.labitbu).length]))}process.exit(0)})();
