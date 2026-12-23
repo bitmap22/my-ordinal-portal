@@ -4,11 +4,14 @@
    for the last 144 blocks, how many of each block's transactions go on each kind of shelf in its hall. A transaction goes on
    one shelf, the first of its kinds in the halls' own order (BRC-20 first, inscriptions last; one with none is a regular
    payment), so the counts add up to the block's transactions. The front page colours each frame's boxes with them.
+   From the same reading, each block's fees to the decimal (btc/fees.json, 23 Dec 2026: fees.js says how), for the big screen in
+   Agent Blockhall's common room: mempool.space's own list gives older blocks' fees in whole numbers only.
    Usage: node build-shelves.js <data folder>. It asks the free public sites gently, as Daily Data does.
    © 2026 bitmap22. All rights reserved. */
 'use strict';
 const fs = require('fs'), path = require('path');
-const {readBlock, mpJson, sleep} = require(path.join(__dirname, '..', 'daily-data', 'build-day.js'));
+const {readBlock, rawBlockOf, summaryOf, mpJson, sleep} = require(path.join(__dirname, '..', 'daily-data', 'build-day.js'));
+const BM = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'manifest.js')), {feesOf} = require(path.join(__dirname, 'fees.js'));
 const VERSION = '1.0.0', KEEP = 144, MAX_READ = 150, TIME_BOX = 14 * 60 * 1000;   // (a block takes about 2 seconds to read: one run can fill the day; the time box keeps it short)
 const PORTAL = 'https://ordportal.com/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE).';
@@ -53,6 +56,8 @@ async function main() {
   const have = new Map((old.blocks || []).map(b => [b.height, b]));
   const artFile = path.join(dir, 'art.json'); let oldArt = {blocks: []}; try { oldArt = JSON.parse(fs.readFileSync(artFile, 'utf8')); } catch (e) {}
   const haveArt = new Map((oldArt.blocks || []).filter(b => b.art !== null).map(b => [b.height, b])), dgType = new Map(Object.entries(oldArt.delegates || {}));
+  const feeFile = path.join(dir, 'fees.json'); let oldFees = {blocks: []}; try { oldFees = JSON.parse(fs.readFileSync(feeFile, 'utf8')); } catch (e) {}
+  const haveFees = new Map((oldFees.blocks || []).map(b => [b.height, b])), keepFees = (h, id, F) => { if (F && F.feeRange) haveFees.set(h, {height: h, hash: id, fees: F.feeRange, middle: F.medianFee}); else if (F) haveFees.set(h, {height: h, hash: id, fees: null, middle: 0}); };
   const newest = (await mpJson('/api/v1/blocks', 20000)).j;
   const tip = newest[0].height, want = [];
   for (let h = tip; h > tip - KEEP; h--) want.push(h);
@@ -62,13 +67,18 @@ async function main() {
   // read the ones it does not have yet, newest first, a few a run
   let read = 0;
   for (const h of want) {
-    if (have.has(h) && have.get(h).shelves && haveArt.has(h)) continue;
+    const b = info.get(h), feesIn = haveFees.has(h) && (!b || haveFees.get(h).hash === b.id);
+    if (have.has(h) && have.get(h).shelves && haveArt.has(h) && feesIn) continue;
     if (read >= MAX_READ || Date.now() - t0 > TIME_BOX) break;
-    const b = info.get(h); if (!b) continue;
+    if (!b) continue;
+    if (have.has(h) && have.get(h).shelves && haveArt.has(h)) {   // (only its fees are missing: its bytes and its fee list are enough)
+      read++; try { const raw = await rawBlockOf(h, b.id), scan = BM.scanBlock(raw.bytes, h); if (scan.hash !== b.id) throw new Error('the bytes are not this block'); keepFees(h, b.id, feesOf(raw.bytes, scan.txs, await summaryOf(b.id))); console.log('  ' + h + ': fees ' + JSON.stringify(haveFees.get(h).fees)); } catch (e) { console.log('  ' + h + ': fees not worked out (' + e.message + ')'); }
+      await sleep(300); continue; }
     let M = null, err = null;
     for (let tries = 0; tries < 2 && !M; tries++) { try { M = await readBlock(h, b.id); } catch (e) { err = e; await sleep(10000); } }
     read++;
     if (!M) { console.log('  ' + h + ': not read (' + (err && err.message) + ')'); continue; }
+    keepFees(h, b.id, M.fees);
     const shelves = {};
     for (const it of M.items) { const k = shelfOf(it.kinds || []); shelves[k] = (shelves[k] || 0) + 1; }
     const C = M.checked;
@@ -102,6 +112,14 @@ async function main() {
     upTo: doc.upTo, newestKnown: tip, keeps: KEEP, blocks: artBlocks,
     delegates: Object.fromEntries([...dgType].filter(([k]) => used.has(k))),
     links: {artView: PORTAL + 'block-cube.html#art=<height>', blockManifest: PORTAL + 'block-manifest.html?block=<height>'}}));
+  const feeBlocks = want.map(h => haveFees.get(h)).filter(b => b && (!info.has(b.height) || info.get(b.height).id === b.hash));
+  fs.writeFileSync(feeFile, JSON.stringify({
+    data: 'Agent Blockhall block fees ' + VERSION, made: doc.made, licence: LICENCE,
+    what: 'For each of the last ' + KEEP + ' Bitcoin blocks (that have been read), its fee rates in sat/vB, to the decimal, worked out from the block\'s own bytes and what each of its transactions paid (mempool.space\'s list): '
+      + 'fees is [the lowest that got in, the rate a tenth of its transactions paid less than, a quarter, half, three quarters, nine tenths, the highest], middle is the rate half way down a full block (0 for a block not half full), '
+      + 'each transaction read with those in the same block it helps pay for, as miners pick them. fees: null is a block with no transactions but the miner\'s own. The same figures as mempool.space gives for a new block; it gives an older block\'s in whole numbers only. Made by GitHub about every half hour.',
+    upTo: feeBlocks.length ? feeBlocks[0].height : null, newestKnown: tip, keeps: KEEP, blocks: feeBlocks,
+    links: {bigScreen: PORTAL + 'block-cube.html', blockManifest: PORTAL + 'block-manifest.html?block=<height>'}}));
   console.log('Wrote ' + blocks.length + ' of the last ' + KEEP + ' blocks (read ' + read + ' this run), up to ' + doc.upTo + ', newest known ' + tip);
 }
 main().catch(e => { console.error(e); process.exit(1); });
