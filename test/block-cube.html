@@ -9662,7 +9662,7 @@ function hxDraw(t, fr) {
   if (Math.abs(rx) > .65 && Math.abs(rx) > Math.abs(ry)) { if (!HX.turn) { HX.turn = 1; o.yaw -= Math.sign(rx) * HX_TURN; hxBuzz(rsrc); } } else if (Math.abs(rx) < .35) HX.turn = 0;
   p.yaw = yawL + o.yaw;   // (walking goes where you look)
   if (mv !== 'walk' && rsrc && o.x != null && ry < -.6 && Math.abs(ry) >= Math.abs(rx)) HX.tp = hxAim(fr, rsrc, o, yOff);
-  else if (HX.tp && Math.abs(ry) < .3) { const T = HX.tp; HX.tp = null; if (T.ok) { p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; p.sit = false; if (T.cross) rmCross(T.cross); hxBuzz(rsrc); } }
+  else if (HX.tp && Math.abs(ry) < .3) { const T = HX.tp; HX.tp = null; if (T.ok) { p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; p.sit = false; if (room.at.mh) p.y = T.to[1]; if (T.cross) rmCross(T.cross); hxBuzz(rsrc); } }
   rmStep(dt);
   { const [ax, az] = hxRot(o.yaw, hx, hz); o.x = p.x - ax; o.z = p.z - az; } HX.lp = {x: p.x, z: p.z, at: room.at};   // the hall follows: your head is where the hall says you are
   // each eye: its view of the hall (the headset's own, turned and moved to where you are in the hall), and which way its sky looks
@@ -9720,6 +9720,7 @@ function hxFree(R, x, z, m) {
 function hxAim(fr, src, o, yOff) {
   const P = fr.getPose(src.targetRaySpace, HX.ref); if (!P) return null;
   const m = P.transform.matrix, [ax, az] = hxRot(o.yaw, m[12], m[14]), [dx, dz] = hxRot(o.yaw, -m[8], -m[10]), from = [o.x + ax, m[13] + yOff, o.z + az], d = [dx, -m[9], dz];
+  if (room.rooms[1] && room.rooms[1].mh) return mhAim(from, d);
   if (d[1] > -.03) return {ok: false, from, d};
   const k = -from[1] / d[1], to = [from[0] + d[0] * k, 0, from[2] + d[2] * k], p = room.p;
   if (Math.hypot(to[0] - p.x, to[2] - p.z) > 12) return {ok: false, from, d};
@@ -9736,7 +9737,7 @@ function hxShowAim(E, T) {
   const to = T.to || [T.from[0] + T.d[0] * 3, T.from[1] + T.d[1] * 3, T.from[2] + T.d[2] * 3], mid = [0, 1, 2].map(a => (T.from[a] + to[a]) / 2);
   const dv = [0, 1, 2].map(a => to[a] - T.from[a]), len = Math.hypot(dv[0], dv[1], dv[2]) || 1, Y = dv.map(v => v / len), X = nrm(crs(Y, nrm(sub(E.eye, mid))));
   const list = [{P: mid, X, Y, w: .012, h: len, k: 4, col: T.ok ? [1, .8, .55, .85] : [.62, .58, .54, .45]}];
-  if (T.ok && T.to) list.push({P: [to[0], .015, to[2]], X: [1, 0, 0], Y: [0, 0, -1], w: .6, h: .6, k: 6, col: [1, .69, .29, .95]});
+  if (T.ok && T.to) list.push({P: [to[0], to[1] + .015, to[2]], X: [1, 0, 0], Y: [0, 0, -1], w: .6, h: .6, k: 6, col: [1, .69, .29, .95]});
   CUBEVR.quads(E.VP, list);
 }
 // pictures coming late (as the cube does in a headset): two slow spells of 3 seconds in a row, and the headset draws a tenth less
@@ -9820,6 +9821,7 @@ function hxPoint(fr, o, yOff, tn) {
   if (key !== HX.hovKey) { HX.hovKey = key; if (key) hxBuzz(src, .1, 7); hxDrop('hov'); const c = h && hxHovC(h), words = h && rmHovWords(h, 'pull the trigger');
     if (c && words) { const v = room.view, n = nrm(sub(v.eye, c.c)); hxLabel('hov', [words], [c.c[0] + n[0] * .08, c.c[1] + c.h / 2 + .09, c.c[2] + n[2] * .08], Math.min(.7, .16 + words.length * .009)); } }
   HX.hov = h;
+  if (src && src.hand && HX.use && HX.use.floor) HX.use = null;   // (bare hands in the Million Hall: a pinch at the floor takes you there, as in every hall)
   HX.fl = src && src.hand && HX.ray && !h && !b && !room.held && !HX.kp && !HX.pg && !HX.use ? hxAim(fr, src, o, yOff) : null;   // (22 Dec 2026: bare hands have no sticks: point at the floor, the ring shows where a pinch takes you)
 }
 // (22 Dec 2026, see XRH) a hand closes: on what is out in front of you (your hand on it, or pointing at it), it takes hold; a second hand,
@@ -9861,7 +9863,7 @@ function hxSel(e) {
   const h = rmPickRay(R);
   if (h && h.it) hxHold(h.it); else if (h && h.sign) hxKpOpen(h.sign); else if (h && h.bm) hxBmOpen();
   else { const U = hxUseAt(R); if (U) U.go();   // (what the screen's E would use: a seat, the tap, the jukebox, the lectern...)
-    else if (e.inputSource.hand || e.inputSource.targetRayMode === 'transient-pointer') { const T = hxAim(e.frame, e.inputSource, HX.o, HX.floor ? 0 : EYE); if (T && T.ok) { const p = room.p; p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; p.sit = false; if (T.cross) rmCross(T.cross); } } }   // (22 Dec 2026: bare hands: a pinch at the floor, and you are there)
+    else if (e.inputSource.hand || e.inputSource.targetRayMode === 'transient-pointer') { const T = hxAim(e.frame, e.inputSource, HX.o, HX.floor ? 0 : EYE); if (T && T.ok) { const p = room.p; p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; p.sit = false; if (room.at.mh) p.y = T.to[1]; if (T.cross) rmCross(T.cross); } } }   // (22 Dec 2026: bare hands: a pinch at the floor, and you are there)
 }
 // a parcel comes to you: drawn on its own, turning slowly, a little below your eyes; the tablet beside it, on your right
 function hxHold(it) {
@@ -10210,7 +10212,7 @@ function hxShowPoint(E) {
   if (HX.hovPn) { len = HX.hovPn.t; col = [1, .85, .6, .85]; const n = HX.hovPn.pn.N, a = HX.hovPn.at; L.push({P: [a[0] + n[0] * .004, a[1] + n[1] * .004, a[2] + n[2] * .004], X: HX.hovPn.pn.X, Y: HX.hovPn.pn.Y, w: .02, h: .02, k: 5, col: [1, .82, .55, .95], r: .01}); }
   else if (HX.hov) { const c = hxHovC(HX.hov); if (c) { len = Math.max(.05, Math.hypot(c.c[0] - R.e[0], c.c[1] - R.e[1], c.c[2] - R.e[2]) - Math.min(c.w, c.h) * .3); col = [1, .8, .55, .8];
     const n = nrm(sub(E.eye, c.c)), X = nrm(crs([0, 1, 0], n)), Y = crs(n, X); L.push({P: c.c, X, Y, w: c.w, h: c.h, k: 2, col: [1, .72, .32, .95], r: Math.min(c.w, c.h) * .12}); } }
-  if (HX.fl && HX.fl.ok) { const to = HX.fl.to; len = Math.hypot(to[0] - R.e[0], to[1] - R.e[1], to[2] - R.e[2]); L.push({P: [to[0], .015, to[2]], X: [1, 0, 0], Y: [0, 0, -1], w: .6, h: .6, k: 6, col: [1, .69, .29, .8]}); }
+  if (HX.fl && HX.fl.ok) { const to = HX.fl.to; len = Math.hypot(to[0] - R.e[0], to[1] - R.e[1], to[2] - R.e[2]); L.push({P: [to[0], to[1] + .015, to[2]], X: [1, 0, 0], Y: [0, 0, -1], w: .6, h: .6, k: 6, col: [1, .69, .29, .8]}); }
   const end = [0, 1, 2].map(a => R.e[a] + R.d[a] * len), mid = [0, 1, 2].map(a => (R.e[a] + end[a]) / 2);
   L.unshift({P: mid, X: nrm(crs(R.d, nrm(sub(E.eye, mid)))), Y: R.d, w: .008, h: len, k: 4, col});
   CUBEVR.quads(E.VP, L);
@@ -10593,6 +10595,7 @@ function hxUseAt(R) {
   const C = room && room.at; if (!C || !C.ready || !R) return null;
   HX.useRay = R;
   try {
+    if (C.mh) { const A = mhAct(0, 0); if (A) return {words: A.label, hint: !A.go, floor: A.a !== 'door', go: () => mhDo(A)}; }
     if (cmOn(C)) { if (cm.playing || $cmd.classList.contains('on')) return null; const A = cmAct(0, 0); return A ? {words: A.label, go: () => cmDo(A)} : null; }
     if (wpAim(0, 0) >= 0) return {words: 'read the Bitcoin whitepaper', go: () => { wpLoad(); hxPgOpen('wp'); }};
     if (otAim(0, 0) >= 0) return {words: 'read Casey Rodarmor\u2019s Ordinal Theory', go: () => otOpen()};
@@ -12813,7 +12816,7 @@ function rmHover() {
   const xs = typeof xHover === 'function' ? xHover(mid ? null : room.mx, mid ? null : room.my) : '';   // (the whitepaper's lectern, inscription 0's stand)
   if (xs) s = xs;
   else if (h && (h.it || h.sign || h.bm)) s = rmHovWords(h, coarse ? 'tap' : 'click');
-  else if (room.at && room.at.mh) { const A = mhAct(mid ? null : room.mx, mid ? null : room.my); if (A) s = A.label + (A.go ? ' · ' + (coarse ? 'tap' : 'click') : ''); }
+  else if (room.at && room.at.mh) { const A = mhAct(mid ? null : room.mx, mid ? null : room.my); if (A) s = A.label + (A.go ? ' · ' + (coarse ? 'tap' : room.lock ? 'click or E' : A.a === 'tile' ? 'E' : 'click') : ''); }
   else if (cmOn(room.at)) { const A = cmAct(mid ? null : room.mx, mid ? null : room.my); if (A) { s = A.label + ' · ' + (coarse ? 'tap' : A.ray || room.lock ? 'click or E' : 'E'); sip = !!cm.pint && (A.a === 'sip' || A.a === 'stand'); } }
   $rl.classList.toggle('sip', sip);   // (the pint's own words sit just above the glass, not over what you look at)
   if (s !== room.hov || (!s && $rl.classList.contains('on'))) { room.hov = s; $rl.textContent = hovNames(s); $rl.classList.toggle('on', !!s); }
@@ -20174,7 +20177,7 @@ const rmUp = e => {
   if (h && h.it) rmHold(h.it);
   else if (h && h.sign) rmSign(h.sign);
   else if (h && h.bm) bwOpen(room.at);
-  else if (room.at && room.at.mh && (A = mhAct(room.lock ? null : e.clientX, room.lock ? null : e.clientY)) && A.go && (coarse || room.lock || A.a)) mhDo(A);
+  else if (room.at && room.at.mh && (A = mhAct(room.lock ? null : e.clientX, room.lock ? null : e.clientY)) && A.go && (coarse || room.lock || A.a !== 'tile')) mhDo(A);
   else if (cmOn(room.at) && (A = cmAct(room.lock ? null : e.clientX, room.lock ? null : e.clientY)) && (A.ray || coarse || room.lock)) cmDo(A);
   else if (!coarse && !room.lock && cv.requestPointerLock) { try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (er) {} }
 };
@@ -25840,7 +25843,7 @@ function ciData(tab) {
     ['your own mic', 'it is off until you turn it on. In a crew, the Microphone button on the play together page turns it on or off (with push to talk, hold it while you talk)']]});
   S.push({t: 'your wallet (read only)', p: ['On the play together page (the people button), connect UniSat. You sign one short message: it proves the address is yours, and it sends, spends and approves nothing.',
     'Then every inscription your wallet holds gets a marker (your P number, in your colour). You always see your own. Your crew sees them only if you switch "Let my crew see what I hold" on (it starts off).']});
-  S.push({t: 'the Million Hall', p: ['Block 1,000,000\u2019s own hall, open before the block is mined. Its floor is one tile for every block: point at a tile to see which, tap or click it to walk into that block. The empty places in the middle are the blocks still to come.']});
+  S.push({t: 'the Million Hall', p: ['Block 1,000,000\u2019s own hall, open before the block is mined. Its floor is one tile for every block: point at a tile to see which, and press E (or tap it) to walk into that block. The empty places in the middle are the blocks still to come.']});
   S.push({t: 'the bitmap garden', p: ['For bitmap holders. Connect your wallet, pick up your own bitmap (the real claim of its block) and press ENTER THE BITMAP GARDEN ([B]). Crewmates who hold a bitmap too can come in with you.']});
   S.push({t: 'the members\' clubs', p: ['One club for each collection with a parent and children. Connect your wallet and pick up the collection\'s parent in its gallery. If your wallet holds the parent or one of its children, press ENTER THE CLUB ([K]). Each time, the chain is asked that the piece really is in your wallet. Only crewmates who hold a piece of the same collection can come in.']});
   S.push({t: 'the display floor', p: ['In the common room\'s Forum: six stone display stands in a ring, one for each player (P1 to P6).',
@@ -28010,7 +28013,7 @@ function mhGo(k) { const h = mhDoorTo(k); if (h !== COMMON && h > tipH) return; 
 /* ---- pointed at ---- */
 function mhAct(sx, sy) {
   const C = room && room.at, ray = rmRay(sx, sy); if (!C || !C.mh || !ray) { MHS.pick = -1; return null; } const zc = C.z0 - MH_R, e = [ray.e[0], ray.e[1], ray.e[2] - zc], d = ray.d; MHS.pick = -1; let best = 1e9, A = null;
-  { const m = [e[0], e[1] - MH_BY, e[2]], b = m[0] * d[0] + m[1] * d[1] + m[2] * d[2], c = m[0] ** 2 + m[1] ** 2 + m[2] ** 2 - 2.6 ** 2, D = b * b - c; if (D > 0 && -b - Math.sqrt(D) > 0) { best = -b - Math.sqrt(D); const to = MH_H - mhTip(); A = {a: 'block', label: 'block 1,000,000 · ' + (to > 0 ? 'not mined yet · ' + fmt(to) + (to === 1 ? ' block to go' : ' blocks to go') : 'mined')}; } }
+  { const m = [e[0], e[1] - MH_BY, e[2]], b = m[0] * d[0] + m[1] * d[1] + m[2] * d[2], c = m[0] ** 2 + m[1] ** 2 + m[2] ** 2 - 2.6 ** 2, D = b * b - c; if (D > 0 && -b - Math.sqrt(D) > 0) { best = -b - Math.sqrt(D); const to = MH_H - mhTip(); A = {a: 'block', label: 'block 1,000,000 · ' + (to > 0 ? fmt(to) + (to === 1 ? ' block to go' : ' blocks to go') : 'mined')}; } }
   if (d[1] < -.002) { const t = -e[1] / d[1], x = e[0] + d[0] * t, z = e[2] + d[2] * t; if (t < best && t < 60 && Math.abs(x) < 15 && Math.abs(z) < 15) { best = t; const h = mhBlockOf(Math.min(999, Math.floor((x + 15) / MH_T)), Math.min(999, Math.floor((15 - z) / MH_T))); MHS.pick = h; A = h <= mhTip() ? {a: 'tile', h, label: 'block ' + fmt(h) + (h === mhTip() ? ' · the newest' : ''), go: 1} : {a: 'none', h, label: 'block ' + fmt(h) + ' · not mined yet'}; } }
   for (const [k, i, g] of [['back', 2, 1], ['front', 2, -1], ['side', 0, 1], ['side', 0, -1]]) { const t = (g * 26.6 - e[i]) / (d[i] || 1e-9); if (t <= 0 || t >= best || t > 14) continue; const o = e[2 - i] + d[2 - i] * t, y = e[1] + d[1] * t; if (Math.abs(o) < 1.5 && y > MH_GY && y < MH_GY + 5) { best = t; A = {a: 'door', k, label: 'to ' + mhDoorSay(k), go: 1}; MHS.pick = -1; } }
   return A;
@@ -28031,6 +28034,12 @@ function mhInfo() {
   return {what: 'block 1,000,000\'s own hall: its floor is one tile for each block from 0 to 999,999 (1,000 by 1,000, winding in from the corner by the way in to the middle), each colour the time between two halvings; the empty places in the middle are the blocks still to come',
     tilesLaid: Math.min(MH_H, t + 1), newestTile: Math.min(t, MH_H - 1), blocksToGo: Math.max(0, MH_H - t), block1000000: t >= MH_H ? 'mined: the block of gold in the middle' : 'not mined yet: a blur of the blocks it could be', shelves: t >= MH_H && C.B ? 'its own transactions' : 'empty: its transactions go on them once it is mined',
     standingOnBlock: on, inFront: A ? A.label : null, doors: {back: mhDoorSay('back'), front: mhDoorSay('front'), sides: mhDoorSay('side')}, how: 'use() (or a click on a tile) walks into the block of the tile you look at; walking up to a door, in the middle of each wall, goes through it'};
+}
+// in a headset: where the beam from your hand meets the floor, a step or the gallery
+function mhAim(from, d) {
+  const C = room.rooms[1], zc = C.z0 - MH_R, f = [from[0], from[1] + hxLift(), from[2]], p = room.p; if (d[1] > -.03) return {ok: false, from: f, d};
+  for (let s = .3; s < 16; s += .03) { const x = f[0] + d[0] * s, y = f[1] + d[1] * s, z = f[2] + d[2] * s, g = mhY(x, z - zc); if (y > g) continue; const to = [x, g, z]; return {ok: Math.hypot(x - p.x, z - p.z) <= 12 && hxSpot(C, x, z), from: f, to, cross: 0}; }
+  return {ok: false, from: f, d};
 }
 /* ---- its shelves: once it is mined, the block's own transactions on the bookcases round the hall (32 of them, 13 shelves each) ---- */
 // every parcel as big as the shelves have room for, so a small block and a full one both fill the hall; each kind starts a new shelf
@@ -29782,7 +29791,7 @@ window.AgentKit = window.AgentKit || (() => {
       run: ({facing, pitch}) => { if (!inRoom()) return {ok: false, error: 'walk in first'}; if (facing != null) room.p.yaw = rad(+facing); if (pitch != null) room.p.pitch = Math.max(-1.45, Math.min(1.45, rad(+pitch))); room.dirty = true; return roomInfo(); }},
     {name: 'lookAt', does: 'Face a point in the room. Gives back {in, ready, x, y, z, facing, pitch, sitting} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'x', type: 'number', does: 'x', req: true}, {name: 'y', type: 'number', does: 'height (default 1.5, eye level)'}, {name: 'z', type: 'number', does: 'z', req: true}],
       run: ({x, y, z}) => { if (!inRoom()) return {ok: false, error: 'walk in first'}; faceTo(+x, y == null ? 1.5 : +y, +z); return roomInfo(); }},
-    {name: 'use', does: 'Do what is in front of you, like pressing E (sit, pour a pint, the music box, the big screen…; in the bitmap garden: sit, pour, sip, cheers, the swing, the hammock, the pool, the games). Gives back {ok, you, did, terminal, more, room} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"you":{},"did":{},"terminal":{},"more":{},"room":{},"error":{"type":"string"}}}, run: async () => { if (inRoom() && room.at.cl) { gdViewNow(); const A = clAct(null, null);
+    {name: 'use', does: 'Do what is in front of you, like pressing E (sit, pour a pint, the music box, the big screen…; in the bitmap garden: sit, pour, sip, cheers, the swing, the hammock, the pool, the games; in the Million Hall: walk into the block of the tile you look at, or through a door). Gives back {ok, you, did, terminal, more, room} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"you":{},"did":{},"terminal":{},"more":{},"room":{},"error":{"type":"string"}}}, run: async () => { if (inRoom() && room.at.cl) { gdViewNow(); const A = clAct(null, null);
         if (A && A.a === 'ask') return {ok: false, error: 'in front of you is ' + (A.M.name || 'a crewmate') + ': to ask them to play, askToPlay({crewmate: "' + (A.M.name || '') + '", game: "darts"}) (or draughts, four in a row)', you: roomInfo()};
         if (A && A.a === 'throw') return {ok: false, error: 'your darts turn: throwDart({at: "T20"}) (or any bed) throws, with your hand\'s sway and spread as a player\'s', you: roomInfo()};
         if (A && A.a === 'jb') return {ok: false, error: 'the jukebox: jukebox({tune}) chooses (' + CL_TUNES.map(T => T.n).join(', ') + ', or stop)', you: roomInfo()};
@@ -29794,7 +29803,8 @@ window.AgentKit = window.AgentKit || (() => {
         if (A.a === 'frame') { o.piece = Object.assign({}, cl.built.frames[A.i].info); if (o.piece.sat != null) o.piece.rarity = clRarity(o.piece.sat); clWinClose(); }
         return o; }
       if (inRoom() && room.at.gd) { gdViewNow(); const A = gdAct(null, null); if (A && A.a === 'ask') return {ok: false, error: 'in front of you is ' + (A.M.name || 'a crewmate') + ': to ask them to play, askToPlay({crewmate: "' + (A.M.name || '') + '", game: "chess"}) (or ping-pong, cornhole)', you: roomInfo()}; if (!A || A.a === 'hint') return {ok: false, error: A ? A.label : 'nothing in front of you' + (gd.pp ? ' (you hold a ping-pong bat: walk away from the table and it goes back)' : ''), you: roomInfo()}; gdDo(A); await wait(A.a === 'pour' ? 2400 : A.a === 'dive' ? 3100 : A.a === 'slide' ? 4000 : 600); return {did: A.label, you: roomInfo()}; }
-      if (!inCommon()) return {ok: false, error: 'only in the common room or the bitmap garden'}; const A = cmAct(null, null); if (!A) return {ok: false, error: 'nothing in front of you'}; cmDo(A); await wait(500); return {did: A.label, room: roomInfo()}; }},
+      if (inRoom() && room.at.mh) { const A = mhAct(null, null); if (!A || !A.go) return {ok: false, error: A ? 'nothing to do with ' + A.label : 'nothing in front of you', you: roomInfo()}; mhDo(A); await wait(400); await until(() => !(room && room.at && room.at.mh) && roomReady(), 60000); return {did: A.label, you: roomInfo()}; }
+      if (!inCommon()) return {ok: false, error: 'only in the common room, the bitmap garden or the Million Hall'}; const A = cmAct(null, null); if (!A) return {ok: false, error: 'nothing in front of you'}; cmDo(A); await wait(500); return {did: A.label, room: roomInfo()}; }},
     {name: 'bitmapGarden', does: 'Go into the bitmap garden, as a player does: your wallet must hold the bitmap (read status on; an agent proves its own wallet with walletProve() on the play together page), and the chain must agree it is the real claim of its block (the first proper "N.bitmap"). It finds your bitmap\'s inscription, walks into the block where it was made, picks it up, and presses ENTER THE BITMAP GARDEN. Gives back {ok, already, garden, yourBitmaps, you} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"already":{},"garden":{},"yourBitmaps":{},"you":{},"error":{"type":"string"}}}, args: [{name: 'bitmap', type: 'number', does: 'your bitmap\'s number (its block), e.g. 388067. Leave it out and your wallet is read for you: with one real bitmap in it you go in; with several you are told which, to pick one'}],
       run: async ({bitmap}) => {
         if (!own.addr) return {ok: false, error: 'no wallet with read status on here (a person connects UniSat on the play together page; an agent proves its own wallet there with walletProve())'};
@@ -30013,7 +30023,7 @@ window.AgentKit = window.AgentKit || (() => {
         const H3 = window.__hall3d; if (H3 && view === '3d' && !H3.on() && !H3.show()) return {ok: false, error: 'the 3D map needs WebGL 2 in this browser'}; if (H3 && view === '2d' && H3.on()) document.getElementById('mp3').click();
         if (find != null) { const h = num(find); if (!(H3 && H3.on() && H3.pick(h))) HALLMAP.pick(h, true); await wait(600); }   // (28 Nov 2026: as typing a block and GO)
         return mapInfo(); }},
-    {name: 'travel', does: 'Fast travel: "common room", "newest block" or "genesis block". Gives back {in, ready, x, y, z, facing, pitch, sitting, roomX, roomD, area} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"roomX":{},"roomD":{},"area":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'to', enum: ['common room', 'newest block', 'genesis block'], does: 'where', req: true}],
+    {name: 'travel', does: 'Fast travel: "common room", "newest block", "genesis block" or "million hall" (block 1,000,000\'s own hall, open before it is mined: look() there tells its tiles, how many blocks are to go and its doors). Gives back {in, ready, x, y, z, facing, pitch, sitting, roomX, roomD, area} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"roomX":{},"roomD":{},"area":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'to', enum: ['common room', 'newest block', 'genesis block', 'million hall'], does: 'where', req: true}],
       run: async ({to}) => { if (!/common|genesis|newest|latest|live|tip|now|million/i.test(String(to || ''))) return {ok: false, error: 'travel goes to "common room", "newest block", "genesis block" or "million hall": for another block, use walkIn({height})'}; const h = /common/i.test(to) ? COMMON : /million/i.test(to) ? MH_H : /genesis/i.test(to) ? 0 : tipH; if (!inRoom()) await roomEnter(h); else await srTravel(h); await wait(300); await until(() => roomReady(), 60000); return roomInfo(); }},
     {name: 'bigScreen', ro: true, does: 'Read the Forum\'s big screen (live from the blockchain) in words, from anywhere in the common room (people walk up to it to see it). Gives back {waiting[{which, txs, vsizeMB, medianFee, feeRange[]}], justMined[{height, minedAt, txs, sizeMB, pool, medianFee}], nextHalving{atBlock, blocksToGo}, usualWait, bestTimeToGetIn, lowFee[], blockWeather} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"waiting":{"type":"array","items":{"type":"object","properties":{"which":{},"txs":{},"vsizeMB":{},"medianFee":{},"feeRange":{"type":"array"}}}},"justMined":{"type":"array","items":{"type":"object","properties":{"height":{},"minedAt":{},"txs":{},"sizeMB":{},"pool":{},"medianFee":{}}}},"nextHalving":{"type":"object","properties":{"atBlock":{},"blocksToGo":{}}},"usualWait":{},"bestTimeToGetIn":{},"lowFee":{"type":"array"},"blockWeather":{},"ok":{"type":"boolean"},"error":{"type":"string"}}},
       run: () => { if (!inCommon()) return {ok: false, error: 'the big screen is in the common room: go there to read it'}; return bigScreen(); }},
