@@ -31,7 +31,8 @@ const PACE = {rate: 6, burst: 30, rest: 30}, sites = new Map();
 const site = h => { let b = sites.get(h); if (!b) sites.set(h, b = {tok: PACE.burst, t: Date.now(), restUntil: 0}); return b; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function paceWait(host) { const b = site(host); for (;;) { const now = Date.now(); b.tok = Math.min(PACE.burst, b.tok + (now - b.t) / 1000 * PACE.rate); b.t = now; if (b.tok >= 1) { b.tok -= 1; return; } await sleep(Math.ceil((1 - b.tok) / PACE.rate * 1000)); } }
-async function fetchT(url, ms) {
+let nF={},slowF=[];async function fetchT(url,ms){const t=Date.now(),h=new URL(url).host;try{const r=await fetchT0(url,ms);nF[h+' ok']=(nF[h+' ok']||0)+1;return r;}catch(e){nF[e.message]=(nF[e.message]||0)+1;throw e;}finally{if(Date.now()-t>3000)slowF.push(url.slice(8,60)+' '+(Date.now()-t));}}
+async function fetchT0(url, ms) {
   const host = new URL(url).host, b = site(host);
   if (b.restUntil > Date.now()) throw new Error('resting ' + host);
   await paceWait(host);
@@ -72,11 +73,11 @@ async function readBlock(h) {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('no hash for block ' + h);
   const X = new Uint8Array(await (await mp('/api/block/' + hash + '/raw', 120000)).arrayBuffer());
   if (V.hex(V.sha256(V.sha256(X.subarray(0, 80))).reverse()) !== hash) throw new Error('block ' + h + ': its bytes do not match its hash');
-  return V.scanBlock(X);
+  const tt=Date.now();const SS=V.scanBlock(X);if(Date.now()-tt>1500)console.log('  scan alone '+(Date.now()-tt)+' ms');return SS;
 }
 function note(R, h, u) { if (R.unknown.length >= UNKNOWN_MAX) R.unknown.shift(); R.unknown.push(Object.assign({block: h}, u)); }
 async function doBlock(h, R, run) {
-  const S = await readBlock(h);
+  const t0=Date.now();const S = await readBlock(h);const t1=Date.now();console.log('block '+h+': read+scan '+(t1-t0)+' ms, made '+S.made.length+' opened '+S.opened.length+' mayOpen '+S.mayOpen.length+' unknown '+S.unknown.length+' '+JSON.stringify(nF)+' '+slowF.join(' | '));nF={};slowF=[];
   for (const m of S.made) {
     const id = m.tx + ':' + m.output, old = R.vaults[id];
     if (old) Object.assign(old, {design: m.design, sats: m.sats, made: {block: h, tx: m.tx}, madeSeen: true});   // (met again, or met after its opening: what is known of it is kept)
