@@ -47,7 +47,7 @@ function section(tool, o, {onPage}) {
   return `${START}\n<section class="pd" id="data" aria-labelledby="pd-h"><style>${L.CSS}</style>` +
     `<div class="pd-head"><h2 id="pd-h">Data</h2>${T.when(at, tool.whenWords, tool.late)}</div>` +
     `<p class="pd-lead">${o.lead}</p>${o.tiles ? `<div class="pd-tiles">${o.tiles}</div>` : ''}` +
-    (o.figs.length ? `<div class="pd-figs">${o.figs.join('')}</div>` : '') + (o.extra || '') + days +
+    (o.figs.length ? `<div class="pd-figs">${o.figs.join('')}</div>` : '').replace(/href="\.\.\/\.\.\//g, 'href="') + (o.extra || '').replace(/href="\.\.\/\.\.\//g, 'href="') + days +   // (23 Dec 2026: links written for a report two folders down, from the tool's own page: so a language's page leads to that language's page)
     `<p class="pd-foot">Every report, kept for good: <a href="reports/${tool.slug}/">all ${tool.days.length} day${tool.days.length === 1 ? '' : 's'}</a> · for AI agents and spreadsheets: <a href="reports/latest.json">newest numbers (JSON)</a>, <a href="reports/${tool.slug}/index.json">every day (JSON)</a>, <a href="${esc(tool.raw)}">the raw files on GitHub</a>. Free to download and use. © 2026 bitmap22.</p>` +
     `<script type="application/ld+json">${JSON.stringify(dataset(tool, o, url)).replace(/</g, '\\u003c')}</script>${L.AGO}</section>\n${END}`;
 }
@@ -77,10 +77,10 @@ function counter(site) {
   return block.split(OLD).length === 2 ? block.replace(OLD, () => NEW) : '';
 }
 function page({title, desc, canonical, h1, sub, crumbs, body, nav, menuHtml, depth = 2}) {
-  const up = '../'.repeat(depth);
+  const up = '../'.repeat(depth), shelf = /\/(safety-scan|source-health|truth-league)\//.test(canonical) ? 'pink' : 'cyan';   // (23 Dec 2026: lit as its tool is)
   return `<!DOCTYPE html>
 <!-- ${esc(title)}: made by GitHub from the Ord Portal's saved data. © 2026 bitmap22. All rights reserved. https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE -->
-<html lang="en">
+<html lang="en" data-shelf="${shelf}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -96,6 +96,7 @@ function page({title, desc, canonical, h1, sub, crumbs, body, nav, menuHtml, dep
 <meta name="author" content="bitmap22">
 <link rel="icon" href="${up}favicon.ico">
 <link rel="stylesheet" href="${'../'.repeat(depth - 1)}look.css">
+<link rel="stylesheet" href="${up}common/tool-look.css?v=20261223b">
 </head>
 <body>
 ${LANG.replace('src="lang/', 'src="' + up + 'lang/')}
