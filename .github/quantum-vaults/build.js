@@ -31,7 +31,7 @@ const PACE = {rate: 6, burst: 30, rest: 30}, sites = new Map();
 const site = h => { let b = sites.get(h); if (!b) sites.set(h, b = {tok: PACE.burst, t: Date.now(), restUntil: 0}); return b; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function paceWait(host) { const b = site(host); for (;;) { const now = Date.now(); b.tok = Math.min(PACE.burst, b.tok + (now - b.t) / 1000 * PACE.rate); b.t = now; if (b.tok >= 1) { b.tok -= 1; return; } await sleep(Math.ceil((1 - b.tok) / PACE.rate * 1000)); } }
-let nF={},slowF=[];async function fetchT(url,ms){const t=Date.now(),h=new URL(url).host;try{const r=await fetchT0(url,ms);nF[h+' ok']=(nF[h+' ok']||0)+1;return r;}catch(e){nF[e.message]=(nF[e.message]||0)+1;throw e;}finally{if(Date.now()-t>3000)slowF.push(url.slice(8,60)+' '+(Date.now()-t));}}
+let nF={},slowF=[];async function fetchT(url,ms){const t=Date.now(),h=new URL(url).host;try{const r=await fetchT0(url,ms);nF[h+' ok']=(nF[h+' ok']||0)+1;return r;}catch(e){nF[e.message]=(nF[e.message]||0)+1;throw e;}finally{if(h==='ordinals.com')console.log('ask '+url.slice(20,50)+' '+(Date.now()-t)+' ms '+JSON.stringify(nF));if(Date.now()-t>3000)slowF.push(url.slice(8,60)+' '+(Date.now()-t));}}
 async function fetchT0(url, ms) {
   const host = new URL(url).host, b = site(host);
   if (b.restUntil > Date.now()) throw new Error('resting ' + host);
@@ -106,6 +106,7 @@ const put = (R, iid, id, v, until) => { const old = R.inscriptions[iid]; if (old
 // A vault already opened holds nothing now; when it was the only coin its opening spent, what its opening's outputs hold came out of it.
 // An opening whose outputs could not be asked about waits in toAsk (by its vault), and is asked about on the next run.
 async function contents(R, run) {
+  console.log('contents: list '+(R.toAsk||[]).length+' run '+run.opened.length);
   const later = [], had = new Set(run.opened.map(o => o.id));
   const list = run.opened.concat((R.toAsk || []).filter(id => !had.has(id) && R.vaults[id] && R.vaults[id].opened).map(id => ({id, tx: R.vaults[id].opened.tx})));
   for (const o of list) {
