@@ -868,7 +868,7 @@
       else { out.other++; const w = stringsIn(bytes); if (w) { finds = [...read('text/plain', w, x.id)]; for (const f of finds) { delete f.file; delete f.line; f.what += ' (words found inside a file it has no reader for)'; } } }   // (2.1.0)
       if (finds.length) {
         const kinds = KINDS.map(K => K.key).filter(k => finds.some(f => f.kind === k));
-        out.found.push({id: x.id, contentType: ty, bytes: bytes.length, kinds, finds: finds.slice(0, 8).map(f => { const g = {kind: f.kind, what: f.what}; for (const k of ['line', 'score', 'perSecond', 'hidden', 'disguised', 'danger']) if (f[k] != null) g[k] = f[k]; if (f.sample) g.sample = {untrusted: String(f.sample.untrusted).slice(0, 160), masked: f.sample.masked || undefined}; return g; })});
+        out.found.push({id: x.id, contentType: ty, bytes: bytes.length, kinds, ...(finds.some(f => f.danger) ? {danger: true} : {}), finds: finds.slice(0, 8).map(f => { const g = {kind: f.kind, what: f.what}; for (const k of ['line', 'score', 'perSecond', 'hidden', 'disguised', 'danger']) if (f[k] != null) g[k] = f[k]; if (f.sample) g.sample = {untrusted: String(f.sample.untrusted).slice(0, 160), masked: f.sample.masked || undefined}; return g; })});
         for (const k of kinds) out.tally[k] = (out.tally[k] || 0) + 1;
       }
     };
