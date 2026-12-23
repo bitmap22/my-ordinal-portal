@@ -18,6 +18,9 @@ with torch.no_grad():
             for r, x in zip(B, s): r[k] = round(x, 3)
 print('seconds', {k: round(v) for k, v in T.items()}, 'for', len(rows))
 for r in rows:
-    inc = r['inc']; isum = inc.get('Po', 0) + inc.get('He', 0) + inc.get('Se', 0)
-    if max(r['now'], r['mq'], r['fal'], r['adam'], isum) >= .4: print('ROW ' + json.dumps(r, separators=(',', ':')))
+    inc = r.get('inc') or {}; isum = inc.get('Po', 0) + inc.get('He', 0) + inc.get('Se', 0)
+    if max(r['now'], r['mq'], r['fal'], r['adam'], isum) >= .3: print('ROW ' + json.dumps(r, separators=(',', ':')))
+import collections
+for k in ('mq','fal','adam'):
+    c = collections.Counter(min(9, int(r[k] * 10)) for r in rows); print('SPREAD', k, [c[i] for i in range(10)])
 print('ALL ' + json.dumps({'n': len(rows)}))

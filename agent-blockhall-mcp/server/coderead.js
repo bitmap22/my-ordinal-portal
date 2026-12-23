@@ -24,7 +24,7 @@
   const CODE = /^\s*(text\/html|application\/xhtml\+xml|text\/javascript|application\/javascript|application\/x-javascript|application\/ecmascript|text\/ecmascript|image\/svg\+xml|text\/xml|application\/xml|text\/css)/i;
   const MAX_LOADED = 40, MAX_LOOKED = 150, DEPTH = 3;   // (files of code read; inscriptions looked at; levels followed)
   const ANALYTICS = ['google-analytics.com', 'googletagmanager.com', 'doubleclick.net', 'connect.facebook.net', 'facebook.com/tr', 'hotjar.com', 'mixpanel.com', 'segment.io', 'segment.com', 'amplitude.com', 'clarity.ms',
-    'plausible.io', 'umami.is', 'goatcounter.com', 'matomo', 'statcounter.com', 'cloudflareinsights.com', 'posthog.com', 'fullstory.com', 'mouseflow.com', 'heap.io', 'quantserve.com', 'scorecardresearch.com'];
+    'plausible.io', 'umami.is', 'goatcounter.com', 'matomo.js', 'matomo.php', 'matomo.cloud', 'matomo.org', 'statcounter.com', 'cloudflareinsights.com', 'posthog.com', 'fullstory.com', 'mouseflow.com', 'heap.io', 'quantserve.com', 'scorecardresearch.com'];
   // (29 Nov 2026) an inscription's file type is written by whoever inscribed it, and can carry words meant for an AI agent: one that
   // doesn't look like a file type is told as "not a standard type", and its words go only under untrusted
   const TYPE_OK = /^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,60}(\s*;\s*[a-z0-9-]+=[a-z0-9_.-]{1,40})*$/i, cleanType = t => t == null || t === '' ? null : TYPE_OK.test(String(t)) ? String(t) : 'not a standard type';
@@ -51,7 +51,7 @@
     {key: 'outside', name: 'Loads from outside the chain', says: 'it loads or asks things from outside the chain (they can change or stop working one day)', rules: [
       [/<script\b[^>]{0,600}\bsrc\s*=\s*["']?\s*(https?:)?\/\/[^"'\s>]+/i, 'a script from outside the chain'],
       [/<(img|iframe|audio|video|source|embed|object|track)\b[^>]{0,600}\b(src|data)\s*=\s*["']?\s*(https?:)?\/\/[^"'\s>]+/i, 'a picture, sound, video or frame from outside the chain'],
-      [/<link\b[^>]{0,600}\bhref\s*=\s*["']?\s*(https?:)?\/\/[^"'\s>]+/i, 'a style sheet or font from outside the chain'],
+      [/<link\b(?=[^>]{0,900}\brel\s*=\s*["']?[^"'>]{0,60}\b(?:stylesheet|preload|modulepreload|prefetch|icon|font|manifest|import|preconnect|dns-prefetch)\b)[^>]{0,600}\bhref\s*=\s*["']?\s*(https?:)?\/\/[^"'\s>]+/i, 'a style sheet or font from outside the chain'],
       [/\bfetch\s*\(\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a fetch to outside the chain'],
       [/\bimport\s*\(?\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'code imported from outside the chain'],
       [/\.open\s*\(\s*[`"'][A-Z]+[`"']\s*,\s*[`"']\s*(https?:)?\/\/[^`"'\s]+/, 'a request (XMLHttpRequest) to outside the chain'],
