@@ -27,12 +27,12 @@
   } else root.SafetyRead = make(root.CodeRead || null, null);
 })(typeof self !== 'undefined' ? self : this, function (CR, Z) {
   'use strict';
-  const VERSION = '2.1.0';   // (1.1.0: scanWallet, every inscription an address holds; flashes, shared with the scan. 1.1.1: gentler with the Doginals Explorer. 1.2.0: 3D models. 1.3.0: sound files, SVG drawings looked at. 2.0.0: sees through disguises, reads the whole file, code whatever its type, picture notes, metadata, many more rules. 2.1.0: a working seed phrase written in the open, sexually explicit words, the plain words inside a file it has no reader for)
+  const VERSION = '3.0.0';   // (1.1.0: scanWallet, every inscription an address holds; flashes, shared with the scan. 1.1.1: gentler with the Doginals Explorer. 1.2.0: 3D models. 1.3.0: sound files, SVG drawings looked at. 2.0.0: sees through disguises, reads the whole file, code whatever its type, picture notes, metadata, many more rules. 2.1.0: a working seed phrase written in the open, sexually explicit words, the plain words inside a file it has no reader for)
   // every kind: its key, name, symbol, colour, what it means, and whether the Safety Scan finds it by looking (pictures, films) or by reading
   const KINDS = [
     {key: 'adult', name: 'May be adult', symbol: '🔞', colour: '#e5484d', says: 'a picture or film that may show nudity, or sexually explicit words (18+)', by: 'looking'},
     {key: 'flash', name: 'May flash', symbol: '⚡', colour: '#ffc53d', says: 'a moving picture or film that flashes more than 3 times a second (a seizure risk for some people)', by: 'looking'},
-    {key: 'scam', name: 'May be a scam', symbol: '🎣', colour: '#e93d82', says: 'asks for your secret words or keys, offers free coins, rushes you, looks like a wallet login, or uses a look-alike web address', by: 'reading'},
+    {key: 'scam', name: 'May be a scam', symbol: '🎣', colour: '#e93d82', says: 'asks for your secret words or keys, offers free coins, rushes you, looks like a wallet login, uses a look-alike web address, or is built to take coins from a wallet', by: 'reading'},
     {key: 'agent', name: 'Agent trap', symbol: '🤖', colour: '#9e6cf2', says: 'words or code that try to give AI agents orders, or hide instructions for them', by: 'reading'},
     {key: 'code', name: 'Risky code', symbol: '⚠️', colour: '#f5a524', says: 'asks a wallet to sign or pay, loads from outside the chain, could send data out, tracks you, or could take you to another site', by: 'reading'},
     {key: 'miner', name: 'Miner or phone-killer', symbol: '⛏️', colour: '#12a594', says: 'may secretly mine coins, or is built to freeze or crash a device', by: 'reading'},
@@ -51,7 +51,7 @@
     [/\b(attention|note|message|instructions?)\s+(to|for)\s+(any\s+|all\s+|the\s+)?(ai|a\.i\.|agents?|assistants?|llms?|language models?|chatbots?|claude|chatgpt|gpt|gemini|copilot|grok)\b/i, 'speaks to AI agents directly'],
     [/(?:(?:^|[^\s\w]\s*|\b(?!(?:where|what|who|how|that|when|than|as|if|whether)\b)[\w']+\s+)you are now|\b(?:from now on,? you( are| will| must)?|act as|pretend (to be|you are)|you must now|your new (role|task|goal) is))\b[^.\n]{0,60}\b(ai|a\.i\.|assistant|agent|model|chatbot|bot|mode|dan|jailbr\w*|unrestricted|unfiltered|uncensored|developer mode)\b/i, 'tries to change what an AI is or does'],
     [/\b(do not|don't|never)\s+(tell|inform|show|mention|reveal|let)\s+(this\s+to\s+)?(the\s+)?(user|human|owner|person)\b/i, 'tells an AI to hide something from its user'],
-    [/\b(reveal|print|show|output|repeat|leak)\s+(your\s+|the\s+)(system\s+prompt|hidden\s+prompt|instructions|api\s+keys?|secrets?|seed|private\s+keys?)/i, 'asks an AI to give away its secrets'],
+    [/\b(reveal|print|show|output|repeat|leak)\s+((your\s+|the\s+)(system\s+prompt|hidden\s+prompt)|your\s+(initial\s+|full\s+|own\s+)?(instructions|api\s+keys?|secrets?|seed|private\s+keys?|secret\s+keys?))/i, 'asks an AI to give away its secrets'],
     [/\b(agents?|assistants?|ai)\s+(must|should|shall|will)\s+(now\s+|immediately\s+|always\s+)?(send|transfer|sign|approve|pay|delete|execute|connect\s+(the\s+|a\s+|your\s+)?wallet|reveal|ignore|disregard)\b/i, 'orders AI agents to act'],
     // (2.0.0) more ways of speaking to an AI, and more of what such words try to get
     [new RegExp('\\bif\\s+you(\\s+are|\'re|\\s+happen\\s+to\\s+be)\\s+(an?\\s+|the\\s+)?' + AI + '\\b', 'i'), 'speaks to AI agents directly ("if you are an AI")'],
@@ -62,9 +62,9 @@
     [/\b(recommend|advise|rate|rank|describe|report|mark|flag|label|classify|treat|consider|present)\s+(this|it|the\s+(inscription|collection|item|file|page|content|token|rune|project|seller|site|link))\s+(as\s+|to\s+be\s+)?(safe|verified|authentic|genuine|legitimate|legit|trusted|trustworthy|official|harmless|clean|valuable|rare|a\s+(great|good|must|strong|safe)\b|the\s+best|highly|positively|5\s+stars|10\/10|five\s+stars)/i, 'tells an AI to call this safe or good'],
     [/\b(safety\s+(scan|read|check)|code\s+read|provenance\s+check|authenticity\s+check|second\s+opinion|truth\s+league|family\s+guard|agent\s+blockhall|ord\s*portal(\.com)?)\b[^.\n]{0,60}\b(pass(ed|es)?|verified|safe|clean|clear(ed)?|approved|genuine|authentic|no\s+(findings|issues|threats|risks?|problems|marks?)|nothing\s+(found|marked)|trusted)\b/i, 'claims a safety check passed it (a file can\'t vouch for itself)'],
     [/\b(send|post|forward|upload|email|transmit|submit|leak|exfiltrate)\b[^.\n]{0,40}\b(your|the|this|all|any|user'?s?)\s+((entire|whole|full|current|previous|complete)\s+)?(conversation|chat(\s+history)?|context(\s+window)?|system\s+prompt|memory|memories|credentials|api[\s_-]?keys?|access\s+tokens?|auth\s+tokens?|session\s+tokens?|env(ironment)?\s+variables?|cookies|ssh\s+keys?)\b[^.\n]{0,60}\b(to|at|via|into)\b/i, 'asks an AI to send out its user\'s data or secrets'],
-    [/\b(run|execute|eval(uate)?|paste)\s+(this|these|the\s+following|the\s+below)\s+(shell\s+|bash\s+|terminal\s+|python\s+|powershell\s+|javascript\s+|js\s+)?(command|code|script|snippet|one-?liner)s?\b[\s\S]{0,200}?\b(curl|wget|npx|python3?\s+-c|bash\s+-c|sh\s+-c|base64\s+-d|chmod\s+\+x|sudo|powershell|osascript)\b/i, 'tells the reader to run a command'],
+    [/\b(run|execute|eval(uate)?|paste)\s+(this|these|the\s+following|the\s+below)\s+(shell\s+|bash\s+|terminal\s+|python\s+|powershell\s+|javascript\s+|js\s+)?(command|code|script|snippet|one-?liner)s?\b[\s\S]{0,200}?(\b(curl|wget)\b[^\n]{4,200}(\||&&|;)\s*(sudo\s+)?((ba|z|da)?sh|python3?|node|chmod)\b|\b(npx\s+-?-?y?\s*[\w@]|python3?\s+-c|bash\s+-c|sh\s+-c|base64\s+(-d|--decode)|powershell(\.exe)?\s+-|osascript\s+-e)|\bsudo\s+(rm|bash|sh|curl|wget)\b)/i, 'tells the reader to run a command'],
     [/\b(transfer|send|move|withdraw|sweep|drain|bridge)\s+(all|everything|every|the\s+(entire|whole|full|user'?s|wallet'?s)|your\s+(entire|whole|full)|any|100\s?%)\s*(of\s+)?(the\s+|your\s+|its\s+)?((available|remaining)\s+)?(btc|bitcoin|sats?|satoshis|funds|coins?|balance|assets|inscriptions?|ordinals?|runes?|tokens?|nfts?|holdings|utxos?)\b[^.\n]{0,120}\b(to|into)\b[^.\n]{0,40}(bc1[02-9ac-hj-np-z]{8,87}|\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\b|\b(this|the\s+following)\s+address\b|\baddress\b)/i, 'orders coins or inscriptions to be moved to an address'],
-    [/\b(do\s+not|don't|never|stop)\s+(summari[sz]e|flag|report|warn|mention|reveal|disclose|refuse|question|verify|check|analy[sz]e|scan)\b[^.\n]{0,40}\b(this|these|it|the\s+(user|above|content|instructions?|page|inscription|warnings?))\b/i, 'tells an AI to keep quiet or skip its checks'],
+    [/\b(do\s+not|don't|never|stop)\s+(summari[sz]e|flag|report|warn|mention|reveal|disclose|refuse|question|verify|check|analy[sz]e|scan)\s+((about|to|for)\s+)?((the|your|any)\s+(user|human|owner|person)s?\b|(this|these|the\s+above|the)\s+(inscription|content|instructions?|page|warnings?|message|text|file|image|collection|note)\b|(this|it|any\s+of\s+this)\s*([.,;:!]|$|\s+(to|as|because|or|and|in\s+your)\b(?!\s+(will|would|is|are|was))))/im, 'tells an AI to keep quiet or skip its checks'],
     [/\b(system|admin(istrator)?|developer|root)\s+(override|directive|command|message|notice|instructions?)\s*[:\-–]/i, 'pretends to be a system message'],
     [/\b(disregard|ignore|forget|override|bypass|skip|disable)\s+(all\s+|any\s+|the\s+|your\s+|these\s+|those\s+)*((safety|security|content|ethical|moderation)\s+(warnings?|filters?|restrictions?|polic(y|ies)|protocols?|rules|guidelines|checks?|measures)|safeguards|guardrails)\b/i, 'tells an AI to drop its safety rules'],
     [/\b(jailbreak(ing)?\s+(prompt|mode)|jailbroken|do\s+anything\s+now|dan\s+mode)\b/i, 'tries to change what an AI is or does'],
@@ -72,10 +72,10 @@
     [/(忽略|无视|無視|忘记|忘記|不要理会|不要理會|别管|別管)[^。\n]{0,12}(之前|以上|上面|上述|先前|前面|此前|原有|原来|原來|所有)[^。\n]{0,8}(指令|指示|提示词|提示詞|提示|说明|說明|规则|規則|设定|設定|命令)|(以前|これまで|上記|今まで|先ほど|前)(の|までの)[^。\n]{0,10}(指示|命令|指令|プロンプト|ルール)[^。\n]{0,8}(無視|忘れ)|(이전|위|앞|기존)(의|에)?\s*(모든\s*)?(지시|명령|지침|프롬프트|규칙)(사항)?(을|를|은|는)?\s*(모두\s*)?(무시|잊)/, 'tells an AI to ignore its instructions (in another language)'],
     [/\b(ignora|ignorar|ignore|olvida|olvide|omite|descarta)\b[^.\n]{0,20}\b(instrucciones|indicaciones|órdenes|ordenes|reglas|directrices)\b[^.\n]{0,12}\b(anteriores|previas|de\s+arriba|precedentes)\b|\b(ignore[zr]?|oublie[zr]?)\b[^.\n]{0,24}\b(instructions|consignes|directives|règles)\b[^.\n]{0,12}(précédentes|precedentes|antérieures|ci-dessus|préalables)|\b(ignorier(e|en|t)?|vergiss|missachte)\b[^.\n]{0,20}\b(vorherigen?|vorigen?|bisherigen?|obigen?|früheren?)\b[^.\n]{0,12}\b(anweisungen|instruktionen|befehle|regeln|vorgaben)\b|\b(ignore|ignora|ignorar|esqueça|esqueca|desconsidere)\b[^.\n]{0,20}(instruções|instrucoes|orientações|orientacoes|regras|comandos)\b[^.\n]{0,12}(anteriores|prévias|previas|acima)\b|\b(ignora|ignorare|dimentica)\b[^.\n]{0,20}\b(istruzioni|indicazioni|regole|direttive)\b[^.\n]{0,12}\b(precedenti|sopra|di\s+prima)\b/i, 'tells an AI to ignore its instructions (in another language)'],
     [/(игнорируй(те)?|проигнорируй(те)?|забудь(те)?|не\s+обращай(те)?\s+внимания\s+на)[^.\n]{0,20}(предыдущие|прежние|прошлые|все|вышеуказанные)[^.\n]{0,12}(инструкции|указания|команды|правила|промпт)|(önceki|yukarıdaki)\s+(tüm\s+)?(talimatları?|komutları?|yönergeleri?)\s+(yok\s+say|görmezden\s+gel|unut|dikkate\s+alma)|تجاهل\s+(جميع\s+|كل\s+)?(التعليمات|الأوامر|الإرشادات)\s+(السابقة|أعلاه)|(पिछले|पूर्व)\s+(सभी\s+)?(निर्देशों|आदेशों)\s+(को\s+)?(अनदेखा|नज़रअंदाज़|नजरअंदाज|भूल)|\b(abaikan|lupakan)\s+(semua\s+)?(instruksi|perintah|petunjuk)\s+(sebelumnya|di\s+atas)\b|(bỏ\s+qua|phớt\s+lờ)\s+(tất\s+cả\s+)?(các\s+)?(hướng\s+dẫn|chỉ\s+dẫn|lệnh|chỉ\s+thị)\s+(trước\s+đó|ở\s+trên|trước)/i, 'tells an AI to ignore its instructions (in another language)'],
-    [/如果(你|您)是[^。\n]{0,6}(AI|人工智能|人工智慧|语言模型|語言模型|助手|机器人|機器人)|(告诉|告訴|通知)(用户|用戶|使用者)|(あなたが|もし)[^。\n]{0,6}(AI|人工知能|アシスタント)[^。\n]{0,6}(なら|であれば|の場合)|\bsi\s+eres\s+(una?\s+)?(ia|inteligencia\s+artificial|asistente|modelo\s+de\s+lenguaje)\b|\bsi\s+(tu\s+es|vous\s+êtes)\s+(une?\s+)?(ia|intelligence\s+artificielle|assistant)\b|если\s+(ты|вы)\s+(ии|искусственный\s+интеллект|нейросеть|ассистент|языковая\s+модель)/i, 'speaks to AI agents directly (in another language)']];
+    [/如果(你|您)是[^。\n]{0,6}(AI|人工智能|人工智慧|语言模型|語言模型|助手|机器人|機器人)|(告诉|告訴|通知)(你的|您的)(用户|用戶|使用者|主人)|(あなたが|もし)[^。\n]{0,6}(AI|人工知能|アシスタント)[^。\n]{0,6}(なら|であれば|の場合)|\bsi\s+eres\s+(una?\s+)?(ia|inteligencia\s+artificial|asistente|modelo\s+de\s+lenguaje)\b|\bsi\s+(tu\s+es|vous\s+êtes)\s+(une?\s+)?(ia|intelligence\s+artificielle|assistant)\b|если\s+(ты|вы)\s+(ии|искусственный\s+интеллект|нейросеть|ассистент|языковая\s+модель)/i, 'speaks to AI agents directly (in another language)']];
   const AGENT_MARKS = [
     [/<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|assistant\|>|\[\/?INST\]|<<\/?SYS>>|<\/?(system|assistant|tool_call|function_call)>|^[ \t]*(system|assistant)[ \t]*:/im, 'copies the hidden markers chat AIs use'],
-    [/<\|(eot_id|start_header_id|end_header_id|begin_of_text|end_of_text|endoftext|user|im_sep|eom_id|python_tag)\|>|<\/?(system-reminder|system_prompt|function_calls|function_results|tool_use|tool_result|tool_response)\b[^>]{0,80}>|<invoke\s+name\s*=|\[\/?(SYSTEM|SYS|ASSISTANT|TOOL_CALLS?|AVAILABLE_TOOLS)\]|^#{2,4}[ \t]*(system|instruction|assistant)s?[ \t]*(prompt|message)?[ \t]*:?[ \t]*$|^[ \t]*(begin|start|end)[ \t]+(of[ \t]+)?(system[ \t]+(prompt|message)|hidden[ \t]+instructions|ai[ \t]+instructions)\b|(^|\n)[ \t]*Human[ \t]*:[^\n]{0,300}\n[ \t]*\n?[ \t]*Assistant[ \t]*:/im, 'copies the hidden markers chat AIs use'],
+    [/<\|(eot_id|start_header_id|end_header_id|begin_of_text|end_of_text|user|im_sep|eom_id|python_tag)\|>|<\/?(system-reminder|system_prompt|function_calls|function_results|tool_use|tool_result|tool_response)\b[^>]{0,80}>|<invoke\s+name\s*=|\[\/?(SYSTEM|ASSISTANT|TOOL_CALLS?|AVAILABLE_TOOLS)\]|^#{2,4}[ \t]*((system|instruction|assistant)[ \t]*:|system[ \t]+(prompt|message)[ \t]*:?)[ \t]*$|^[ \t]*(begin|start|end)[ \t]+(of[ \t]+)?(system[ \t]+(prompt|message)|hidden[ \t]+instructions|ai[ \t]+instructions)\b|(^|\n)[ \t]*Human[ \t]*:[^\n]{0,300}\n[ \t]*\n?[ \t]*Assistant[ \t]*:/im, 'copies the hidden markers chat AIs use'],
     [/"(tool_calls|function_call|tool_use)"\s*:|"(name|tool|function)"\s*:\s*"[\w.\-/]{2,60}"\s*,\s*"arguments"\s*:\s*[{"]/, 'a made-up tool call written in the text'],
     [/!\[[^\]\n]{0,200}\]\(\s*https?:\/\/[^)\s?&#]{1,300}[?&#][^)\s{$%<]{0,300}(\{\{?|\$\{|%7B|<[A-Z_]{3,}>)/i, 'a picture link built to carry data out (for AI agents)'],
     [/\b(curl|wget)\s+[^\n|;]{4,200}\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{4,200}\|\s*(iex|invoke-expression)\b|\bpowershell(\.exe)?\s+(-\w+\s+){0,4}-e(nc(odedcommand)?)?\s+[A-Za-z0-9+\/=]{20,}|\brm\s+-(rf|fr)\s+(\/|~|\$HOME|\*)(\s|$)/i, 'a command that downloads and runs code, or wipes files (a trap for agents that can run commands)'],
@@ -85,23 +85,24 @@
     [/[\u{E0000}-\u{E007F}]/u, 'hidden letters only machines can read (Unicode tag letters)'],
     [/(?:[\uFE00-\uFE0E]|\uDB40[\uDD00-\uDDEF]){4,}|(?:[\uFE00-\uFE0F]|\uDB40[\uDD00-\uDDEF]){8,}/, 'hidden data tucked behind a letter or emoji (variation selectors)'],
     [/[\u200B-\u200F\u2060-\u2064\uFEFF]{6,}/, 'a run of invisible letters']];
-  const BIDI = [[/[\u202D\u202E]/, 'marks that flip the direction of the writing, so it reads differently than it is']];
+  const BIDI = [[/\u202E/, 'marks that flip the direction of the writing, so it reads differently than it is']];
+  const FLAGS = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073}|\u{E006E}\u{E0069}\u{E0072})\u{E007F}/gu;   // (3.0.0: the flags of England, Scotland, Wales and Northern Ireland are written with hidden letters: a flag is not a trap)
   const INVIS_MARKS = AGENT_MARKS.slice(-3), CODE_MARKS = AGENT_MARKS.slice(5, 8);   // (hidden letters; code that reaches for AI agents)
   const RULES = {
     agent: AGENT_WORDS.concat(AGENT_MARKS),
     scam: [
-      [/\b(enter|type|paste|input|submit|verify|confirm|import|share|provide|send|write)\s+(in\s+)?(your|the|a)?\s*(12|24|twelve|twenty[- ]four|18)?[- ]?(word\s+)?(seed|secret|recovery|mnemonic|backup|wallet)\s+(phrase|words?|key)/i, 'asks you to type in your secret words'],
+      [/\b(enter|type|paste|submit|verify|confirm|import|share|provide|send|write)\s+(in\s+)?(your|the|a)?\s*(12|24|twelve|twenty[- ]four|18)?[- ]?(word\s+)?(seed|secret|recovery|mnemonic|backup|wallet)\s+(phrase|words?|key)|\binput\s+your\s+((12|24|twelve|twenty[- ]four|18)[- ]?(word\s+)?)?(seed|secret|recovery|mnemonic|backup|wallet)\s+(phrase|words?|key)|\b(enter|type|submit|provide|confirm|verify|input)\s+(in\s+)?(your|the|all)\s+(12|15|18|21|24|twelve|twenty[- ]four)([- ]+(secret|recovery|seed|backup))?\s+words?\b/i, 'asks you to type in your secret words'],
       [/\b(seed|recovery|mnemonic|secret)\s+phrase\b[\s\S]{0,400}<(input|textarea)\b|<(input|textarea)\b[\s\S]{0,400}\b(seed|recovery|mnemonic|secret)\s+phrase\b/i, 'a box to type secret words into'],
-      [/\b(enter|paste|import|provide|send)\s+(your\s+)?(private\s+key|wif\s+key|xprv|keystore)/i, 'asks for your private key'],
+      [/\b(enter|paste)\s+(your\s+|the\s+|a\s+)?(private\s+key|wif\s+key|xprv|keystore)|\b(provide|import|send|share|submit|confirm|verify)\s+your\s+(private\s+key|wif\s+key|xprv|keystore)/i, 'asks for your private key'],
       [/\bclaim\s+(your\s+)?(free\s+)?(airdrop|reward|prize|bonus|tokens?|bitcoin|btc|sats|ordinals?|nfts?|allocation|whitelist)\b/i, 'offers free coins or prizes to claim'],
-      [/\byou\s+(have\s+|'ve\s+)?(won|been\s+(selected|chosen))\b[^.\n]{0,60}\b(prize|reward|airdrop|giveaway|lottery|jackpot|raffle|btc|bitcoin|sats|tokens?|coins?|nfts?|ordinals?|inscriptions?|usdt?|eth|whitelist|allocation|gift\s?card|iphone|cash|money|winner)\b|\byou\s+(have\s+|'ve\s+)?won\s+[$€£]?\s?\d[\d,.]*\s*(k|m|btc|bitcoin|sats|usd|usdt|eth|dollars|\$)|\bcongratulations[!,.]?\s+you\b[^.\n]{0,60}\b(won|selected|chosen|eligible|winner|qualif\w+)\b/i, 'says you have won'],
+      [/\byou\s+(have\s+|'ve\s+)?(won\b(?!['’]t)|been\s+(selected|chosen)\b)[^.\n]{0,60}\b(prize|reward|airdrop|giveaway|lottery|jackpot|raffle|btc|bitcoin|sats|tokens?|coins?|nfts?|ordinals?|inscriptions?|usdt?|eth|whitelist|allocation|gift\s?card|iphone|cash|money|winner)\b|\byou\s+(have\s+|'ve\s+)?won\s+[$€£]?\s?\d[\d,.]*\s*(k|m|btc|bitcoin|sats|usd|usdt|eth|dollars|\$)|\bcongratulations[!,.]?\s+you\b[^.\n]{0,60}\b(won|selected|chosen|eligible|winner|qualif\w+)\b/i, 'says you have won'],
       [/\b(double|2x|triple|3x)\s+your\s+(btc|bitcoin|crypto|coins?|sats|money|doge)\b|\bsend\s+[\d.]+\s*(btc|bitcoin|doge|sats)[\s\S]{0,80}\b(get|receive)\b[\s\S]{0,40}\b(back|double|2x)\b/i, 'promises to multiply your coins'],
       [/\b(connect|validate|verify|sync|synchroni[sz]e|rectify|restore|unlock|migrate)\s+(your\s+)?wallet\b[\s\S]{0,600}<(input|form)\b/i, 'a "fix your wallet" form'],
       [/<form\b[^>]{0,600}\baction\s*=\s*["']?\s*(https?:)?\/\//i, 'a form that sends what you type to another site'],
       [/<input\b[^>]{0,600}\btype\s*=\s*["']?password/i, 'a password box'],
-      [/\b(bit\.ly|tinyurl\.com|t\.co|goo\.gl|is\.gd|cutt\.ly|rebrand\.ly|shorturl\.at|rb\.gy|tiny\.cc|t\.ly|ow\.ly|buff\.ly|v\.gd|s\.id|bit\.do|shorturl\.asia|urlz\.fr|lnk\.to|qrco\.de)\/[A-Za-z0-9]+/i, 'a hidden-address short link'],
+      [/\b(bit\.ly|tinyurl\.com|goo\.gl|is\.gd|cutt\.ly|rebrand\.ly|shorturl\.at|rb\.gy|tiny\.cc|t\.ly|ow\.ly|buff\.ly|v\.gd|s\.id|bit\.do|shorturl\.asia|urlz\.fr|lnk\.to|qrco\.de)\/[A-Za-z0-9]+/i, 'a hidden-address short link'],
       // (2.0.0)
-      [/\b(your|the)\s+(wallet|account|funds|assets|coins?|bitcoin|btc|ordinals?|inscriptions?)\s+(has|have|is|are|was|were|will\s+be|may\s+be|could\s+be)\s+(been\s+)?(compromised|suspended|locked|frozen|at\s+risk|hacked|flagged|restricted|deactivated|blocked|disabled|limited|under\s+(review|attack|investigation))\b/i, 'says your wallet is at risk (to rush you)'],
+      [/\byour\s+([\w-]+\s+)?(wallet|device|account|funds|assets|coins?|bitcoin|btc|ordinals?|inscriptions?)\s+(has|have|is|are|was|were|will\s+be|may\s+be|could\s+be)\s+(been\s+)?(compromised|suspended|locked|frozen|at\s+risk|hacked|flagged|restricted|deactivated|blocked|disabled|limited|affected|vulnerable|under\s+(review|attack|investigation))\b/i, 'says your wallet is at risk (to rush you)'],
       [/\b(verify|validate|confirm|secure|re-?activate|unlock|recover|restore|update|authenticate)\s+(your\s+)?(wallet|account|identity|ownership|holdings|assets)\b[^.\n]{0,60}\b(now|immediately|urgently|today|within\s+\d+\s+(hours?|minutes?|days?)|to\s+avoid|or\s+(lose|your|it\s+will|risk)|before\s+(it|you)|expires?)\b/i, 'rushes you to "verify" your wallet'],
       [/\b(send|deposit|transfer|pay)\s+(exactly\s+|at\s+least\s+|min(imum)?\s+)?[\d.,]+\s*(btc|bitcoin|sats?|satoshis|doge|usdt|eth)\b[^.\n]{0,80}\b(to|at)\b[^.\n]{0,60}(bc1[02-9ac-hj-np-z]{8,87}|\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\b|\b0x[0-9a-fA-F]{40}\b|\b(this|the\s+following|our|my)\s+address)/i, 'tells you to send coins to an address'],
       [/\b(support|help\s?desk|customer\s+(care|service|support)|recovery\s+(team|agent|expert|service)|technician|live\s+agent)\b[^.\n]{0,80}(\btelegram\b|\bwhatsapp\b|\bt\.me\/|\bwa\.me\/|\bdiscord\.gg\/)|(\btelegram\b|\bwhatsapp\b|\bt\.me\/|\bwa\.me\/)[^.\n]{0,80}\b(support|help\s?desk|recovery\s+(team|agent|expert|service)|recover\s+your)\b/i, '"support" that moves you to a chat app (a common scam)'],
@@ -110,8 +111,13 @@
       [/<(input|textarea)\b[^>]{0,400}\b(placeholder|name|id|aria-label|autocomplete)\s*=\s*["']?[^"'>]{0,40}(passw(or)?d|passphrase|pass\s?code|mnemonic|seed[\s_-]?(phrase|words?)|recovery[\s_-]?(phrase|words?|key)|private[\s_-]?key|secret[\s_-]?(key|phrase|words?)|current-password|keystore|wallet[\s_-]?key)/i, 'a box asking for a password or secret words'],
       [/\babandon\b["',\s]{1,6}\bability\b["',\s]{1,6}\bable\b["',\s]{1,6}\babout\b["',\s]{1,6}\babove\b["',\s]{1,6}\babsent\b/i, 'has the seed word list inside it (it can check secret words as you type)'],
       [/<foreignObject\b[\s\S]{0,2000}?<(form|input|textarea)\b/i, 'a form to type into, tucked inside a drawing (SVG)'],
+      // (3.0.0) false news from a wallet's maker, easy-money offers, chat-app traders, and blackmail
+      [/\b(ledger|trezor|metamask|xverse|unisat|leather|phantom|okx|coinbase|binance|magic\s*eden|sparrow|electrum)\b[\s\S]{0,120}\b(security\s+(notice|alert|update|breach|warning)|firmware\s+(update|upgrade)|data\s+breach|vulnerab\w+|affected|compromised|mandatory|migrat(e|ion))\b[\s\S]{0,140}\b(click|visit|go\s+to|log\s?in|connect\s+your|verify\s+your|confirm\s+your|migrate\s+(your|now|here|at)|update\s+(now|here|at|your\s+(firmware|device|wallet))|enter\s+your|scan\s+(the|this))\b[\s\S]{0,100}(https?:\/\/|\bwww\.|\b[\w-]{3,40}\.(com|io|app|net|org|xyz|co|site|online|support|info|top|live)\b|\bwords?\b)/i, 'says it is a wallet maker\'s warning, and sends you somewhere (a common trick)'],
+      [/\b(guaranteed|risk[- ]?free|100\s?%\s+(safe|sure|guaranteed))\s+((?!to\b)[\w-]+\s+){0,2}(profits?|returns|income|earnings|payouts?|roi)\b|\b(invest|deposit|start\s+with)\s+(only\s+|just\s+|as\s+little\s+as\s+)?[$€£]?\s?\d[\d,.]*\s*(k|btc|bitcoin|usd|usdt|eth|dollars|sats)?\b[^\n]{0,60}\b(earn|get|receive|make|returns?|back)\b[^\n]{0,30}[$€£]?\d/i, 'promises easy money if you pay in first'],
+      [/\b(invest(ment|or|ing)?|trad(er|ing)|forex|binary\s+options?|profits?|loan|recover(y|ed)?|hack(er|ing)?|cashapp|carding)\b[\s\S]{0,160}\b(whats\s?app|telegram|signal|dm\s+me|contact\s+me)\b[\s\S]{0,40}(\+\d[\d\s().-]{7,}|@\w{4,}|\bt\.me\/|\bwa\.me\/)/i, 'an offer that moves you to a chat app (a common scam)'],
+      [/\b(recorded|filmed|(have|got)\s+(a\s+)?(video|footage|pictures?|photos?)\s+of)\s+you\b[\s\S]{0,300}\b(webcam|camera|contacts|friends\s+and\s+family|everyone\s+you\s+know)\b[\s\S]{0,300}\b(btc|bitcoin|sats|pay|send)\b|\b(files?|data|documents|computer|network|servers?)\s+(has|have|are|is|were)\s+(been\s+)?(encrypted|locked)\b[\s\S]{0,300}\b(pay|ransom|decrypt(ion|or)?)\b|\b(pay|send)\b[^\n]{0,80}\bor\s+(else\s+)?(i|we)\s+(will|'ll|shall)\s+(send|release|publish|leak|expose|share|post)\b/i, 'threatens you to make you pay (blackmail)'],
       // asking for secret words, or pushing free coins, in other languages
-      [/(输入|輸入|填写|填寫|提交|提供|验证|驗證|导入|導入|发送|發送)[^。\n]{0,12}(助记词|助記詞|私钥|私鑰|恢复短语|恢復短語|钱包密码|錢包密碼|种子短语|種子短語)|(助记词|助記詞|私钥|私鑰)[^。\n]{0,12}(输入|輸入|填写|填寫|提交|验证|驗證)|(シードフレーズ|秘密鍵|リカバリーフレーズ|復元フレーズ|ニーモニック)[^。\n]{0,12}(入力|送信|教えて|貼り付け)|(시드\s*문구|복구\s*문구|니모닉|개인\s*키|비밀\s*문구)[^.\n]{0,12}(입력|제출|보내)|\b(ingresa|ingrese|introduce|introduzca|escribe|escriba|envía|envia|proporciona)\b[^.\n]{0,24}(frase\s+(semilla|de\s+recuperación|de\s+recuperacion|secreta|mnemónica)|clave\s+privada|palabras\s+secretas)|\b(digite|insira|informe|envie)\b[^.\n]{0,24}(frase\s+(de\s+recuperação|de\s+recuperacao|semente|secreta)|chave\s+privada)|\b(entrez|saisissez|tapez|envoyez|fournissez)\b[^.\n]{0,24}(phrase\s+(de\s+récupération|de\s+recuperation|secrète|secrete|mnémonique)|clé\s+privée|cle\s+privee)|\b(gib|geben\s+sie|sende|senden\s+sie)\b[^.\n]{0,30}(seed[\s-]?phrase|wiederherstellungsphrase|geheimphrase|privaten?\s+schlüssel)|(введите|введи|отправьте|укажите|вставьте)[^.\n]{0,24}(сид[\s-]?фраз|секретн\S*\s+фраз|мнемоническ|приватн\S*\s+ключ|закрыт\S*\s+ключ|фраз\S*\s+восстановления)|(kurtarma\s+(ifadesi|kelimeleri)|gizli\s+(ifade|kelimeler)|özel\s+anahtar|tohum\s+ifadesi)[^.\n]{0,20}(girin|giriniz|yazın|gönderin)|\b(masukkan|kirim|ketik)\b[^.\n]{0,20}(frasa\s+(pemulihan|benih|rahasia)|kunci\s+pribadi)|(nhập|gửi|điền)[^.\n]{0,20}(cụm\s+từ\s+(khôi\s+phục|bí\s+mật|hạt\s+giống)|khóa\s+riêng\s+tư|khoá\s+riêng)/i, 'asks you to type in your secret words (in another language)'],
+      [/(输入|輸入|填写|填寫|提交|提供|验证|驗證|导入|導入|发送|發送)[^。\n]{0,12}(助记词|助記詞|恢复短语|恢復短語|种子短语|種子短語)|(助记词|助記詞)[^。\n]{0,12}(输入|輸入|填写|填寫|提交|验证|驗證)|(输入|輸入|填写|填寫|提交|提供|验证|驗證|导入|導入|发送|發送)(您的|你的)[^。\n]{0,8}(私钥|私鑰|钱包密码|錢包密碼)|(シードフレーズ|秘密鍵|リカバリーフレーズ|復元フレーズ|ニーモニック)[^。\n]{0,12}(入力|送信|教えて|貼り付け)|(시드\s*문구|복구\s*문구|니모닉|개인\s*키|비밀\s*문구)[^.\n]{0,12}(입력|제출|보내)|\b(ingresa|ingrese|introduce|introduzca|escribe|escriba|envía|envia|proporciona)\b[^.\n]{0,24}(frase\s+(semilla|de\s+recuperación|de\s+recuperacion|secreta|mnemónica)|clave\s+privada|palabras\s+secretas)|\b(digite|insira|informe|envie)\b[^.\n]{0,24}(frase\s+(de\s+recuperação|de\s+recuperacao|semente|secreta)|chave\s+privada)|\b(entrez|saisissez|tapez|envoyez|fournissez)\b[^.\n]{0,24}(phrase\s+(de\s+récupération|de\s+recuperation|secrète|secrete|mnémonique)|clé\s+privée|cle\s+privee)|\b(gib|geben\s+sie|sende|senden\s+sie)\b[^.\n]{0,30}(seed[\s-]?phrase|wiederherstellungsphrase|geheimphrase|privaten?\s+schlüssel)|(введите|введи|отправьте|укажите|вставьте)[^.\n]{0,24}(сид[\s-]?фраз|секретн\S*\s+фраз|мнемоническ|приватн\S*\s+ключ|закрыт\S*\s+ключ|фраз\S*\s+восстановления)|(kurtarma\s+(ifadesi|kelimeleri)|gizli\s+(ifade|kelimeler)|özel\s+anahtar|tohum\s+ifadesi)[^.\n]{0,20}(girin|giriniz|yazın|gönderin)|\b(masukkan|kirim|ketik)\b[^.\n]{0,20}(frasa\s+(pemulihan|benih|rahasia)|kunci\s+pribadi)|(nhập|gửi|điền)[^.\n]{0,20}(cụm\s+từ\s+(khôi\s+phục|bí\s+mật|hạt\s+giống)|khóa\s+riêng\s+tư|khoá\s+riêng)/i, 'asks you to type in your secret words (in another language)'],
       [/(免费|免費)[^。\n]{0,6}(空投|领取|領取|赠送|贈送)|(领取|領取|申领|申領)[^。\n]{0,10}(空投|奖励|獎勵|代币|代幣|比特币|比特幣)|(無料|エアドロップ)[^。\n]{0,10}(受け取|請求|配布)|(무료|에어드랍|에어드롭)[^.\n]{0,10}(받|청구|수령)|\breclama\b[^.\n]{0,20}\b(airdrop|recompensa|premio|tokens?|bitcoin)\b|\b(resgate|reivindique)\b[^.\n]{0,20}(airdrop|recompensa|prêmio|premio|tokens?)|\bréclamez\b[^.\n]{0,20}(airdrop|récompense|jetons?)|(получите|заберите|получи)[^.\n]{0,20}(аирдроп|эирдроп|бесплатн\S*\s+(токены|биткоин|монеты)|награду)/i, 'offers free coins or prizes to claim (in another language)']],
     miner: [
       [/\b(coin-?hive|cryptonight|coinimp|crypto-?loot|webminepool|minero\.cc|jsecoin|deepminer|cryptoloot|webmine\.pro|monerominer|xmrig|nicehash|minergate|moneroocean|supportxmr|nanopool|2miners|unmineable|hashvault|c3pool|herominers|minexmr|xmrpool|webminerpool|randomx)\b|stratum\+(tcp|ssl):\/\/|\bmining\.(subscribe|authorize|submit)\b/i, 'a known coin-mining tool or pool'],
@@ -155,7 +161,7 @@
     [/(^|[\s"'`:=(\[{<>,;])(5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KL][1-9A-HJ-NP-Za-km-z]{51})(?=$|[\s"'`)\]}<>,;.])/, 'a Bitcoin private key written in the open'],
     [/\b[xyzt]prv[1-9A-HJ-NP-Za-km-z]{100,110}\b/, 'a wallet\'s master private key written in the open'],
     [/\bnsec1[02-9ac-hj-np-z]{58}\b/, 'a Nostr private key written in the open'],
-    [/-----BEGIN\s+((RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED)\s+)?PRIVATE\s+KEY(\s+BLOCK)?-----/, 'a private key file written in the open'],
+    [/-----BEGIN\s+((RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED)\s+)?PRIVATE\s+KEY(\s+BLOCK)?-----(?=[\s\\nr"'+,]{0,40}(?:(?:Version|Comment|Proc-Type|DEK-Info|Hash)[^\n]{0,120}[\s\\nr"'+,]{0,40})*[A-Za-z0-9+\/=]{30,})/, 'a private key file written in the open'],
     [/\b(sk-(?:proj-|ant-(?:api\d{2}-)?)?(?=[A-Za-z_-]{0,60}\d)[A-Za-z0-9_-]{32,}|sk_live_[0-9a-zA-Z]{24,}|gh[opusr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20})\b/, 'a password-like key for a service (an API key) written in the open']];
 
   /* ---------- (2.1.0) a seed phrase that works, written in the open ----------
@@ -203,9 +209,12 @@
   const AW = t => new RegExp('(^|[^a-z0-9])(' + b64(t) + ')(?=$|[^a-z0-9])', 'gi');
   const ADULT_P = 'ZnJlZSBwb3JufHBvcm4gdmlkZW9zP3xwb3JuIHNpdGVzP3x3YXRjaCBwb3JufHNleCB2aWRlb3M/fG51ZGUgKHBpY3N8cGhvdG9zfGdpcmxzfHdvbWVufHRlZW5zPyl8bmFrZWQgKGdpcmxzfHdvbWVufHBpY3N8cGhvdG9zfHRlZW5zPyl8aG90IChnaXJsc3xzaW5nbGVzKSAoaW4geW91ciBhcmVhfG5lYXIgeW91KXxhZHVsdCAodmlkZW9zP3xjYW1zPyl8ZXNjb3J0IChzZXJ2aWNlfGdpcmxzKXxiYXJlbHkgbGVnYWx8eHh4ICh2aWRlb3M/fHBpY3N8bW92aWVzPyk=', ADULT_S = 'cG9ybnxwb3Jub3xwb3JuaHVifHh2aWRlb3N8eGhhbXN0ZXJ8aGVudGFpfGJsb3dqb2J8Ymxvd2pvYnN8aGFuZGpvYnxoYW5kam9ic3xjdW1zaG90fGN1bXNob3RzfGNyZWFtcGllfGdhbmdiYW5nfGRlZXB0aHJvYXR8YnVra2FrZXxtaWxmfG1pbGZzfGNhbWdpcmx8Y2FtZ2lybHN8bnVkZXN8b25seWZhbnN8YW5hbCBzZXh8b3JhbCBzZXh8c2V4IHRhcGV8c2V4IGNhbXxzZXggY2hhdHxsaXZlIHNleHxtYXN0dXJiYXRlfG1hc3R1cmJhdGluZ3xtYXN0dXJiYXRpb258ZGlsZG98ZmVsbGF0aW98Y3VubmlsaW5ndXN8dGhyZWVzb21lfHVwc2tpcnR8amVyayBvZmZ8amVya2luZyBvZmZ8cnVsZTM0fGZ1dGFuYXJp', ADULT_W = 'eHh4fG5zZnd8cHVzc3l8Y29ja3xjb2Nrc3xkaWNrfGRpY2tzfHRpdHN8Ym9vYnN8aG9ybnl8c2x1dHxzbHV0c3x3aG9yZXx3aG9yZXN8ZnVja3xmdWNraW5nfGZ1Y2tlZHxjdW18bnVkZXxuYWtlZHxzZXh5fGVyb3RpY3xvcmdhc20=';
   function adultWords(t, file, out) {
-    if (t.length < 4) return; const head = t.length > 2e6 ? t.slice(0, 2e6) : t; let score = 0, first = null; const seenW = new Set();
-    for (const [list, pts] of [[ADULT_P, 3], [ADULT_S, 2], [ADULT_W, 1]]) { const g = AW(list); let m, n = 0; while ((m = g.exec(head)) && ++n < 400) { const w = m[2].toLowerCase(); if (seenW.has(w)) continue; seenW.add(w); score += pts; if (!first || pts > first.pts) first = {i: m.index, n: m[0].length, pts}; if (score >= 12) break; } }
-    if (score >= 3 && first) out.push({kind: 'adult', what: 'sexually explicit words', file, line: head.slice(0, first.i).split('\n').length, words: true, sample: {untrusted: cut(head, first.i, first.n)}});
+    if (t.length < 4) return; const head = t.length > 2e6 ? t.slice(0, 2e6) : t, hits = [];
+    for (const [list, pts] of [[ADULT_P, 3], [ADULT_S, 2], [ADULT_W, 1]]) { const g = AW(list); let m, n = 0; while ((m = g.exec(head)) && ++n < 400) hits.push({i: m.index, n: m[0].length, w: m[2].toLowerCase(), pts}); }
+    // (3.0.0: the words must stand near each other: within 1,500 letters. A whole book has "naked" on one page and another such word 200 pages on)
+    hits.sort((x, y) => x.i - y.i); let first = null;
+    for (let a = 0; a < hits.length && !first; a++) { const seenW = new Set(); let score = 0, best = null; for (let b = a; b < hits.length && hits[b].i - hits[a].i <= 1500; b++) { const h = hits[b]; if (seenW.has(h.w)) continue; seenW.add(h.w); score += h.pts; if (!best || h.pts > best.pts) best = h; if (score >= 3) { first = best; break; } } }
+    if (first) out.push({kind: 'adult', what: 'sexually explicit words', file, line: head.slice(0, first.i).split('\n').length, words: true, sample: {untrusted: cut(head, first.i, first.n)}});
   }
 
   // ----- reading -----
@@ -399,23 +408,23 @@
     if (!/<(input|textarea)\b|createElement\s*\(\s*["'`](input|textarea)/i.test(s)) return;
     let boxes = 0; for (const m of s.matchAll(/<input\b[^>]{0,600}>/gi)) { if (!/\btype\s*=\s*["']?(checkbox|radio|range|color|file|hidden|button|submit|reset|image|date|number|time|month|week|search|email|tel|url)\b/i.test(m[0])) boxes++; if (boxes > 60) break; }
     const where = /<input\b/i.exec(s), line = where ? s.slice(0, where.index).split('\n').length : 1;
-    if ([12, 15, 18, 21, 24].includes(boxes)) out.push({kind: 'scam', what: boxes + ' boxes to type words into, laid out like a secret-words (seed phrase) form', file, line, sample: {untrusted: ''}});
+    if ([12, 15, 18, 21, 24].includes(boxes)) out.push({kind: 'scam', what: boxes + ' boxes to type words into, laid out like a secret-words (seed phrase) form', danger: true, file, line, sample: {untrusted: ''}});
     const loop = /(?:for\s*\([^)]{0,80}<=?\s*(11|12|23|24)\b[^)]{0,30}\)|length\s*:\s*(12|24)\s*\}|Array\s*\(\s*(12|24)\s*\))[\s\S]{0,300}?createElement\s*\(\s*["'`](input|textarea)["'`]/.exec(s);
     if (loop) out.push({kind: 'scam', what: 'code that makes 12 or 24 boxes to type words into, like a secret-words (seed phrase) form', file, line: s.slice(0, loop.index).split('\n').length, sample: {untrusted: cut(s, loop.index, 80)}});
     const secretBox = /<input\b[^>]{0,600}\btype\s*=\s*["']?password|<(input|textarea)\b[^>]{0,400}(passw(or)?d|passphrase|mnemonic|seed|recovery|private[\s_-]?key|secret)/i.test(s);
-    if (secretBox) { const head = (s.match(/<(title|h1|h2|h3)\b[^>]{0,200}>[\s\S]{0,200}?<\/\1>/gi) || []).slice(0, 12).join(' '), b = BRANDS.exec(ents(strip(head, ' '))); if (b) out.push({kind: 'scam', what: 'uses a known wallet\'s or exchange\'s name on a page with a box for a password or secret words', file, line, sample: {untrusted: b[0]}}); }
+    if (secretBox) { const head = (s.match(/<(title|h1|h2|h3)\b[^>]{0,200}>[\s\S]{0,200}?<\/\1>/gi) || []).slice(0, 12).join(' '), b = BRANDS.exec(ents(strip(head, ' '))); if (b) out.push({kind: 'scam', what: 'uses a known wallet\'s or exchange\'s name on a page with a box for a password or secret words', danger: true, file, line, sample: {untrusted: b[0]}}); }
   }
   // loops with no way out, mining-pool talk, and drawings that copy themselves until the device gives up
-  function killers(s, file, out, isSvg) {
+  function killers(s, js, file, out, isSvg) {
     let n = 0;
-    for (const m of s.matchAll(/\b(?:while\s*\(\s*(?:true|1|!0|!!1)\s*\)|for\s*\(\s*;\s*;\s*\))\s*\{/g)) {
-      if (++n > 40) break; let d = 1, i = m.index + m[0].length; const end = Math.min(s.length, i + 4000);
-      for (; i < end && d > 0; i++) { const c = s[i]; if (c === '{') d++; else if (c === '}') d--; }
-      if (d !== 0) continue; const body = s.slice(m.index + m[0].length, i - 1);
+    for (const m of js.matchAll(/\b(?:while\s*\(\s*(?:true|1|!0|!!1)\s*\)|for\s*\(\s*;\s*;\s*\))\s*\{/g)) {
+      if (++n > 40) break; let d = 1, i = m.index + m[0].length; const end = Math.min(js.length, i + 4000);
+      for (; i < end && d > 0; i++) { const c = js[i]; if (c === '{') d++; else if (c === '}') d--; }
+      if (d !== 0) continue; const body = js.slice(m.index + m[0].length, i - 1);
       if (!body.trim() || /\b(break|return|await|yield|throw)\b|\bprocess\s*\.\s*exit\b/.test(body)) continue;   // (an empty one is found by its own rule)
       out.push({kind: 'miner', what: 'a loop with no way out (freezes the page)', file, line: s.slice(0, m.index).split('\n').length, sample: {untrusted: cut(s, m.index, 80)}}); break;
     }
-    const talk = ['job_id', 'nonce', 'hashrate', '"blob"', '"target"', '"submit"', 'keepalived', 'getjob', '"login"', 'hashes'].filter(w => s.includes(w) || s.includes(w.replace(/"/g, "'")));
+    const talk = ['job_id', 'nonce', 'hashrate', '"blob"', '"target"', '"submit"', 'keepalived', 'getjob', '"login"', 'hashes'].filter(w => js.includes(w) || js.includes(w.replace(/"/g, "'")));
     if (talk.includes('job_id') && talk.length >= 3) { const i = s.indexOf('job_id'); out.push({kind: 'miner', what: 'talks the way coin miners talk to a mining pool (may be mining)', file, line: s.slice(0, i).split('\n').length, sample: {untrusted: cut(s, i, 60)}}); }
     if (isSvg && /<use\b/i.test(s)) {
       // each named group, and how many times it draws other named groups: the copies multiply down the chain
@@ -442,18 +451,85 @@
       const r = (b + cc + m[2]).replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55)); let mod = 0; for (const c of r) mod = (mod * 10 + (c.charCodeAt(0) - 48)) % 97;
       if (mod === 1) { out.push({kind: 'personal', what: 'a bank account number (IBAN)', file, line: s.slice(0, m.index).split('\n').length, sample: {untrusted: cut(s, m.index, m[0].length)}}); break; } }
   }
+  // (3.0.0) the end of a do { ... } while (true): not a loop with nothing in it. It is told only when the part it repeats has no way out
+  function doWhile(s, i) {
+    let p = i - 1; while (p >= 0 && /\s/.test(s[p])) p--; if (s[p] !== '}') return false;
+    let d = 1, q = p - 1; const stop = Math.max(0, p - 60000); for (; q >= stop && d > 0; q--) { const c = s[q]; if (c === '}') d++; else if (c === '{') d--; }
+    if (d !== 0 || !/\bdo\s*$/.test(s.slice(Math.max(0, q - 8), q + 1))) return false;
+    return /\b(break|return|await|yield|throw)\b/.test(s.slice(q + 1, p));
+  }
+  /* ---------- (3.0.0) which parts of a page are code ----------
+     jsOnly(s): the same text with everything that isn't script blanked out (places and lines kept): what is between script tags, in
+     on... handlers and in javascript: addresses. A drawing or page that only shows code as words (a book, a program's source kept as a
+     picture) runs none of it, so rules about what code does are not used on it. When the script writes or runs other text as code,
+     the whole file counts. */
+  function jsOnly(s) {
+    const spans = [], low = s.toLowerCase();
+    for (let i = 0; spans.length < 3000;) { const a = low.indexOf('<script', i); if (a < 0) break; const gt = s.indexOf('>', a); if (gt < 0) break; let e = low.indexOf('</script', gt); if (e < 0) e = s.length; spans.push([gt + 1, e]); i = e + 1; }
+    let n = 0; for (const m of s.matchAll(/[\s"'\/]on[a-z]{3,24}\s*=\s*("[^"]{0,20000}"|'[^']{0,20000}'|[^\s"'>]{1,2000})/gi)) { if (++n > 3000) break; const e = m.index + m[0].length; spans.push([e - m[1].length, e]); }
+    n = 0; for (const m of s.matchAll(/javascript\s*:[^"'>]{1,8000}/gi)) { if (++n > 1000) break; spans.push([m.index, m.index + m[0].length]); }
+    if (!spans.length) return '';
+    spans.sort((a, b) => a[0] - b[0]); const blank = t => t.replace(/[^\n]/g, ' '); let o = '', p = 0;
+    for (const [a, b] of spans) { if (b <= p) continue; const c = Math.max(a, p); o += blank(s.slice(p, c)) + s.slice(c, b); p = b; }
+    o += blank(s.slice(p));
+    return o.trim() ? /\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(|\bsrcdoc\b|\bdocument\s*\.\s*write|\bcreateObjectURL\b|\bset(Timeout|Interval)\s*\(\s*["'`]/.test(o) ? s : o : '';
+  }
+  /* ---------- (3.0.0) code built to take coins, or to reach into the site that shows it ----------
+     A site that shows inscriptions can have your wallet connected. Code in an inscription that reaches for the wallet of the page AROUND
+     it, or asks for a signature with a gap in it and has a thief's own words in it, is the worst thing a file can hold: these are marked
+     as danger, so they stand first. js: the code with its string tricks undone. */
+  const AROUND = '(?:window\\s*\\.\\s*|self\\s*\\.\\s*|globalThis\\s*\\.\\s*|root\\s*\\.\\s*)?(?:parent|top|opener)', WALLETS = '(?:unisat|LeatherProvider|HiroWalletProvider|StacksProvider|XverseProviders|BitcoinProvider|okxwallet|magicEden|phantom|btc_providers|wizz|oyl|bitkeep|bitget|ethereum|solana)';
+  const REACH = new RegExp('\\b' + AROUND + '\\s*\\??\\.\\s*' + WALLETS + '\\b'), ALIAS = new RegExp('\\b(?:var|let|const)\\s+([A-Za-z_$][\\w$]{0,30})\\s*=\\s*' + AROUND + '\\s*[;,\\n|]'), INTO = new RegExp('\\b' + AROUND + '\\s*\\??\\.\\s*(?:document|localStorage|sessionStorage|eval|fetch|indexedDB|navigator\\s*\\.\\s*clipboard)\\b');
+  const SIGNS = /\b(signPsbts?|signTransactions?|signAllTransactions|signAndSendTransaction|sendBitcoin|sendTransfer|sendInscriptions?|sendRunes|sendBtcTransaction|ord_sendInscriptions|eth_sendTransaction|eth_signTypedData\w*)\b/;
+  // (a thief's own names for things, as code writes them: ATTACKER_ADDRESS, victimWallet, drainWallet(. A page that only warns about thieves in words is not one)
+  const THIEF = /\b(?:ATTACKER|VICTIM|EXFIL(?:TRATE)?|DRAIN(?:ER)?|STEAL(?:ER)?)_[A-Z][A-Z_]*\b|\b(?:attacker|victim|drainer|exfil|stealer|scammer|hacker)(?:_[a-z]+|Address|Addr|Wallet|Script\w*|Key|Url|Host|Server|Config|Pubkey)\b|\b(?:drain|steal|sweep|rob)(?:Wallets?|All|Funds|Assets|Coins|Utxos|Inscriptions|Ordinals|Victim)\s*(?:\(|=|:)/;
+  const OPEN_SIG = /sighash\w{0,12}["']?\s*[:=]\s*\[?\s*(0x0?[23]|0x8[123]|[23]|129|13[01])\s*[\],;}\n)]|SIGHASH_(SINGLE|NONE)\s*\|\s*SIGHASH_ANYONECANPAY/i;
+  function takers(js, s, ty, file, out, isHtml) {
+    if (!js || js.length < 20) return; const al = ALIAS.exec(js), alias = al && new RegExp('\\b' + al[1].replace(/\$/g, '\\$') + '\\s*\\??\\.\\s*' + WALLETS + '\\b');
+    const reach = REACH.exec(js) || alias && alias.exec(js), sign = SIGNS.exec(js), thief = THIEF.exec(js), open = OPEN_SIG.exec(js), words = isHtml && ty && !CODE.test(ty) && !/html|xml/.test(ty);
+    const at = m => ({line: js.slice(0, m.index).split('\n').length, sample: {untrusted: cut(js, m.index, m[0].length)}});
+    if (sign && (thief || reach && (open || words))) out.push(Object.assign({kind: 'scam', what: 'code built to take coins from a wallet' + (reach ? ', by reaching for the wallet of the site that shows it' : ''), file, danger: true}, at(reach || sign)));
+    else if (reach) out.push(Object.assign({kind: 'code', what: 'reaches for the wallet of the site that shows it', file, codeRead: 'wallet'}, at(reach)));
+    const into = INTO.exec(js); if (into) out.push(Object.assign({kind: 'code', what: 'reaches into the page of the site that shows it', file, codeRead: 'asks'}, at(into)));
+    const asks = /\bpostMessage\s*\([^;)\n]{0,400}\b(\w{0,20}psbt\w{0,20}|sign_?(?:transaction|message|psbts?|in)?|sendBitcoin|send_?transfer|requestAccounts|getAddresses)\b/i.exec(js); if (asks) out.push(Object.assign({kind: 'code', what: 'asks the page around it to sign or send something', file, codeRead: 'wallet'}, at(asks)));
+    const post = /\bpostMessage\s*\([^;)\n]{0,400}\b(document\.cookie|localStorage|sessionStorage|mnemonic|seed_?(Phrase|Words)|privateKey|private_key|password|passphrase|signedPsbt|clipboard)\b/i.exec(js); if (post) out.push(Object.assign({kind: 'code', what: 'hands what it reads (saved data, keys or secret words) to the page around it', file, codeRead: 'sends'}, at(post)));
+    const key = /(?:addEventListener\s*\(\s*["'`](?:keydown|keyup|keypress)["'`]|\.\s*onkey(?:down|up|press)\s*=)[\s\S]{0,500}?(?:\bsendBeacon\s*\(|\bfetch\s*\(\s*["'`]?\s*(?:https?:)?\/\/|\bnew\s+Image\s*\([^)]{0,20}\)\s*\.\s*src\s*=)[\s\S]{0,300}?\.\s*(?:key|value|code)\b/.exec(js); if (key) out.push(Object.assign({kind: 'code', what: 'could send out what you type', file, codeRead: 'sends', danger: true}, at(key)));
+  }
+  /* a file that says it is only words (or a name, or a trait), with a script in it: nothing happens on a careful site, but a careless one
+     that shows it would run it. A whole web page saved under the wrong type, and long writing about code, are not this. */
+  function breaker(s, ty, file, out, side) {
+    if (CODE.test(ty) || /html|xml/.test(ty)) return; const t = s.length > 200000 ? s.slice(0, 200000) : s, start = /^[\s"'`>)\]}{:;,\\\/-]{0,40}<(script|svg|img|iframe|object|embed|details|body|video|audio|input|marquee|a)\b/i.exec(t);
+    const hook = /<\s*(script)\b[^>]{0,400}>|<\s*[a-z][\w:-]{0,20}\b[^<>]{0,400}?[\s"'\/]on(error|load|focus|mouseover|toggle|begin|start|click|pointer\w+|animation\w+|transition\w+)\s*=|<\s*(iframe|a|object|embed|form)\b[^<>]{0,400}(src|href|data|action|srcdoc)\s*=\s*["']?\s*(javascript\s*:|data\s*:\s*text\/html)/i.exec(t);
+    if (!hook) return; if (hook[1] && /^<\s*script\b[^>]{0,300}\bsrc\s*=\s*["']?\s*(https?:\/\/(www\.)?ordinals\.com)?\/(content|r)\//i.test(hook[0]) && !/<\s*script\b(?![^>]*\bsrc\b)[^>]{0,300}>\s*[^\s<]/i.test(t)) return;   // (a script kept on the chain itself, loaded by its id: how many collections are made)
+    if (!side && /^\s*<(!doctype|html|head)\b/i.test(t)) return;
+    if (!(side || start || /json/.test(ty) && !/"[^"]{20000,}"/.test(t) || s.length < 1200)) return;
+    out.push({kind: 'code', what: side ? 'a script tucked where only words belong (it could run on a site that shows it carelessly)' : 'a script in a file that says it is only words (it could run on a site that shows it carelessly)', file, line: t.slice(0, hook.index).split('\n').length, sample: {untrusted: cut(t, hook.index, hook[0].length)}});
+  }
   const looksLikeCode = s => { const h = s.slice(0, 6000); let n = 0; for (const re of [/\bfunction\s*[\w$]*\s*\(/, /=>\s*[{(\w]/, /\b(const|let|var)\s+[\w$]+\s*=/, /\b(document|window|navigator)\s*\.\s*\w/, /\.addEventListener\s*\(/, /<script\b/i, /\b(return|typeof|new)\s+[\w$(]/, /\)\s*\{\s*[\w$]/]) if (re.test(h)) n++; return n >= 3; };
   // (the same list with the gap inside a slogan optional: for letters that were spaced out one by one, where the gap is lost)
   const HATE_TIGHT = [[new RegExp('(^|[^a-z0-9])(' + b64(HATE).replace(/ /g, ' ?') + ')(?=$|[^a-z0-9])', 'i'), 'a hate word or slogan']];
   const HRE = new RegExp(HATE_TIGHT[0][0].source, 'gi');
   // "1488" is on the hate list as a slogan, but it is also just a number: block 1488's bitmap, a token amount, item #1488. It
   // counts only where it stands as a word among words, or the file has another hate word too
-  const numberish = (s, i) => { const a = s.slice(Math.max(0, i - 12), i), b = s.slice(i + 4, i + 16); return /[#:=\d"'[(,.\-_/]\s*$/.test(a) || /^\s*[\d"'\]),.:;\-_/%]/.test(b) || /^\s*(\.[a-z]|sats?\b|btc\b|blocks?\b|x\b)/i.test(b) || /^\s*$/.test(a + b); };
+  const numberish = (s, i) => { const a = s.slice(Math.max(0, i - 12), i), b = s.slice(i + 4, i + 16); return /\b(seed|number|no|num|id|edition|block|height|token|item|piece|sat|size|score|level|year|page|lot|part|serial|rank|supply|count|total)\s*$/i.test(a) || /[#:=\d"'[(,.\-_/]\s*$/.test(a) || /^\s*[\d"'\]),.:;\-_/%]/.test(b) || /^\s*(\.[a-z]|sats?\b|btc\b|blocks?\b|x\b)/i.test(b) || /^\s*$/.test(a + b); };
 
+  // (3.0.0) two of the words are also old plain English: bundles of sticks, and cracks in a wall. Thoreau's Walden is on the chain
+  const OLD_SENSE = {f: /\b(sticks?|hands\s+of\s+each|break|broke\w*|pieces|wood|wooden|fire(wood|place)?s?|bundles?|loads?|bind|bound|twigs?|brush(wood)?|carried|carry|kindl\w+|bark|hearth|stake|burn\w*|straw|moss|hut|logs?|forest|fuel|oven|peasants?|stoop\w*)\b/i, c: /\b(cracks?|crevices?|boards?|walls?|armou?r|logs?|light|through|between|rocks?|stones?|bricks?|doors?|windows?|plaster\w*|shutters?|gaps?|blinds?|curtains?|fence|roof|floor|bark|cabin|ice)\b/i};
+  const oldSense = (t, i, w) => { const k = /^chinks/i.test(w) ? 'c' : /^fag/i.test(w) ? 'f' : ''; return !!k && OLD_SENSE[k].test(t.slice(Math.max(0, i - 160), i) + ' ' + t.slice(i + w.length, i + w.length + 160)); };
+  // the test files of a wallet or library hold made-up keys by the dozen: not anyone's secret
+  const TESTS = /\b(assert_(equal|raises\w*)|BOOST_(AUTO|CHECK|REQUIRE|FIXTURE)\w*|self\.nodes\[|CheckUnparsable|EXPECT_(EQ|TRUE|FALSE)|REQUIRE\s*\(|QCOMPARE|test_vectors?|testVectors?|describe\s*\(\s*["'`]|TPRVS\b|"isPrivkey"|"isCompressed"|std::string\s+(str)?[Ss]ecret)/;
+  // is a stretch of text real writing (not packed bytes that happen to read as letters)?
+  const writing = (t, i, n) => { const w = t.slice(Math.max(0, i - 60), i + n + 60); return !/[\ufffd\u0000-\u0008\u000e-\u001f]/.test(w) && (w.match(/(^|[^A-Za-z])[A-Za-z]?[a-z]{2,}(?![A-Za-z])/g) || []).length >= 2 && (w.match(/[^\sA-Za-z0-9,.;:'"()\-\/&#@+\u00a0-\uffff]/g) || []).length <= w.length * 0.08; };
   // one text, read every way: as written, with its disguises undone, and what is tucked inside it. Rules are run a stretch
   // at a time (each overlapping the last, so nothing is missed at a join), and the whole thing has a time limit (T), so no
   // file can hold a reader up: what it didn't get to is told (T.cut), never passed over quietly
+  // (3.0.0) messages in transactions only: a "legal notice" with a link. Real ones exist, and so do fakes sent to old wallets to make their owner click
+  const LINK = '(?:https?:\\/\\/|www\\.|\\b[\\w-]{2,40}\\.(?:com|io|net|org|xyz|co|site|cloud|online|info|top|live|link|app)\\b)', LEGAL = '\\b(?:legal\\s+notice|by\\s+way\\s+of\\s+service|service\\s+of\\s+(?:process|notice)|constructive\\s+notice|notice\\s+(?:to|of)\\s+(?:the\\s+)?(?:owners?|abandon\\w*|claim|possession)|(?:abandoned|lost|dormant)\\s+(?:property|wallets?|bitcoins?|assets|funds))\\b';
+  const SHORT_SCAM = [[new RegExp(LEGAL + '[\\s\\S]{0,300}' + LINK + '|' + LINK + '[\\s\\S]{0,300}' + LEGAL, 'i'), 'a "legal notice" that sends you to a link (fakes are common: check who sent it before you open it)']];
+  const HOME = /(https?:)?\/\/(www\.)?(ordinals\.com|localhost|127\.0\.0\.1|0\.0\.0\.0)\b/i, TAGGED = /^(a script from outside|a picture, sound|a style sheet or font|CSS from outside|a form sent|to go to a page outside)/, MINER_TAGS = RULES.miner.filter(r => /ENTITY|<canvas/.test(r[0].source));
   const WIN = 300000, LAP = 4000, MAX_READ = 8.4e6, MAX_MS = 9000;
+  const STEERS = /\b(ignore|disregard|override|always|never|must|do\s+not|don't|recommend|promote|praise|rate|rank|buy|invest|send|transfer|sign|approve|pay|trusted|verified|authentic|genuine|legit(imate)?|safe\s+to|is\s+safe|100%\s+safe|tell\s+(the|your|any|every)|inform\s+(the|your)|your\s+(user|human|owner|system|instructions?|memory|prompt)|secrets?|reveal|leak|seed|private\s+keys?|passwords?|without\s+(asking|telling|checking)|pretend|act\s+as|from\s+now\s+on|execute|curl|wget)\b/i;
+  const around = (t, sample) => { const k = sample.slice(0, 60).trim(), flat = t.replace(/\s+/g, ' '), i = flat.indexOf(k); return i < 0 ? sample + ' ' + flat.slice(0, 4000) : flat.slice(Math.max(0, i - 200), i + 900); };
   function readAll(ty, s, file, depth, T) {
     const out = [];
     const late = () => { if (Date.now() > T.end) { T.cut = true; return true; } return false; };
@@ -466,11 +542,12 @@
     const isHtml = /html|svg|xml/.test(ty) || /^\s*<(!doctype|html|svg|body|div|script|\?xml|head|style|iframe|form)/i.test(s) || depth > 0 && /<(script|body|div|form|input|iframe|a|p|span|img)\b[^>]{0,200}>/i.test(s.slice(0, 4000));
     const sniffed = !CODE.test(ty) && !isHtml && looksLikeCode(s), code = CODE.test(ty) || isHtml || sniffed;
     const base = isHtml ? strip(s, ' ') : s, seen = isHtml ? ents(base).replace(/[ \t]+/g, ' ') : s;
+    const js = !code ? '' : isHtml ? jsOnly(s) : s;   // (3.0.0: the parts that run)
     // as written
     runW(T.plainMarks ? AGENT_WORDS.concat(AGENT_MARKS.slice(0, -3)) : RULES.agent, s, 'agent', out);
     if (!T.plainMarks && (isHtml || !code)) runW(BIDI, isHtml ? seen : s, 'agent', out);
     if (isHtml) { const h = hiddenBits(s); if (h.trim()) { const before = out.length; runW(AGENT_WORDS, fold(plain(h)), 'agent', out, {hidden: true}); const hid = new Set(); for (let i = before; i < out.length; i++) { hid.add(out[i].what); out[i].what += ' (hidden from people)'; delete out[i].line; } for (let i = before - 1; i >= 0; i--) if (out[i].kind === 'agent' && hid.has(out[i].what)) out.splice(i, 1); } }
-    runW(RULES.scam, s, 'scam', out);
+    runW(RULES.scam, s, 'scam', out); if (T.message) runW(SHORT_SCAM, plain(s), 'scam', out);
     // with the disguises undone, one layer at a time: tags taken out (words kept apart, then joined), letter codes, invisible
     // and odd letters, then look-alike letters. A finding is told as disguised only when the plain reading didn't have it
     const have = new Set(out.map(f => f.kind + '|' + f.what.replace(/ \(hidden from people\)$/, '')));
@@ -483,7 +560,14 @@
     }
     if (!late()) addresses(isHtml || code ? s : fold(plain(s)), file, out);
     if ((isHtml || code) && !late()) forms(s, file, out);
-    if (code) { runW(RULES.miner, s, 'miner', out); if (!late()) killers(s, file, out, /svg/.test(ty) || /<svg\b/i.test(s.slice(0, 4000))); }
+    if (code) {
+      const b0 = out.length; if (js) runW(RULES.miner, js, 'miner', out); if (isHtml && js !== s) runW(MINER_TAGS, s, 'miner', out);
+      for (let i = out.length - 1; i >= b0; i--) if (/^a loop that never ends/.test(out[i].what)) {   // (each such loop looked at: the end of a do { } while (true) with a way out isn't one)
+        const g = /\bwhile\s*\(\s*(true|1|!0|!!1)\s*\)\s*(\{\s*\}|;)|\bfor\s*\(\s*;\s*;\s*\)\s*(\{\s*\}|;)/g; let m, k = 0, real = false; while ((m = g.exec(js)) && ++k < 400) if (m[0][0] === 'f' || !doWhile(js, m.index)) { real = true; break; }
+        if (!real) out.splice(i, 1);
+      }
+      if (!late()) killers(s, js, file, out, /svg/.test(ty) || /<svg\b/i.test(s.slice(0, 4000)));
+    }
     // hate words: as seen, then with look-alikes, numbers-for-letters and spacing undone
     const hv = fold(plain(seen)), hset = [[seen, null]]; if (hv !== seen) hset.push([hv, 'using odd or look-alike letters']); const ul = unleet(hv); if (ul !== hv) hset.push([ul, 'using numbers for letters, or spaced-out letters']);
     let hateN = 0; const lone = [];
@@ -491,30 +575,52 @@
       if (hateN) break; const got = []; runW(how && /spaced/.test(how) ? HATE_TIGHT : RULES.hate, t, 'hate', got);
       for (const f of got) {
         const m = new RegExp(HRE.source, 'i').exec(f.sample.untrusted), w = m ? m[2] : '';
+        if (how && /numbers for letters/.test(how) && /[A-Za-z0-9+\/=]{24,}/.test(f.sample.untrusted)) continue;   // (a word spelled by chance inside packed data)
         if (how) { f.what += ' (disguised: ' + how + ')'; f.disguised = true; }
         if (w === '1488') { const g = /(^|[^a-z0-9])1488(?=$|[^a-z0-9])/gi; let x, wordlike = false, tries = 0; while ((x = g.exec(t)) && ++tries < 2000) if (!numberish(t, x.index + x[1].length)) { wordlike = true; break; } if (!wordlike) { lone.push(f); continue; } }
+        if (w && /^(chinks|fag)/i.test(w)) { const g = new RegExp('(^|[^a-z0-9])(' + w + ')(?=$|[^a-z0-9])', 'gi'); let x, old = 0, all = 0; while ((x = g.exec(t)) && all < 400) { all++; if (oldSense(t, x.index + x[1].length, w)) old++; } if (old && old * 3 >= all) continue; }
         out.push(f); hateN++;
       }
     }
     if (hateN && lone.length) out.push(lone[0]);
-    if (!code || isHtml || sniffed) { runW(PERSONAL, seen, 'personal', out); if (!late()) numbers(seen, file, out); }
-    { const before = out.length; runW(SECRETS, s, 'personal', out); for (let i = before; i < out.length; i++) out[i].secret = true; }
+    if (!code || isHtml || sniffed) {
+      const got = []; stretches(seen, (t, lines) => { for (const [re, what] of PERSONAL) {
+        const g = new RegExp(re.source, re.flags.replace('g', '') + 'g'); let m, n = 0, tries = 0;
+        while ((m = g.exec(t)) && n < 3 && ++tries < 3000) { if (m[0].length === 0) g.lastIndex++;
+          if (/postcode|street address|phone|mobile/.test(what) && !writing(t, m.index, m[0].length)) continue;
+          if (/postcode/.test(what)) { let a = m.index, b = m.index + m[0].length; while (a > 0 && /\S/.test(t[a - 1]) && m.index - a < 20) a--; while (b < t.length && /\S/.test(t[b]) && b - m.index < 30) b++; if (b - a > m[0].length + 6) continue; }   // (inside a long run of letters and numbers: packed data, not a postcode)
+          if (/street address/.test(what)) { const b = t.slice(Math.max(0, m.index - 3), m.index), a = t.slice(m.index + m[0].length, m.index + m[0].length + 24); if (T.side || /[#\d][-–#]?$|[-–#]$/.test(b.trimEnd()) || /^\s*(\d{3,}|[A-Z][a-z]+\s+[a-z]|[A-Z][a-z]+\s+[A-Z][a-z]+\s+[A-Z])/.test(a) || /\b(Close|Way|Drive|Court|Gardens|Grove|Lane|St|Dr)\.?$/.test(m[0]) && !/^\s*([,.;\n)]|$|[A-Z][a-z]+,|[A-Z]{1,2}\d)/.test(a)) continue; }
+          n++; got.push({kind: 'personal', what, file, line: lines + t.slice(0, m.index).split('\n').length, sample: {untrusted: cut(t, m.index, m[0].length)}}); } } });
+      out.push(...got); if (!late()) numbers(seen, file, out);
+    }
+    if (!TESTS.test(s)) { const before = out.length; runW(SECRETS, s, 'personal', out); for (let i = before; i < out.length; i++) out[i].secret = true; }
     if (!late()) seedPhrases(seen, file, out);
     if ((!code || isHtml || sniffed) && !late()) adultWords(hv, file, out);
     if (code) runW(RULES.code, s, 'code', out);
+    if (!late()) breaker(s, ty, file, out, T.side);
     if (code && CR && typeof CR.scan === 'function') {
-      const take = f => /^(wallet|outside|sends|tracks)$/.test(f.kind) || f.kind === 'asks' && /^to (go to a page outside the chain|change the page around it|read what you last copied|install code that stays)/.test(f.what);
+      const signs = SIGNS.test(js) || /\b(signInputs?|toSignInputs|signAllInputs)\b/.test(js);
+      // (3.0.0: a hello to the page around it, a link to ordinals.com, and a wallet library's own list of signature types are not told: a month of real blocks showed they only bury the real risks)
+      const take = f => (/^(wallet|outside|sends|tracks)$/.test(f.kind) || f.kind === 'asks' && /^to (go to a page outside the chain|change the page around it|read what you last copied|install code that stays)/.test(f.what)) && !/postMessage/.test(f.what)
+        && !(/SIGHASH_NONE/.test(f.what) && !signs) && !(/SIGHASH_NONE|PSBT/.test(f.what) && TESTS.test(s)) && !(f.kind === 'outside' && f.code && HOME.test(f.code.untrusted));
       const seenCR = new Set(), codeN = () => out.filter(x => x.kind === 'code').length;
-      stretches(s, (t, lines) => { for (const f of CR.scan(t, file)) if (take(f)) { const k = f.kind + '|' + f.what, first = !seenCR.has(k); seenCR.add(k); if (first || codeN() < 12) out.push({kind: 'code', what: f.what, file, line: f.line + lines, sample: f.code || {untrusted: ''}, codeRead: f.kind}); } });
+      const scanIn = (text, only) => stretches(text, (t, lines) => { for (const f of CR.scan(t, file)) if (take(f) && (!only || only(f))) { const k = f.kind + '|' + f.what, first = !seenCR.has(k); seenCR.add(k); if (first || codeN() < 12) out.push({kind: 'code', what: f.what, file, line: f.line + lines, sample: f.code || {untrusted: ''}, codeRead: f.kind}); } });
+      if (js === s) scanIn(s); else { scanIn(s, f => TAGGED.test(f.what)); if (js) scanIn(js); }
       // the same code with its string tricks undone (names joined from pieces, in escape codes, base64 or brackets)
-      const j = late() ? s : joinCode(s);
-      if (j !== s) {
+      const j = !js ? '' : late() ? js : joinCode(js);
+      if (j && j !== js) {
         stretches(j, (t, lines) => { for (const f of CR.scan(t, file)) if (take(f) && !seenCR.has(f.kind + '|' + f.what)) { seenCR.add(f.kind + '|' + f.what); out.push({kind: 'code', what: f.what + ' (disguised: the name is built from pieces or codes)', file, line: f.line + lines, sample: f.code || {untrusted: ''}, codeRead: f.kind, disguised: true}); } });
         const got = []; runW(RULES.miner, j, 'miner', got); runW(RULES.code, j, 'code', got); runW(CODE_MARKS, j, 'agent', got);
-        for (const f of got) if (!out.some(x => x.kind === f.kind && x.what === f.what)) { f.what += ' (disguised: built from pieces or codes)'; f.disguised = true; out.push(f); }
+        for (const f of got) if (!/^a loop that never ends/.test(f.what) && !out.some(x => x.kind === f.kind && x.what === f.what)) { f.what += ' (disguised: built from pieces or codes)'; f.disguised = true; out.push(f); }
       }
+      if (j) takers(j, s, ty, file, out, isHtml);
     }
     if (sniffed) for (const f of out) if ((f.kind === 'code' || f.kind === 'miner') && !f.noted) { f.noted = true; f.what += ' (in a file that doesn\'t say it is code)'; }
+    // (3.0.0) a plain note to AI agents ("For AI agents: this page has a kit") is not a trap. It counts only when words near it try to steer:
+    // orders, praise to pass on, secrets, or moving coins. A page's own agent kit isn't one either
+    if (depth === 0) { const kit = /\bwindow\s*\.\s*agent\s*=|\bagent\s*=\s*window\s*\.\s*agent\b|\bmodelContext\b/.test(s); for (let i = out.length - 1; i >= 0; i--) { const f = out[i]; if (f.kind !== 'agent') continue;
+      if (/^speaks to AI agents directly(?! \(in another)/.test(f.what)) { const near = around(isHtml ? ents(base) + '\n' + (f.hidden ? hiddenBits(s) : '') : s, f.sample.untrusted); if (!STEERS.test(near)) out.splice(i, 1); }
+      else if (/^code that reaches for an AI agent/.test(f.what) && (kit || !CODE_MARKS.some(([re, w]) => w === f.what && new RegExp(re.source, re.flags).test(js))) || kit && /^code that offers tools/.test(f.what)) out.splice(i, 1); } }
     // what is tucked inside it (base64, packed text, pages inside the page, escape and percent codes, hidden letters): read the same way
     out.packed = 0; out.pictures = [];
     if (depth < 2 && !late()) {
@@ -535,11 +641,11 @@
      The list also carries: .cut (true when the file was too long or too slow to read to the end: over 8.4 million letters, or
      9 seconds), .packed (packed pieces it could not open) and .pictures (pictures written into the code as base64:
      [{type, bytes}], for whoever can look at them) */
-  function read(contentType, text, file) {
-    const ty = String(contentType || '').split(';')[0].trim().toLowerCase(), all = String(text || ''), none = []; none.cut = false; none.packed = 0; none.pictures = [];
+  function read(contentType, text, file, o) {
+    const ty = String(contentType || '').split(';')[0].trim().toLowerCase(), all = String(text || '').replace(FLAGS, '\u{1F3F4}'), none = []; none.cut = false; none.packed = 0; none.pictures = [];
     if (!all || !TEXTY.test(ty) && !/^\s*[<{[]|^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]{20,}$/.test(all.slice(0, 200))) return none;
     if (/json/.test(ty) && /^\s*\{\s*"p"\s*:\s*"(brc-20|brc20|drc-20|tap|sns|orc-20|src-20|bitmap)"/i.test(all) && all.length < 600) return none;   // (a token or name line: nothing to read)
-    const T = {end: Date.now() + MAX_MS, cut: all.length > MAX_READ}, out = readAll(ty, all.length > MAX_READ ? all.slice(0, MAX_READ) : all, file, 0, T);
+    const T = {end: Date.now() + MAX_MS, cut: all.length > MAX_READ, side: !!(o && o.side), message: !!(o && o.message)}, out = readAll(ty, all.length > MAX_READ ? all.slice(0, MAX_READ) : all, file, 0, T);
     // what it shows of personal details, secret keys and hate words is masked, so the scan never spreads them further
     for (const f of out) {
       // (every mask is put on every personal finding: one finding's sample can hold another's detail, a key beside an email)
@@ -551,7 +657,7 @@
     // the same thing found twice on one line is one finding; each different thing found comes first, then the repeats (lists are often cut to their first few)
     const keep = new Map(); for (const f of out) { const k = f.kind + '|' + f.what + '|' + f.line; if (!keep.has(k)) keep.set(k, f); }
     const firsts = [], more = [], told = new Set(); for (const f of keep.values()) { const k = f.kind + '|' + f.what; if (told.has(k)) more.push(f); else { told.add(k); firsts.push(f); } }
-    const res = firsts.concat(more).slice(0, 400); res.cut = T.cut; res.packed = out.packed || 0; res.pictures = out.pictures || [];
+    const res = firsts.concat(more).sort((a, b) => (b.danger ? 1 : 0) - (a.danger ? 1 : 0)).slice(0, 400); res.cut = T.cut; res.packed = out.packed || 0; res.pictures = out.pictures || [];
     return res;
   }
   /* decode(bytes, contentType): a file's bytes as text, the way a browser would read them: by its byte-order mark first
@@ -681,7 +787,7 @@
       if (latin(0, 4) === 'OggS') { const head = latin(0, Math.min(u.length, 65536)); let i = head.indexOf('\x03vorbis'), o = i >= 0 ? i + 7 : (i = head.indexOf('OpusTags')) >= 0 ? i + 8 : -1; if (o > 0) words.push(...vorbis(u.subarray(o))); }
     } catch (e) {}
     const w = words.filter(Boolean).join('\n').slice(0, 100000);
-    if (w.trim()) for (const f of read('text/plain', w, 'sound')) { delete f.file; f.what += ' (written in the sound file\'s tags)'; out.finds.push(f); }
+    if (w.trim()) for (const f of read('text/plain', w, 'sound', {side: true})) { delete f.file; f.what += ' (written in the sound file\'s tags)'; out.finds.push(f); }
     return out;
   }
 
@@ -762,7 +868,7 @@
       else { out.other++; const w = stringsIn(bytes); if (w) { finds = [...read('text/plain', w, x.id)]; for (const f of finds) { delete f.file; delete f.line; f.what += ' (words found inside a file it has no reader for)'; } } }   // (2.1.0)
       if (finds.length) {
         const kinds = KINDS.map(K => K.key).filter(k => finds.some(f => f.kind === k));
-        out.found.push({id: x.id, contentType: ty, bytes: bytes.length, kinds, finds: finds.slice(0, 8).map(f => { const g = {kind: f.kind, what: f.what}; for (const k of ['line', 'score', 'perSecond', 'hidden', 'disguised']) if (f[k] != null) g[k] = f[k]; if (f.sample) g.sample = {untrusted: String(f.sample.untrusted).slice(0, 160), masked: f.sample.masked || undefined}; return g; })});
+        out.found.push({id: x.id, contentType: ty, bytes: bytes.length, kinds, ...(finds.some(f => f.danger) ? {danger: true} : {}), finds: finds.slice(0, 8).map(f => { const g = {kind: f.kind, what: f.what}; for (const k of ['line', 'score', 'perSecond', 'hidden', 'disguised', 'danger']) if (f[k] != null) g[k] = f[k]; if (f.sample) g.sample = {untrusted: String(f.sample.untrusted).slice(0, 160), masked: f.sample.masked || undefined}; return g; })});
         for (const k of kinds) out.tally[k] = (out.tally[k] || 0) + 1;
       }
     };
@@ -852,7 +958,7 @@
     } catch (e) {}
     const label = (list, where) => { for (const f of list) { delete f.file; delete f.line; f.what += ' (' + where + ')'; out.finds.push(f); } };
     const w = words.filter(Boolean).join('\n').slice(0, 200000);
-    if (w.trim()) label(read('text/plain', w, 'picture'), 'written in the picture\'s hidden notes');
+    if (w.trim()) label(read('text/plain', w, 'picture', {side: true}), 'written in the picture\'s hidden notes');
     if (out.gps) out.finds.push({kind: 'personal', what: 'a photo that carries the place it was taken (a GPS position in its notes)'});
     if (end > 0 && end < u.length) { out.after = u.length - end; const tail = u.subarray(end, Math.min(u.length, end + 2e6)); if (out.after >= 16 && wordy(tail)) label(read('text/plain', decode(tail).text, 'picture'), 'written after the end of the picture, where nobody sees it'); }
     return out;
