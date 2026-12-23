@@ -182,6 +182,7 @@ async function contents(R, run) {
     if (n % 100 === 0) { await contents(R, run); run.opened = []; save(); console.log('read up to block ' + h + ' (' + (end - h) + ' to go)'); }
   }
   list(); save();   // (what was read is safe on disk before anything is asked)
+  askStop = Math.min(askStop, Date.now() + 10 * 60000);   // (10 minutes of asking at most, so what was read reaches the site soon; the rest waits in toAsk)
   await contents(R, run); save();
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'behind=' + Math.max(0, end - R.upTo) + '\n');   // (how many blocks it still has to read: the next step starts another run straight away if it is behind)
   console.log('Quantum Vault Record: read ' + n + ' blocks this run, up to block ' + R.upTo + ' of ' + end + '; ' + JSON.stringify(R.counts) + '; asked ordinals.com ' + asked + ' times' + (R.toAsk.length ? '; ' + R.toAsk.length + ' vaults still to ask about' : ''));
