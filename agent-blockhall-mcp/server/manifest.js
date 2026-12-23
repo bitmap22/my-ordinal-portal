@@ -232,6 +232,8 @@
     if (!n || n[0] === 0x68 || num(op) || num(n[0]) || seen.has(key)) return true;
     seen.add(key); return parseInt(key, 10) % 2 === 0;
   }
+  // a stamp burns its coins: the third key of its multisig outputs is one nobody can have (the Stamps indexer's own list of five)
+  const stampBurnt = mso => mso.some(pk => { const k = pk.length === 3 && pk[2]; if (!k || k.length !== 33) return false; const v = k[1]; return k.subarray(1, 32).every(b => b === v) && (k[32] === v && (k[0] === 2 && (v === 0x22 || v === 2) || k[0] === 3 && (v === 0x33 || v === 3)) || k[0] === 3 && v === 3 && k[32] === 2); });
   // (23 Dec 2026) an early SRC-20 note inside a Counterparty stamp: its JSON, or null. It counts only when the stamp issues none of its asset
   // and the asset has only a number for a name (the Stamps indexer's own rule). key: the first input's txid; mso: the multisig outputs' keys
   function cpSrc20(key, mso) {
@@ -240,8 +242,7 @@
     const H = catB(msg), M = L1D.decode(H), at = M.toLowerCase().indexOf('stamp:'), o0 = H[0] === 0 ? 4 : 1; if (at <= o0 + 16) return null;
     let id = 0n; for (let i = 0; i < 8; i++) id = id << 8n | BigInt(H[o0 + i] || 0);
     if (id <= 95428956661682176n || !H.subarray(o0 + 8, o0 + 16).every(v => !v)) return null;
-    let w = M.slice(at + 6).trim(); const semi = w.indexOf(';'); if (semi >= 0) w = w.slice(semi + 1).trim();
-    w = (w.match(/^[A-Za-z0-9+/]+/) || [''])[0]; if (w.length < 20) return null;
+    const w = M.slice(M.indexOf(';', at) + 1 || at + 6).replace(/[^A-Za-z0-9+/=]/g, '').replace(/=.*$/, ''); if (w.length < 20 || !stampBurnt(mso)) return null;
     try { const o = JSON.parse(U8D.decode(Uint8Array.from(atob(w), c => c.charCodeAt(0)))); return o && String(o.p || '').toLowerCase() === 'src-20' ? o : null; } catch (e) { return null; }
   }
   // every transaction in the block, read once from its bytes
@@ -301,7 +302,7 @@
       if (ms) { const k = cpKind(key, ms); if (k >= 0) set(k); }
       if (mso && sc(r, TF.stamps) && h >= 788041 && h < 796000) { const o = cpSrc20(key, mso);   // (SRC-20's first weeks, sent as Counterparty stamps: they count from block 788,041 until 796,000)
         if (o) { r.src20 = true; r.sc &= ~(1 << TF.stamps); r.token = tok('SRC-20', {tick: s(o.tick, 16).toUpperCase(), op: s(o.op, 12).toLowerCase(), amount: amt(o)}); } }
-      if (mso && sc(r, TF.stamps) && h >= 793068) try {   // (SRC-20's own start blocks: bare multisig from 793,068, P2WSH from 865,000)
+      if (mso && sc(r, TF.stamps) && h >= 793068 && stampBurnt(mso)) try {   // (SRC-20's own start blocks: bare multisig from 793,068, P2WSH from 865,000)
         const D = rc4(key, catB(mso.flatMap(pk => pk.length < 2 ? [] : pk.slice(0, -1).map(k => k.subarray(1, k.length - 1))))), L = D[0] << 8 | D[1];
         if (L > 6 && L <= D.length - 2 && /^stamp:/i.test(L1D.decode(D.subarray(2, 8)))) { const o = JSON.parse(U8D.decode(D.subarray(8, 2 + L)));
           if (String(o.p || '').toLowerCase() === 'src-20') { r.src20 = true; r.sc &= ~(1 << TF.stamps); r.token = tok('SRC-20', {tick: s(o.tick, 16).toUpperCase(), op: s(o.op, 12).toLowerCase(), amount: amt(o)}); }

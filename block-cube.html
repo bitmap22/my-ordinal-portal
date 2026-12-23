@@ -1916,6 +1916,8 @@ function s20Set(r, o) {
   r.src20 = true; r.sc &= ~(1 << TF.stamps); r.tick = String(o.tick || '').toUpperCase().slice(0, 16);
   if (!r.word) r.word = {k: 'src20', a: r.tick, b: (String(o.op || '').toLowerCase() + (o.amt != null ? ' ' + String(o.amt).slice(0, 14) : o.max != null ? ' · max ' + String(o.max).slice(0, 12) : '')).trim()};
 }
+// a stamp burns its coins: the third key of its multisig outputs is one nobody can have (the Stamps indexer's own list of five)
+const stampBurnt = mso => mso.some(pk => { const k = pk.length === 3 && pk[2]; if (!k || k.length !== 33) return false; const v = k[1]; return k.subarray(1, 32).every(b => b === v) && (k[32] === v && (k[0] === 2 && (v === 0x22 || v === 2) || k[0] === 3 && (v === 0x33 || v === 3)) || k[0] === 3 && v === 3 && k[32] === 2); });
 function stampArt(key, mso, wsh) {
   let b = null, free = false;
   if (mso) {
@@ -1926,12 +1928,11 @@ function stampArt(key, mso, wsh) {
       if (L1D.decode(body.subarray(0, 8)) === 'CNTRPRTY') msg.push(body.subarray(8));
     }
     const H = catB(msg), M = L1D.decode(H), at = M.toLowerCase().indexOf('stamp:');
-    // (as the Stamps indexer reads it: spaces around it are dropped, and a file type before a ";" is passed over)
-    if (at >= 0) { let w = M.slice(at + 6).trim(); const semi = w.indexOf(';'); if (semi >= 0) w = w.slice(semi + 1).trim();
-      const s64 = (w.match(/^[A-Za-z0-9+/]+/) || [''])[0]; if (s64.length > 20) try { b = Uint8Array.from(atob(s64), c => c.charCodeAt(0)); } catch (e) {} }
-    // (free: it issues none of its asset, and the asset has only a number for a name. An early SRC-20 note counts only then)
+    // (as the Stamps indexer reads it: a file type before a ";" is passed over, and so are spaces and anything else that is not base64)
+    if (at >= 0) { const s64 = M.slice(M.indexOf(';', at) + 1 || at + 6).replace(/[^A-Za-z0-9+/=]/g, '').replace(/=.*$/, ''); if (s64.length > 20) try { b = Uint8Array.from(atob(s64), c => c.charCodeAt(0)); } catch (e) {} }
+    // (free: it issues none of its asset, the asset has only a number for a name, and its coins are burned. An early SRC-20 note counts only then)
     const o0 = H[0] === 0 ? 4 : 1; let id = 0n; for (let i = 0; i < 8; i++) id = id << 8n | BigInt(H[o0 + i] || 0);
-    free = at > o0 + 16 && id > 95428956661682176n && H.subarray(o0 + 8, o0 + 16).every(v => !v);
+    free = at > o0 + 16 && id > 95428956661682176n && H.subarray(o0 + 8, o0 + 16).every(v => !v) && stampBurnt(mso);
   }
   if (!b && wsh && wsh.length) { const W = catB(wsh), L = W[0] << 8 | W[1]; if (L > 8 && L <= W.length - 2) b = W.subarray(2, 2 + L); }
   if (!b || b.length < 8 || b.length > 400000) return null;
@@ -2099,7 +2100,7 @@ async function scanBytes(X, h) {
       if (a && a.s20) { if (a.free && h >= S20_CP && h < S20_CP_END) s20Set(r, a.s20); }   // (SRC-20's first weeks, on Counterparty)
       else if (a && a.json) { if (h >= S721_FROM) { r.s721 = s721Of(a.json); if (!r.word) r.word = s721Word(r.s721); } }
       else if (a && artN < 2048 && artB < 64e6) { r.art = a; artN++; artB += a.bytes.length; } }
-    if (mso && (r.sc >> TF.stamps) & 1 && h >= 793068) try { const D = rc4(key, catB(mso.flatMap(pk => pk.length < 2 ? [] : pk.slice(0, -1).map(k => k.subarray(1, k.length - 1))))), L = D[0] << 8 | D[1];   // SRC-20 in multisig outputs (the older way): a 2-byte length, then "stamp:" and its JSON
+    if (mso && (r.sc >> TF.stamps) & 1 && h >= 793068 && stampBurnt(mso)) try { const D = rc4(key, catB(mso.flatMap(pk => pk.length < 2 ? [] : pk.slice(0, -1).map(k => k.subarray(1, k.length - 1))))), L = D[0] << 8 | D[1];   // SRC-20 in multisig outputs (the older way): a 2-byte length, then "stamp:" and its JSON
       if (L > 6 && L <= D.length - 2 && /^stamp:/i.test(L1D.decode(D.subarray(2, 8)))) { const o = JSON.parse(U8D.decode(D.subarray(8, 2 + L)));
         if (String(o.p || '').toLowerCase() === 'src-20') s20Set(r, o);
         else if (String(o.p || '').toLowerCase() === 'src-101' && h >= S101_FROM) { r.s101 = s101Of(o); if (!r.word || r.word.k === 's721') r.word = s101Word(r.s101); } }
