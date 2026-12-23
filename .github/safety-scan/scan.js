@@ -40,9 +40,10 @@ if (require.main === module && !/^btc$/.test(CHAIN || '')) { console.log('usage:
 const WINDOW = 144;                                                        // blocks kept (about a day of Bitcoin)
 const PER_RUN = +process.env.SS_PER_RUN || 144, BUDGET = 44 * 60 * 1000;       // the most blocks one run reads, and its time
 const BLOCK_MS = 10 * 60 * 1000;   // (21 Nov 2026) the most time one block may take: a block packed with slow films can't hold up the rest (what isn't reached counts as not looked at)
-const LIMIT = 0.5;                                                         // adult: Porn + Hentai + Sexy together 0.5 or more (as Family Guard)
+const LIMIT = 0.5;                                                         // adult, by the quick checker alone: Porn + Hentai + Sexy together 0.5 or more (as Family Guard)
+const ASK2 = 0.3, LIMIT2 = 0.85, SECOND_MS = 120 * 1000;                   // (3.0.0) what the quick checker gives 0.3 or more, the sharper one looks at too, and its word counts: 0.85 or more is marked. The most time it gets in one block
 const MAX_OPEN = 8e6;                                                      // a packed file is opened up to 8 MB
-const ASK_BLOCK = 200, ASK_RUN = 1500, LOADS_EACH = 40, LOADS_FREE = 400, LOAD_DEPTH = 3;      // other inscriptions' files asked of ordinals.com: the most for one block and one run; the most asked for one inscription, the most followed for one when they are already here (in the same block, or read before), and how many levels down
+const ASK_BLOCK = 300, ASK_RUN = 1500, LOADS_EACH = 150, LOADS_FREE = 400, LOAD_DEPTH = 3;      // other inscriptions' files asked of ordinals.com: the most for one block and one run; the most asked for one inscription, the most followed for one when they are already here (in the same block, or read before), and how many levels down
 const MEMORY_MAX = 3000;                                                   // files remembered from run to run (others.json): the newest this many
 const WORDS_MS = 240 * 1000;                                               // the most time a block's pictures get for reading the words inside them (the biggest pictures first)
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE).';
@@ -50,7 +51,7 @@ const t0 = Date.now(), log = (...a) => console.log(...a);
 
 /* ---------- fetching, asked gently (each site: a few a second, and a rest when it says "too many") ---------- */
 const MIRRORS = ['https://mempool.space', 'https://ordpool.space', 'https://mempool.fra.mempool.space', 'https://blockstream.info'];
-const ORD_R = ['https://ordinals.com'];
+const ORD_R = ['https://ordinals.com'], TX_SITES = ['https://mempool.space', 'https://mempool.fra.mempool.space', 'https://blockstream.info'];   // (TX_SITES: the ones that hand over one transaction's bytes)
 const PACE = {}, sites = new Map(), sleep = ms => new Promise(r => setTimeout(r, ms));
 async function paceWait(host) {
   const P = PACE[host] || {rate: 6, burst: 30}; let b = sites.get(host); if (!b) sites.set(host, b = {tok: P.burst, t: Date.now(), restUntil: 0});
@@ -86,6 +87,36 @@ const ffmpegOk = (() => { try { return spawnSync('ffmpeg', ['-version'], {timeou
 async function adultScore(rgb) {   // rgb: 224 x 224 x 3 bytes
   const x = tf.tensor3d(rgb, [224, 224, 3], 'int32'); try { const p = await M.classify(x); const s = n => (p.find(q => q.className === n) || {}).probability || 0; return +(s('Porn') + s('Hentai') + s('Sexy')).toFixed(3); } finally { x.dispose(); }
 }
+/* ---------- (3.0.0) a sharper second look ----------
+   The quick checker marks far too much: of 213 pictures it marked in real blocks, most were robots, cartoon animals, a runner or a statue. So
+   a picture it is unsure or sure about is looked at again by a bigger one, AdamCodd/vit-base-nsfw-detector (Apache-2.0; built on Google's
+   vit-base-patch16-384, Apache-2.0), run by ONNX Runtime Web (MIT, Microsoft). Its file is fetched by the job, checked against its fingerprint,
+   and kept in GitHub's cache. If it is not there, or its time in this block is used up, the quick checker's old rule stands, so nothing goes unchecked. */
+const SECOND = process.env.SS_SECOND || path.join(__dirname, 'second-look.onnx'), SECOND_SHA = '432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404';
+let two, twoLeft = SECOND_MS, twoLooks = 0;
+async function second() {
+  if (two !== undefined) return two; two = null;
+  try {
+    if (!fs.existsSync(SECOND)) { console.log('the second picture checker is not here: the quick one decides alone'); return two; }
+    const b = fs.readFileSync(SECOND); if (require('crypto').createHash('sha256').update(b).digest('hex') !== SECOND_SHA) { console.log('the second picture checker does not match its fingerprint: not used'); return two; }
+    const ort = require('onnxruntime-web'); ort.env.wasm.numThreads = Math.min(4, os.cpus().length); ort.env.logLevel = 'error';
+    two = {ort, s: await ort.InferenceSession.create(new Uint8Array(b), {executionProviders: ['wasm']})};
+  } catch (e) { two = null; console.log('the second picture checker did not start:', String(e && e.message || e).slice(0, 200)); }
+  return two;
+}
+async function secondScore(rgb) {   // rgb: 384 x 384 x 3 bytes. Gives 0 to 1, or null when it can't say
+  const T = await second(); if (!T || twoLeft <= 0) return null; const began = Date.now(), n = 384 * 384, x = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[c * n + i] = rgb[i * 3 + c] / 127.5 - 1;
+  try { const o = await T.s.run({[T.s.inputNames[0]]: new T.ort.Tensor('float32', x, [1, 3, 384, 384])}), l = o[T.s.outputNames[0]].data; twoLooks++; return +(1 / (1 + Math.exp(l[0] - l[1]))).toFixed(3); } catch (e) { return null; } finally { twoLeft -= Date.now() - began; }
+}
+// one view of a picture or film, by both: rgb is 224 x 224 for the quick one; big() gives the same view at 384 x 384. {score, yes}
+async function adultLook(rgb, big) {
+  const a = await adultScore(rgb); if (a < ASK2) return {score: a, yes: false};
+  let b = null; try { b = await secondScore(await big()); } catch (e) {}
+  return b == null ? {score: a, yes: a >= LIMIT} : {score: b, yes: b >= LIMIT2};
+}
+const small = b => sharp(Buffer.from(b.buffer, b.byteOffset, b.length), {raw: {width: 384, height: 384, channels: 3}}).resize(224, 224, {fit: 'fill'}).raw().toBuffer().then(x => new Uint8Array(x));
+async function filmLook(shots) { let best = {score: 0, yes: false}; for (const s of shots || []) { const v = await adultLook(await small(s), async () => s); if (v.yes || v.score > best.score && !best.yes) best = v; if (best.yes) break; } return best; }
 // flashing: the WCAG "three flashes" rule, read on each quarter of the picture (a quarter is the area the rule counts)
 const flashes = SR.flashes;   // (the WCAG three-flashes rule, shared with the portal's wallet check: safety.js)
 const spread = (n, k) => n <= k ? Array.from({length: n}, (_, i) => i) : [...new Set(Array.from({length: k}, (_, i) => Math.round(i * (n - 1) / (k - 1))))];   // k places spread evenly over n
@@ -96,9 +127,8 @@ function movingKind(b) {
   return false;
 }
 async function lookMoving(buf, finds) {
-  const r = lookFilm(buf); if (!r.looked) return null; let score = 0;
-  for (const s of r.shots || []) score = Math.max(score, await adultScore(s));
-  if (score >= LIMIT) finds.push({kind: 'adult', what: 'a picture that may show nudity', score});
+  const r = lookFilm(buf); if (!r.looked) return null; const {score, yes} = await filmLook(r.shots);
+  if (yes) finds.push({kind: 'adult', what: 'a picture that may show nudity', score});
   const f = flashes(r.frames || [], r.times || [], 32, 32); if (f > 3) finds.push({kind: 'flash', what: 'flashes ' + f + ' times in one second', perSecond: f});
   return score;
 }
@@ -113,12 +143,12 @@ async function lookPicture(buf, ty) {
   // adult: a moving picture in up to 12 places spread over its length (2.0.0: it was 3); a long or tall picture also piece by piece, so
   // a small part of a big sheet is seen at its own size (up to 6 square pieces along the long side)
   const pick = pages > 1 ? spread(pages, 12) : [0];
-  let score = 0; const shot = async (pg, cut) => { try { let im = sharp(buf, {page: pg, limitInputPixels: 1e8}); if (cut) im = im.extract(cut); const raw = await im.resize(224, 224, {fit: 'fill'}).flatten({background: '#000'}).removeAlpha().raw().toBuffer(); score = Math.max(score, await adultScore(new Uint8Array(raw))); } catch (e) {} };
-  for (const pg of pick) { if (score >= LIMIT) break; await shot(pg, null); }
+  let score = 0, yes = false; const shot = async (pg, cut) => { try { const at = px => { let im = sharp(buf, {page: pg, limitInputPixels: 1e8}); if (cut) im = im.extract(cut); return im.resize(px, px, {fit: 'fill'}).flatten({background: '#000'}).removeAlpha().toColourspace('srgb').raw().toBuffer().then(x => new Uint8Array(x)); }; const v = await adultLook(await at(224), () => at(384)); if (v.yes) { yes = true; score = v.score; } else score = Math.max(score, v.score); } catch (e) {} };
+  for (const pg of pick) { if (yes) break; await shot(pg, null); }
   const long = Math.max(W, H), short = Math.min(W, H);
-  if (score < LIMIT && long >= short * 1.8 && short >= 96) { const n = Math.min(6, Math.ceil(long / short)), step = (long - short) / Math.max(1, n - 1); for (let i = 0; i < n && score < LIMIT; i++) { const o = Math.round(i * step); await shot(0, W >= H ? {left: o, top: 0, width: short, height: short} : {left: 0, top: o, width: short, height: short}); } }
-  else if (score < LIMIT && short >= 900 && pages === 1) { const hw = W >> 1, hh = H >> 1; for (const [l, t] of [[0, 0], [hw, 0], [0, hh], [hw, hh]]) { if (score >= LIMIT) break; await shot(0, {left: l, top: t, width: W - hw, height: H - hh}); } }   // (a big sheet: each quarter too)
-  if (score >= LIMIT) finds.push({kind: 'adult', what: 'a picture that may show nudity', score});
+  if (!yes && long >= short * 1.8 && short >= 96) { const n = Math.min(6, Math.ceil(long / short)), step = (long - short) / Math.max(1, n - 1); for (let i = 0; i < n && !yes; i++) { const o = Math.round(i * step); await shot(0, W >= H ? {left: o, top: 0, width: short, height: short} : {left: 0, top: o, width: short, height: short}); } }
+  else if (!yes && short >= 900 && pages === 1) { const hw = W >> 1, hh = H >> 1; for (const [l, t] of [[0, 0], [hw, 0], [0, hh], [hw, hh]]) { if (yes) break; await shot(0, {left: l, top: t, width: W - hw, height: H - hh}); } }   // (a big sheet: each quarter too)
+  if (yes) finds.push({kind: 'adult', what: 'a picture that may show nudity', score});
   // flashing: moving pictures
   if (pages >= 4) {
     try {
@@ -178,8 +208,8 @@ function lookFilm(buf) {
     // (2.0.0) how long it is, so the 12 stills are spread over the whole film (it was 6 stills from its first 20 seconds)
     const info = spawnSync('ffmpeg', ['-hide_banner', '-i', f], {timeout: 15000, maxBuffer: 2e6}), dm = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(info.stderr || ''));
     const secs = dm ? +dm[1] * 3600 + +dm[2] * 60 + +dm[3] : 0, rate = secs > 48 ? '12/' + Math.ceil(secs) : '1/4';
-    const a = spawnSync('ffmpeg', ['-v', 'error', '-t', '3600', '-i', f, '-vf', 'fps=' + rate + ',scale=224:224', '-frames:v', '12', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], {timeout: 60000, maxBuffer: 2e7});
-    const shots = []; if (a.stdout) for (let i = 0; i + 150528 <= a.stdout.length; i += 150528) shots.push(new Uint8Array(a.stdout.subarray(i, i + 150528)));
+    const a = spawnSync('ffmpeg', ['-v', 'error', '-t', '3600', '-i', f, '-vf', 'fps=' + rate + ',scale=384:384', '-frames:v', '12', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], {timeout: 60000, maxBuffer: 2e7});
+    const shots = []; if (a.stdout) for (let i = 0; i + 442368 <= a.stdout.length; i += 442368) shots.push(new Uint8Array(a.stdout.subarray(i, i + 442368)));
     const b = spawnSync('ffmpeg', ['-v', 'error', '-t', '60', '-i', f, '-vf', 'fps=20,scale=32:32', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], {timeout: 40000, maxBuffer: 2e7});
     const frames = [], times = []; if (b.stdout) for (let i = 0; i + 1024 <= b.stdout.length; i += 1024) { frames.push(b.stdout.subarray(i, i + 1024)); times.push(frames.length * 50); }
     // (2.1.0) three bigger stills, for the words and QR codes in them
@@ -266,8 +296,8 @@ async function checkOne(id, ty, buf, S, full, deep) {
     S.films++; await checker(); const r = lookFilm(b);
     if (!r.looked) S.part = 'type';
     else {
-      let score = 0; for (const s of r.shots || []) score = Math.max(score, await adultScore(s));
-      if (score >= LIMIT) finds.push({kind: 'adult', what: 'a film that may show nudity', score});
+      const {score, yes} = await filmLook(r.shots);
+      if (yes) finds.push({kind: 'adult', what: 'a film that may show nudity', score});
       const f = flashes(r.frames || [], r.times || [], 32, 32); if (f > 3) finds.push({kind: 'flash', what: 'flashes ' + f + ' times in one second', perSecond: f});
       for (const st of r.stills || []) await wordsIn(st, S, finds, 'in a still of the film');
     }
@@ -334,8 +364,8 @@ function saveMemory(dir) {
 // (3.0.0) a file read from Bitcoin itself: the transaction that made the inscription, its bytes checked against its id, opened with the same
 // reader as a block. ordinals.com often says no to GitHub's computers (http 403), and most files the scan could not look at were lost that way
 async function chainFile(id, here, deep) {
-  const [, txid, n] = /^([0-9a-f]{64})i(\d+)$/.exec(id), at = askedRun % MIRRORS.length; let X = null, unknown = 0;
-  for (const m of MIRRORS.slice(at).concat(MIRRORS.slice(0, at))) { try { X = await bytesOf(await fetchT(m + '/api/tx/' + txid + '/raw', 30000)); break; } catch (e) { if (/http 404/.test(String(e && e.message)) && ++unknown === 2) return {none: true}; } }   // (two sites that know no such transaction: a made-up id)
+  const [, txid, n] = /^([0-9a-f]{64})i(\d+)$/.exec(id), at = askedRun % TX_SITES.length; let X = null, unknown = 0;
+  for (const m of TX_SITES.slice(at).concat(TX_SITES.slice(0, at))) { try { X = await bytesOf(await fetchT(m + '/api/tx/' + txid + '/raw', 30000)); break; } catch (e) { if (/http 404/.test(String(e && e.message)) && ++unknown === 2) return {none: true}; } }   // (two sites that know no such transaction: a made-up id)
   if (!X) throw new Error('no site answered');
   const F = new Uint8Array(81 + 2 * X.length); F[80] = 2; F.set(X, 81); F.set(X, 81 + X.length);   // (the reader takes a block, and passes over its first transaction: so it is given this one twice)
   let b = null; const scan = BM.scanBlock(F, 0, {onBody: (t, index, ty, pieces, enc, more) => { if (index === +n) b = {ty, pieces, enc, more: more || {}}; }});
@@ -454,7 +484,7 @@ async function btcBlock(h) {
   const bodies = [], scan = BM.scanBlock(X, h, {onBody: (n, index, ty, pieces, enc, more) => bodies.push({n, index, ty, pieces, enc, more: more || {}})});
   if (scan.hash !== hash) throw new Error('the block\'s bytes don\'t match its hash');
   const time = new Date(new DataView(X.buffer, X.byteOffset).getUint32(68, true) * 1000).toISOString().replace('.000', '');
-  const S = stats(), found = [], why = {}, B = {asked: 0, remembered: 0, words: {left: WORDS_MS}};
+  twoLeft = SECOND_MS; const S = stats(), found = [], why = {}, B = {asked: 0, remembered: 0, words: {left: WORDS_MS}};
   S.words = B.words;
   const not = reason => { S.notLooked++; why[reason] = (why[reason] || 0) + 1; };
   S.inscriptions = scan.txs.reduce((n, r) => n + r.ins.length, 0);
@@ -538,7 +568,7 @@ async function main() {
       const tally = {}; for (const f of R.found) for (const k of f.kinds) tally[k] = (tally[k] || 0) + 1;
       const rec = Object.assign({chain: 'Bitcoin'}, R, {tally, scannedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
         how: {reader: 'Safety Read ' + SR.VERSION, scan: 'Safety Scan ' + VERSION,
-          pictures: 'NSFWJS 4.4.0 (MobileNetV2), adult when Porn + Hentai + Sexy is ' + LIMIT + ' or more (pictures inside 3D models, sound files and code too); a moving picture in up to 12 places, a long picture piece by piece; the notes hidden inside a picture file are read',
+          pictures: 'NSFWJS 4.4.0 (MobileNetV2) first; what it gives ' + ASK2 + ' or more (Porn + Hentai + Sexy) is looked at again by a sharper checker, AdamCodd/vit-base-nsfw-detector, and marked at ' + LIMIT2 + ' or more; if that one can\'t say, the first one\'s ' + LIMIT + ' or more is marked (pictures inside 3D models, sound files and code too); a moving picture in up to 12 places, a long picture piece by piece; the notes hidden inside a picture file are read',
           wordsInPictures: 'the words written in a picture (tesseract.js 7.0.0, English only; read as it is and again with its faint parts brought out) and a QR code in it (jsQR 1.4.0) are read the Safety Read way: pictures, drawn SVGs, three stills of a film, and pictures kept inside other files; the biggest pictures first, for up to ' + WORDS_MS / 1000 + ' seconds of reading a block (past that a picture counts as not looked at: pictureWords). Small words on a busy picture can be missed',
           models: '3D models (glTF, GLB, STL, OBJ) read as data: the pictures inside them looked at, outside links, size and the words inside them', sounds: 'sound files (MP3, FLAC, OGG): their tags read and any cover picture looked at', svg: 'SVG drawings: drawn (nothing in them run or fetched) and looked at, as well as read', flashing: 'more than 3 flashes in any one second, on any quarter of the picture (the WCAG rule); films: their first minute',
           films: ffmpegOk ? 'ffmpeg: 12 stills spread over the whole film, and its first minute of frames' : 'not looked at (no ffmpeg)',

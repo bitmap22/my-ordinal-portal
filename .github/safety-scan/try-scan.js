@@ -4,9 +4,8 @@ const realFetch = globalThis.fetch, said = {};
 globalThis.fetch = async (u, o) => { let r; const host = new URL(u).host; try { r = await realFetch(u, o); } catch (e) { said[host + ' error ' + String(e && (e.cause && e.cause.code || e.name))] = (said[host + ' error ' + String(e && (e.cause && e.cause.code || e.name))] || 0) + 1; throw e; }
   const k = host + ' ' + r.status; said[k] = (said[k] || 0) + 1; if (host === 'ordinals.com' && !r.ok && said[k] <= 12) console.log('  NOT OK', r.status, u.slice(-68), r.headers.get('retry-after') || '', r.headers.get('server') || ''); return r; };
 (async () => {
-  // a file read from Bitcoin against the same file from ordinals.com: must be the same bytes and type
-  let same = 0, differ = 0, no = 0; for (const id of (process.env.CMP || '').split(',').filter(Boolean)) { try { const c = await S.chainFile(id), r = await realFetch('https://ordinals.com/content/' + id); if (!r.ok) { no++; continue; } const b = Buffer.from(await r.arrayBuffer()); if (c.buf && c.buf.equals(b)) same++; else { differ++; console.log('DIFFER', id, c.buf ? c.buf.length : JSON.stringify(c), b.length); } } catch (e) { no++; console.log('CMP', id, e.message); } }
-  console.log('CMP same', same, 'differ', differ, 'not compared', no);
+  // a file read from Bitcoin: its size and fingerprint, to be compared with ordinals.com's in a browser
+  for (const id of (process.env.CMP || '').split(',').filter(Boolean)) { try { const c = await S.chainFile(id); console.log('CHAINFILE', id, c.buf ? c.buf.length + ' ' + require('crypto').createHash('sha256').update(c.buf).digest('hex').slice(0, 24) + ' ' + c.full : JSON.stringify(c)); } catch (e) { console.log('CHAINFILE', id, 'failed', e.message); } }
   for (const h of process.argv[2].split(',').map(Number)) {
     const t = Date.now();
     try { const R = await S.btcBlock(h), tally = {}; for (const f of R.found) for (const k of f.kinds) tally[k] = (tally[k] || 0) + 1;
