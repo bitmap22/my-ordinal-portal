@@ -11946,7 +11946,7 @@ let cmTickCv = null;
 function cmTicker() {
   const [cv, c] = cmTickCv || (cmTickCv = cmCv(2048, 64)); c.clearRect(0, 0, 2048, 64);
   const tip = tipH >= 0 ? tipH : pastBlocks[0] ? pastBlocks[0].height : -1, f = futBlocks && futBlocks[0], nx = tip >= 0 ? (Math.floor(tip / 210000) + 1) * 210000 : 0;
-  const items = [tip >= 0 ? 'BLOCK ' + fmt(tip) : 'CONNECTING', f ? 'NEXT BLOCK ~' + Math.round(f.medianFee || 0) + ' sat/vB' : 'FEES: LIVE SOON', f ? fmt(f.nTx || 0) + ' TX WAITING' : '', tip >= 0 ? 'HALVING IN ' + fmt(nx - tip) + ' BLOCKS' : '', '21,000,000', 'STAY HUMBLE · STACK SATS'].filter(Boolean);
+  const items = [tip >= 0 ? 'BLOCK ' + fmt(tip) : 'CONNECTING', f ? 'NEXT BLOCK ~' + cmMed(f.medianFee) + ' sat/vB' : 'FEES: LIVE SOON', f ? fmt(f.nTx || 0) + ' TX IN THE NEXT BLOCK' : '', tip >= 0 ? 'HALVING IN ' + fmt(nx - tip) + ' BLOCKS' : '', '21,000,000', 'STAY HUMBLE · STACK SATS'].filter(Boolean);
   const text = items.join('   ·   ') + '   ·   '; c.font = '800 40px ui-monospace,Menlo,Consolas,monospace'; c.textBaseline = 'middle';
   const tw = c.measureText(text).width; c.shadowColor = '#ff8a1e'; c.shadowBlur = 14; c.fillStyle = '#ffd6a0';
   const n = Math.max(1, Math.round(2048 / tw)); c.setTransform(2048 / (n * tw), 0, 0, 1, 0, 0); for (let i = 0; i < n; i++) c.fillText(text, i * tw, 33); c.setTransform(1, 0, 0, 1, 0, 0);   // (23 Dec 2026: a whole number of times round, so it joins up where it starts again)
@@ -12122,35 +12122,33 @@ function cmCard(name, kind) {
 //  - the time: the lowest fee in the next block now, set against the lowest fee in each of the last day's blocks (counted)
 //  - the fee: the fee that would have got into all but about one in twenty of the last 24 blocks (see below)
 const cmScore = (() => { try { const j = JSON.parse(localStorage.getItem('bcScore') || 'null'); if (j && j.n >= 0 && j.h >= 0 && j.h <= j.n) return {n: j.n, h: j.h}; } catch (e) {} return {n: 0, h: 0}; })(), cmScoreAt = {top: -1, fee: null};
-// the day's blocks with their fees to the decimal. mempool.space's list of older blocks is mostly whole numbers, rounded
-// down (a lowest fee of 0.6 reads 0); ordpool.space's list of the same blocks is not. Read 15 at a time, gently, only
-// while the screen is being looked at; anything it cannot give falls back to what the page already had.
+// the day's blocks with their fees to the decimal (23 Dec 2026). mempool.space's list of a block older than about five hours is
+// whole numbers, rounded down (a lowest fee of 0.6 reads 0). Our own job on GitHub works every block's fees out from the block's
+// own bytes and what each of its transactions paid (.github/shelves/fees.js), and keeps the last day's (btc/fees.json on the
+// shelves branch). It is read while the screen is being looked at and an older block is in whole numbers, at most every ten
+// minutes; if it cannot be had, the whole numbers are used, and the screen says so.
+const CM_FEES = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/shelves/btc/fees.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@shelves/btc/fees.json', 'https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/fees-try-data/btc/fees.json'];
 const cmFine = new Map(); let cmFineAt = 0, cmFineBusy = false;
 const cmWhole = fr => fr.every(v => Math.abs(v - Math.round(v)) < 1e-9);
-async function cmFineLoad(top) {
-  if (cmFineBusy || performance.now() - cmFineAt < 1500) return; let h = -1; for (let x = top; x > top - 144; x--) if (!cmFine.has(x)) { h = x; break; } if (h < 0) return;
-  cmFineBusy = true; cmFineAt = performance.now();
-  // (28 Nov 2026: the site here was ordpool.space, which a browser can no longer read: none is asked, and the page's own, rounded, list is used)
-  for (const site of []) { try { const a = await (await fetchT(site + '/api/v1/blocks/' + h, null, 12000)).json(); if (!Array.isArray(a) || !a.length) continue; let ok = 0;
-      for (const b of a) { const e = b.extras; if (e && e.feeRange && e.feeRange.length > 1 && !cmFine.get(b.height)) { cmFine.set(b.height, {fr: e.feeRange, med: e.medianFee, fine: !cmWhole(e.feeRange)}); ok++; } } if (ok) break; } catch (e) {} }
-  if (!cmFine.has(h)) cmFine.set(h, null);   // (asked and not had: not asked again)
-  if (cmFine.size > 600) for (const k of [...cmFine.keys()]) if (k < top - 300) cmFine.delete(k);
-  cmFineBusy = false;
+async function cmFineLoad() {
+  if (cmFineBusy || performance.now() < cmFineAt) return; cmFineBusy = true; let wait = 6e4;   // (not had: asked again in a minute)
+  for (const u of CM_FEES) { try { const j = await (await fetchT(u, null, 15000)).json(); if (!j || !Array.isArray(j.blocks) || !j.blocks.length) continue; cmFine.clear(); for (const b of j.blocks) if (b && b.height >= 0 && b.hash) cmFine.set(b.height, {hash: b.hash, fr: Array.isArray(b.fees) && b.fees.length > 6 && b.fees.every(v => v >= 0) ? b.fees : null, med: b.middle, fine: true}); wait = 6e5; break; } catch (e) {} }
+  cmFineAt = performance.now() + wait; cmFineBusy = false;
 }
 function cmBoardStats() {
   const top = pastBlocks.length ? pastBlocks[0].height : -1, S = {bars: [], eta: '…', etaSub: 'waiting for the chain', best: '…', bestSub: 'reading the last day of blocks', low: '…', lowSub: '', mood: '', go: 1};
   if (top < 0) return S;
-  cmFineLoad(top);
-  const B = []; for (let i = 0; i < 144; i++) { const h = top - 143 + i, b = blockAt(h); if (!b && SOURCES[0].on && ![...olderAsk].some(x => x >= h && x - 14 <= h)) wantOlder(h + Math.min(14, 143 - i));   // (the same day of blocks the home screen's fee weather reads, if it has not already)
-    const e = b && b.extras, F = cmFine.get(h), fr0 = e && e.feeRange && e.feeRange.length > 1 ? e.feeRange : null, pick = F && F.fine ? F : fr0 && !cmWhole(fr0) ? {fr: fr0, med: e.medianFee, fine: true} : F || (fr0 ? {fr: fr0, med: e.medianFee, fine: false} : null), r = pick && pick.med != null ? pick.med : e && e.medianFee != null ? e.medianFee : null, fr = pick ? pick.fr : null;
+  let need = false, rough = 0; const B = []; for (let i = 0; i < 144; i++) { const h = top - 143 + i, b = blockAt(h); if (!b && SOURCES[0].on && ![...olderAsk].some(x => x >= h && x - 14 <= h)) wantOlder(h + Math.min(14, 143 - i));   // (the same day of blocks the home screen's fee weather reads, if it has not already)
+    const e = b && b.extras, F0 = cmFine.get(h), F = F0 && b && F0.hash === b.id ? F0 : null, fr0 = e && e.feeRange && e.feeRange.length > 1 && !(b.tx_count < 2) ? e.feeRange : null, whole = !!fr0 && cmWhole(fr0), pick = F && F.fr && (!fr0 || whole || e.medianFee % 1 === 0) ? F : fr0 ? {fr: fr0, med: e.medianFee, fine: !whole} : null, r = pick && pick.med != null ? pick.med : e && e.medianFee != null ? e.medianFee : null, fr = pick ? pick.fr : null; if (whole && !F) { need = true; rough++; }
     S.bars.push(r); if (b && b.timestamp) B.push({h, t: b.timestamp, fl: fr ? (pick.fine ? fr[0] : fr[0] < fr[1] * .5 ? fr[1] : fr[0]) : null}); }   // (a block's floor: its lowest fee; if a few got in far under the rest, by arrangement, the fee one in ten paid less than)
+  if (need) cmFineLoad(); if (rough > 7) S.rough = rough;   // (only a few: too few to change an answer)
   // the wait
   if (B.length > 6) { const gap = (B[B.length - 1].t - B[0].t) / Math.max(1, B[B.length - 1].h - B[0].h) / 60, t9 = gap * 2.303, gs = []; for (let i = 1; i < B.length; i++) if (B[i].h === B[i - 1].h + 1) gs.push((B[i].t - B[i - 1].t) / 60);
-    S.eta = '~' + gap.toFixed(1) + ' min'; S.etaSub = '9 in 10 within ' + t9.toFixed(0) + ' min' + (gs.length >= 20 ? ' · held ' + Math.round(gs.filter(g => g <= t9).length / gs.length * 100) + '% today' : ''); }
+    S.eta = '~' + gap.toFixed(1) + ' min'; S.etaSub = '9 in 10 come within ' + t9.toFixed(0) + ' min' + (gs.length >= 20 ? ' · ' + Math.round(gs.filter(g => g <= t9).length / gs.length * 100) + '% did today' : ''); }
   const f0 = futBlocks && futBlocks[0], F0 = f0 && f0.feeRange && f0.feeRange.length ? f0.feeRange[0] : null, fl = B.map(q => q.fl).filter(v => v != null);
   // the time
   if (F0 != null && fl.length >= 12) { const n = fl.filter(v => v >= F0 * .999).length, k = n / fl.length; S.best = k >= .66 ? 'NOW IS CHEAP' : k >= .33 ? 'NOW IS FAIR' : 'NOW IS DEAR'; S.go = k >= .33 ? 1 : 0;
-    S.bestSub = 'from ' + r1(F0) + ' now · low as ' + fmt(n) + ' of last ' + fmt(fl.length);
+    S.bestSub = 'from ' + r1(F0) + ' now · ' + fmt(n) + ' of last ' + fmt(fl.length) + ' needed as much';
     // the pace, as it happened: a quick run of blocks sweeps the cheap ones in (the bar is at its lowest just after); a long gap lets dear ones pile up
     const now = Date.now() / 1000, m = B.length, run = m >= 3 ? (B[m - 1].t - B[m - 3].t) / 60 : 99, since = (now - B[m - 1].t) / 60;
     if (since > 20) S.bestSub = Math.round(since) + ' min since a block · the bar is climbing';
@@ -12172,7 +12170,7 @@ function cmBoardStats() {
       let mx = 0; for (let k = fl.length - W; k < fl.length; k++) if (fl[k] > mx) mx = fl[k]; ways.push({W, m, hit, hb, avg: sum / (H - T0), fee: up(Math.max(mx * m, q25))}); }
     // (low fees first: of the ways that were right at least 19 times in 20, the cheapest; if none was, the one right most often)
     const n = H - T0, nb = fl.length - H, top1 = Math.max(...ways.map(w => w.hit)), good = ways.filter(w => w.hit / n >= .95).sort((p, q) => p.avg - q.avg), best = good[0] || ways.filter(w => w.hit >= top1).sort((p, q) => p.avg - q.avg)[0];
-    S.low = '~' + r1(best.fee) + ' sat/vB'; S.pct = Math.round(best.hb / nb * 100); S.lowSub = 'right ' + best.hb + ' of last ' + nb;
+    S.low = '~' + r1(best.fee) + ' sat/vB'; S.pct = Math.round(best.hb / nb * 100); S.hit = best.hb; S.of = nb; S.lowSub = 'right ' + best.hb + ' of last ' + nb;
     // the patient fee: the lowest fee that, sent before any block of the last day, would have been in within six blocks
     // (about an hour) nine times in ten: a fee gets in at the first block whose lowest fee is no higher than it
     const cand = [...new Set(fl.map(up))].filter(c => c >= .1).sort((p, q) => p - q), st = fl.length - 5; let pat = null;
@@ -12180,6 +12178,7 @@ function cmBoardStats() {
     // the cheap fee: the lowest that, sent before any block of the last day, was in within 18 blocks (about three hours) nine times in ten
     let chp = null; { const s2 = fl.length - 17; if (s2 > 30) for (const c of cand) { let ok = 0; for (let i = 0; i < s2; i++) for (let j = i; j < i + 18; j++) if (fl[j] <= c) { ok++; break; } if (ok / s2 >= .9) { chp = {fee: c, p: Math.round(ok / s2 * 100)}; break; } } }
     S.rows = [chp && chp.fee < best.fee * .9 && (!pat || chp.fee < pat.fee * .9) ? ['~' + r1(chp.fee), 'cheap: in 3 hours, ' + chp.p + '%'] : null, pat && pat.fee < best.fee * .9 ? ['~' + r1(pat.fee), 'patient: in 1 hour, ' + pat.p6 + '%'] : null, ['~' + r1(best.fee), 'next block: right ' + best.hb + ' of ' + nb]].filter(Boolean);
+    S.tab = [chp && chp.fee < best.fee * .9 && (!pat || chp.fee < pat.fee * .9) ? ['~' + cmFee2(chp.fee), 'about 3 hours', chp.p + '%'] : null, pat && pat.fee < best.fee * .9 ? ['~' + cmFee2(pat.fee), 'about 1 hour', pat.p6 + '%'] : null, ['~' + cmFee2(best.fee), 'next block', S.pct + '%']].filter(Boolean);   // (the same three, laid out for the screen)
     S.way = 'the dearest of the last ' + best.W + ' blocks' + (best.m > 1 ? ' + ' + Math.round((best.m - 1) * 100) + '%' : ''); S.fee = best.fee; }
   else if (fl.length >= 25) { const L = fl.slice(-24); S.fee = up(Math.max(Math.max(...L) * 1.1, q25)); S.low = '~' + r1(S.fee) + ' sat/vB'; S.lowSub = 'still reading blocks to score itself'; }
   else if (F0 != null) { S.low = '…'; S.lowSub = 'next block from ' + r1(F0) + ' now · reading blocks'; } else S.lowSub = 'no forecast just now';
@@ -12188,17 +12187,19 @@ function cmBoardStats() {
     if (cmScoreAt.top >= 0 && top === cmScoreAt.top + 1 && cmScoreAt.fee != null && fr) { const floor = !cmWhole(fr) ? fr[0] : fr[0] < fr[1] * .5 ? fr[1] : fr[0]; cmScore.n++; if (floor <= cmScoreAt.fee) cmScore.h++; try { localStorage.setItem('bcScore', JSON.stringify(cmScore)); } catch (e2) {} }
     if (top !== cmScoreAt.top) cmScoreAt.fee = null; cmScoreAt.top = top; if (S.fee != null) cmScoreAt.fee = cmScoreAt.fee == null ? S.fee : Math.min(cmScoreAt.fee, S.fee); S.live = cmScore; }
   const got = S.bars.filter(r => r != null), last = got.slice(-6), avg = last.length ? last.reduce((p, q) => p + q, 0) / last.length : 0;
-  S.mood = got.length < 6 ? 'reading the last day…' : (md => avg < md * .7 ? 'quieter than today' : avg < md * 1.5 ? 'usual for today' : avg < md * 3 ? 'busier than today' : 'far busier than today')(got.slice().sort((p, q) => p - q)[got.length >> 1] || 1) + ' · now ~' + r1(avg) + ' sat/vB · day high ' + r1(Math.max(...got));
+  S.mood = got.length < 6 ? 'reading the last day…' : (md => avg < md * .7 ? 'quieter than most of today' : avg < md * 1.5 ? 'usual for today' : avg < md * 3 ? 'busier than most of today' : 'far busier than most of today')(got.slice().sort((p, q) => p - q)[got.length >> 1] || 1) + ' · now ~' + r1(avg) + ' sat/vB · day high ' + r1(Math.max(...got));
   return S;
 }
-/* the big screen (23 Dec 2026: redrawn at twice the sharpness; the same facts). Laid out on a sheet 1024 x 576, painted at BK times that */
+/* the big screen (23 Dec 2026: redrawn at twice the sharpness; its older fees now to the decimal). Laid out on a sheet 1024 x 576, painted at BK times that */
 let BK = 0, cmBoardCv = null, cmBoardBg = null;
 const BF = {n: (wt, z) => `${wt} ${z}px ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace`, t: (wt, z) => `${wt} ${z}px ui-sans-serif,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif`};
 const cmRR = (c, x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
 // words that must fit: a little smaller if the line is too long (another language, a long pool's name)
 const cmFitT = (c, t, x, y, w, f, wt, z) => { c.font = f(wt, z); const m = c.measureText(t).width; if (m > w) c.font = f(wt, Math.max(4.6, Math.floor(z * w / m * 10) / 10)); c.fillText(t, x, y); };
 // a middle fee in words: whole numbers from 10 up, tenths under it (so 0.4 is never shown as 0)
-const cmMed = f => (f || 0) >= 10 ? fmt(Math.round(f)) : String(+(f || 0).toFixed(f < 1 ? 2 : 1));
+const cmMed = f => (f || 0) >= 10 ? fmt(Math.round(f)) : (f || 0).toFixed(f > 0 && f < 1 ? 2 : 1);
+// a fee to the hundredth, or shorter as it grows
+const cmFee2 = v => v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : fmt(Math.round(v));
 // a fee's colour, as everywhere on the site, turned up for a lit screen
 const cmFeeCol = r => { const k = feeCol({fee: Math.max(r || .1, .1), vsize: 1}), m = Math.max(...k, .01); return `rgb(${k.map(x => Math.round(Math.min(1, x / m * .92 + .05) * 255)).join(',')})`; };
 // a block, seen from a corner: its three sides, its edges lit
@@ -12206,54 +12207,60 @@ function cmBoardCube(c, x, y, s, a, b, d, edge) {
   const h = s * .5, w = s * .866, P = [[x, y - s], [x + w, y - h], [x + w, y + h], [x, y + s], [x - w, y + h], [x - w, y - h]], O = [x, y], f = (Q, col) => { c.fillStyle = col; c.beginPath(); Q.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0], p[1])); c.closePath(); c.fill(); };
   f([P[0], P[1], O, P[5]], a); f([P[5], O, P[3], P[4]], b); f([O, P[1], P[2], P[3]], d); c.strokeStyle = edge; c.lineJoin = 'round'; c.lineWidth = s * .055; c.beginPath(); P.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0], p[1])); c.closePath(); c.moveTo(P[5][0], P[5][1]); c.lineTo(x, y); c.lineTo(P[1][0], P[1][1]); c.moveTo(x, y); c.lineTo(P[3][0], P[3][1]); c.stroke();
 }
+// a panel: glass over dark, its edge brightest along the top
+const cmBoardCard = (c, x, y, w, h, col, k = 1) => { cmRR(c, x, y, w, h, 9); let q = c.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, 'rgba(255,255,255,.075)'); q.addColorStop(.5, 'rgba(255,255,255,.03)'); q.addColorStop(1, 'rgba(255,255,255,.018)'); c.fillStyle = q; c.fill(); c.strokeStyle = col; c.globalAlpha = .3 * k; c.lineWidth = 1.2; c.stroke(); c.save(); c.beginPath(); c.rect(x - 2, y - 2, w + 4, h * .5); c.clip(); q = c.createLinearGradient(x, 0, x + w, 0); q.addColorStop(0, 'rgba(255,255,255,0)'); q.addColorStop(.5, col); q.addColorStop(1, 'rgba(255,255,255,0)'); c.strokeStyle = q; c.globalAlpha = .75 * k; cmRR(c, x, y, w, h, 9); c.stroke(); c.restore(); c.globalAlpha = 1; };
 // what stays the same from one moment to the next, painted once: the ground, the panels, a faint net of blocks
+// (the columns: four blocks waiting, four just mined, row against row; under them the three answers; under those the day)
+const BL = {y: 98, p: 67, h: 60, a: 372, ah: 92, w: 496, wh: 54};
 function cmBoardBack() {
   const [cv, c] = cmCv(1024 * BK, 576 * BK), W = 1024, H = 576; c.scale(BK, BK);
   let g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#081019'); g.addColorStop(.55, '#05080f'); g.addColorStop(1, '#0a0710'); c.fillStyle = g; c.fillRect(0, 0, W, H);
-  g = c.createRadialGradient(250, 40, 10, 250, 40, 520); g.addColorStop(0, 'rgba(76,201,240,.13)'); g.addColorStop(1, 'rgba(76,201,240,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); g = c.createRadialGradient(860, 60, 10, 860, 60, 460); g.addColorStop(0, 'rgba(247,147,26,.12)'); g.addColorStop(1, 'rgba(247,147,26,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  g = c.createRadialGradient(250, 40, 10, 250, 40, 520); g.addColorStop(0, 'rgba(76,201,240,.13)'); g.addColorStop(1, 'rgba(76,201,240,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); g = c.createRadialGradient(774, 40, 10, 774, 40, 520); g.addColorStop(0, 'rgba(247,147,26,.13)'); g.addColorStop(1, 'rgba(247,147,26,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H);
   c.strokeStyle = 'rgba(120,190,230,.045)'; c.lineWidth = 1; for (let j = -1; j < 14; j++) for (let i = -1; i < 21; i++) { const s = 28, x = i * s * 1.732 + (j % 2 ? s * .866 : 0), y = j * s * 1.5; c.beginPath(); for (let k = 0; k < 3; k++) { const a = Math.PI / 6 + k * 2.0944 + Math.PI / 3; c.moveTo(x, y); c.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s); } c.stroke(); }
-  const card = (x, y, w, h, col, k = 1) => { cmRR(c, x, y, w, h, 9); const q = c.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, 'rgba(255,255,255,.055)'); q.addColorStop(1, 'rgba(255,255,255,.018)'); c.fillStyle = q; c.fill(); c.strokeStyle = col; c.globalAlpha = .42 * k; c.lineWidth = 1.2; c.stroke(); c.globalAlpha = 1; };
-  for (let i = 0; i < 3; i++) card(36, 100 + i * 94, 464, 86, '#f7931a'); for (let i = 0; i < 4; i++) card(524, 100 + i * 70.5, 464, 62.5, '#ffc94a', .8);
-  const cw = (952 - 24) / 3; ['#9fe8ff', '#7dff4a', '#ffd36b'].forEach((col, i) => card(36 + i * (cw + 12), 392, cw, 78, col, 1.3));
+  for (let i = 0; i < 4; i++) { cmBoardCard(c, 36, BL.y + i * BL.p, 464, BL.h, '#4cc9f0'); cmBoardCard(c, 524, BL.y + i * BL.p, 464, BL.h, '#ffb52e'); }
+  const cw = (952 - 24) / 3; ['#9fe8ff', 0, '#ffd36b'].forEach((col, i) => col && cmBoardCard(c, 36 + i * (cw + 12), BL.a, cw, BL.ah, col, 1.25));
   c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(36, 70, 952, 1); return cv;
 }
 function cmBoard(S = cmBoardStats()) {
-  if (!cmBoardCv) { BK = coarse ? 1 : 2; cmBoardCv = cmCv(1024 * BK, 576 * BK); }
+  if (!cmBoardCv) { BK = coarse ? 1.5 : 2; cmBoardCv = cmCv(1024 * BK, 576 * BK); }
   const [cv, c] = cmBoardCv, W = 1024; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cmBoardBg || (cmBoardBg = cmBoardBack()), 0, 0); c.setTransform(BK, 0, 0, BK, 0, 0); c.textBaseline = 'middle';
   const L = (t, x, y, w, col, f, wt, z) => { c.textAlign = 'left'; c.fillStyle = col; cmFitT(c, t, x, y, w, f, wt, z); }, Rt = (t, x, y, w, col, f, wt, z) => { c.textAlign = 'right'; c.fillStyle = col; cmFitT(c, t, x, y, w, f, wt, z); }, C = (t, x, y, w, col, f, wt, z) => { c.textAlign = 'center'; c.fillStyle = col; cmFitT(c, t, x, y, w, f, wt, z); };
-  const tip = tipH >= 0 ? tipH : pastBlocks[0] ? pastBlocks[0].height : -1, ago = cmAgo;
-  // the head: what this is, the block it is up to, how far to the next halving
-  c.fillStyle = tip >= 0 ? '#7dff4a' : '#ffb04a'; c.beginPath(); c.arc(44, 33, 6, 0, 6.29); c.fill(); c.globalAlpha = .25; c.beginPath(); c.arc(44, 33, 10.5, 0, 6.29); c.fill(); c.globalAlpha = 1;
-  L('LIVE FROM THE BLOCKCHAIN', 62, 34, 440, '#8fe3ff', BF.t, 800, 27); Rt(tip >= 0 ? 'BLOCK ' + fmt(tip) : 'CONNECTING…', W - 36, 30, 420, '#ffc04a', BF.n, 800, 31);
-  if (tip >= 0) { const nx = (Math.floor(tip / 210000) + 1) * 210000, k = 1 - (nx - tip) / 210000; Rt('NEXT HALVING: BLOCK ' + fmt(nx) + ' · ' + fmt(nx - tip) + ' BLOCKS TO GO' + (pastBlocks[0] ? ' · LAST BLOCK ' + ago(Date.now() / 1000 - pastBlocks[0].timestamp) + ' AGO' : ''), W - 36, 58, 620, '#ffdf94', BF.n, 700, 13); c.fillStyle = '#f7931a'; c.fillRect(36, 69.5, 952 * k, 2); c.beginPath(); c.arc(36 + 952 * k, 70.5, 3.6, 0, 6.29); c.fill(); }
-  L('WAITING TO BE MINED', 36, 86, 440, '#9fe8ff', BF.t, 800, 15); L('JUST MINED', 524, 86, 440, '#ffd36b', BF.t, 800, 15);
-  // the next three blocks, as they stand: each a block the colour of its fee, a bar for how full it is
-  (futBlocks || []).slice(0, 3).forEach((b, i) => { const y = 100 + i * 94, col = cmFeeCol(b.medianFee), full = Math.min(1, (b.blockVSize || 0) / 1e6);
-    cmBoardCube(c, 82, y + 43, 35, col, 'rgba(60,28,6,.95)', 'rgba(96,46,10,.95)', '#ffb347'); c.save(); c.translate(82 - 35 * .433, y + 43 + 35 * .25); c.transform(.866, .5, 0, 1, 0, 0); C(i ? '+' + (i + 1) : 'NEXT', 0, 1, 26, '#ffe3a8', BF.t, 800, i ? 17 : 12.5); c.restore();
-    L('~' + cmMed(b.medianFee) + ' sat/vB', 134, y + 21, 200, '#fff6e6', BF.n, 800, 23); L(fmt(b.nTx || 0) + ' transactions · ' + ((b.blockVSize || 0) / 1e6).toFixed(2) + ' MvB', 134, y + 45, 350, '#d9cdb8', BF.t, 600, 15.5);
-    if (b.feeRange && b.feeRange.length) Rt(r1(b.feeRange[0]) + ' – ' + r1(b.feeRange[b.feeRange.length - 1]) + ' sat/vB', 486, y + 21, 150, '#ffcf87', BF.n, 700, 14.5);
-    cmRR(c, 134, y + 63, 352, 8, 4); c.fillStyle = 'rgba(255,255,255,.09)'; c.fill(); if (full > .03) { cmRR(c, 134, y + 63, 352 * full, 8, 4); c.fillStyle = col; c.fill(); } });
-  if (!futBlocks || !futBlocks.length) L(performance.now() < 45000 ? 'waiting for the chain' : "mempool.space's live feed isn't reachable here", 56, 143, 420, '#a08c70', BF.t, 600, 16);
+  const tip = tipH >= 0 ? tipH : pastBlocks[0] ? pastBlocks[0].height : -1, ago = cmAgo, WH = '#fff6e6', DIM = '#d9cdb8', SUB = '#ffdf94';
+  // the head: what this is, the block it is up to, how long since it came, how far to the next halving
+  c.fillStyle = tip >= 0 ? '#7dff4a' : '#ffb04a'; c.beginPath(); c.arc(44, 29, 6, 0, 6.29); c.fill(); c.globalAlpha = .25; c.beginPath(); c.arc(44, 29, 10.5, 0, 6.29); c.fill(); c.globalAlpha = 1;
+  L('LIVE FROM THE BLOCKCHAIN', 62, 30, 440, '#8fe3ff', BF.t, 800, 27); Rt(tip >= 0 ? 'BLOCK ' + fmt(tip) : 'CONNECTING…', W - 36, 29, 420, '#ffc04a', BF.n, 800, 31);
+  if (tip >= 0) { const nx = (Math.floor(tip / 210000) + 1) * 210000, k = 1 - (nx - tip) / 210000; if (pastBlocks[0]) L('LAST BLOCK ' + ago(Date.now() / 1000 - pastBlocks[0].timestamp) + ' AGO', 36, 56, 440, SUB, BF.n, 700, 14.5); Rt('NEXT HALVING: BLOCK ' + fmt(nx) + ' · ' + fmt(nx - tip) + ' BLOCKS TO GO', W - 36, 56, 470, SUB, BF.n, 700, 14.5); c.fillStyle = '#f7931a'; c.fillRect(36, 69.5, 952 * k, 2); c.beginPath(); c.arc(36 + 952 * k, 70.5, 3.6, 0, 6.29); c.fill(); }
+  L('WAITING TO BE MINED', 36, 85, 250, '#9fe8ff', BF.t, 800, 15); Rt('middle fee · lowest – highest', 486, 85.5, 200, 'rgba(217,205,184,.75)', BF.t, 600, 12.5); L('JUST MINED', 524, 85, 250, '#ffd36b', BF.t, 800, 15); Rt('middle fee · lowest – highest', 974, 85.5, 200, 'rgba(217,205,184,.75)', BF.t, 600, 12.5);
+  // a row of either column: the block in the colour of its fee, its name, what is in it, its fees, and a bar for how full it is
+  const row = (X, i, o) => { const y = BL.y + i * BL.p, x = X + 74; cmBoardCube(c, X + 38, y + 30, 23, o.col, ...o.side);
+    L(o.head, x, y + 17, o.mid ? 130 : 224, o.hc, BF.n, 800, 22); if (o.mid) L(o.mid, x + 136, y + 17.5, 102, WH, BF.n, 700, 15.5); Rt(o.fee, X + 450, y + 17, o.mid ? 130 : 144, WH, BF.n, 800, 19); L(o.sub, x, y + 38, 250, DIM, BF.t, 600, 14.5); if (o.span) Rt(o.span, X + 450, y + 38, 120, '#ffcf87', BF.n, 700, 14);
+    cmRR(c, x, y + 50, 376, 4.5, 2.2); c.fillStyle = 'rgba(255,255,255,.1)'; c.fill(); if (o.full > .02) { cmRR(c, x, y + 50, 376 * Math.min(1, o.full), 4.5, 2.2); c.fillStyle = o.col; c.fill(); } };
+  const span = fr => fr && fr.length > 1 && fr[fr.length - 1] > 0 ? cmFee2(fr[0]) + ' – ' + cmFee2(fr[fr.length - 1]) : '', pct = k => (k >= .9995 ? '100' : k >= .995 ? (Math.floor(k * 1000) / 10).toFixed(1) : String(Math.floor(k * 100))) + '% full';
+  // the next four blocks, as they stand; a place nothing is waiting for says so
+  for (let i = 0; i < 4; i++) { const b = (futBlocks || [])[i], y = BL.y + i * BL.p; if (b) { const full = (b.blockVSize || 0) / 1e6; row(36, i, {col: cmFeeCol(b.medianFee), side: ['rgba(8,34,48,.95)', 'rgba(14,58,80,.95)', '#8fe3ff'], head: i ? '+' + (i + 1) : 'NEXT BLOCK', hc: '#9fe8ff', fee: '~' + cmMed(b.medianFee) + ' sat/vB', sub: fmt(b.nTx || 0) + ' transactions · ' + pct(full), span: span(b.feeRange), full}); continue; }
+    if (!futBlocks || !futBlocks.length) { if (!i) L(performance.now() < 45000 ? 'waiting for the chain' : "mempool.space's live feed isn't reachable here", 56, y + 30, 420, '#a08c70', BF.t, 600, 16); }
+    else { c.globalAlpha = .3; cmBoardCube(c, 74, y + 30, 23, 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', '#8fe3ff'); c.globalAlpha = 1; L('nothing waiting for this one yet', 110, y + 30, 376, 'rgba(217,205,184,.6)', BF.t, 600, 14.5); } }
   // the last four mined
-  pastBlocks.slice(0, 4).forEach((b, i) => { const y = 100 + i * 70.5, e = b.extras || {}; cmBoardCube(c, 562, y + 31.5, 23, '#ffd873', '#8a5a12', '#c98a22', '#fff0c0');
-    L(fmt(b.height), 598, y + 20, 150, '#ffd36b', BF.n, 800, 21); Rt(ago(Date.now() / 1000 - b.timestamp) + ' ago', 974, y + 20, 110, '#fff6e6', BF.n, 700, 16); L(fmt(b.tx_count || 0) + ' tx', 742, y + 20.5, 110, '#fff6e6', BF.n, 700, 16);
-    L((e.pool && e.pool.name ? e.pool.name : 'unknown pool'), 598, y + 44, 230, '#d9cdb8', BF.t, 600, 15); if (e.medianFee) Rt('~' + cmMed(e.medianFee) + ' sat/vB', 974, y + 44, 140, '#ffcf87', BF.n, 700, 14.5); });
+  pastBlocks.slice(0, 4).forEach((b, i) => { const e = b.extras || {}; row(524, i, {col: e.medianFee ? cmFeeCol(e.medianFee) : '#ffd873', side: ['#8a5a12', '#c98a22', '#fff0c0'], head: fmt(b.height), hc: '#ffd36b', mid: ago(Date.now() / 1000 - b.timestamp) + ' ago', fee: e.medianFee ? '~' + cmMed(e.medianFee) + ' sat/vB' : '', sub: (e.pool && e.pool.name ? e.pool.name : 'unknown pool') + ' · ' + fmt(b.tx_count || 0) + ' tx', span: span(e.feeRange), full: (b.weight || 0) / 4e6}); });
   // the three answers
-  const cw = (952 - 24) / 3; [['NEXT BLOCK · USUAL WAIT', S.eta, S.etaSub, '#9fe8ff'], ['BEST TIME TO GET IN', S.best, S.bestSub, S.go === 0 ? '#ffb04a' : '#8dff5f'], [S.rows ? 'LOW FEE (sat/vB) · SCORED ON TODAY' : 'FEE FOR THE NEXT BLOCK', S.low, S.lowSub, '#ffd36b']].forEach(([t, v, sub, col], i) => { const x = 36 + i * (cw + 12), y = 392, w = cw - 26;
-    L(t, x + 13, y + 14, w, col, BF.t, 800, 13);
-    if (i === 2 && S.rows) { const n = S.rows.length; S.rows.forEach(([fv, tx], k) => { const ry = y + (n > 2 ? 32 + k * 17.5 : n > 1 ? 38 + k * 24 : 47); L(fv, x + 13, ry, 66, k < n - 1 ? '#8dff5f' : '#fff6e6', BF.n, 800, n > 2 ? 15 : 21); L(tx, x + 84, ry + .5, w - 71, '#d9cdb8', BF.t, 600, 13.5); }); return; }
-    L(v, x + 13, y + 40, w, '#fff6e6', BF.n, 800, 27); L(sub, x + 13, y + 65, w, '#d9cdb8', BF.t, 600, 13.5); });
-  // the weather: a bar for each of the last day's blocks, as tall as its fee
-  L('BLOCK WEATHER', 36, 485, 200, '#ffb04a', BF.t, 800, 14); Rt(S.mood, W - 36, 485, 700, '#d9cdb8', BF.t, 600, 13.5);
-  const n = S.bars.length || 144, bw = 952 / n, by = 497, bh = 58; for (let i = 0; i < n; i++) { const r = S.bars[i], x = 36 + i * bw; if (r == null) { c.fillStyle = 'rgba(247,147,26,.18)'; c.fillRect(x, by + bh - 2, Math.max(1, bw - 1.2), 2); continue; }
-    const k = Math.max(0, Math.min(1, (Math.log10(Math.max(r, .1)) + 1) / 2.3)), hh = 4 + k * (bh - 4), col = cmFeeCol(r); c.fillStyle = col; c.globalAlpha = .6; c.fillRect(x, by + bh - hh, Math.max(1, bw - 1.2), hh); c.globalAlpha = 1; c.fillRect(x, by + bh - hh, Math.max(1, bw - 1.2), 2.4); }
-  c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(36, by + bh, 952, 1); const lv = S.live && S.live.n ? 'seen live here: right ' + S.live.h + ' of ' + S.live.n : 'never certain';
-  L('a day ago', 36, 566, 90, 'rgba(255,255,255,.55)', BF.t, 600, 11.5); C((S.way ? 'next-block fee: ' + S.way + ' · scored on blocks it had not seen' : 'scored on the last day of blocks') + ' · ' + lv, W / 2, 566, 740, 'rgba(255,255,255,.55)', BF.t, 600, 11.5); Rt('now', W - 36, 566, 60, 'rgba(255,255,255,.55)', BF.t, 600, 11.5);
+  const cw = (952 - 24) / 3, ay = BL.a; [['NEXT BLOCK · USUAL WAIT', S.eta, S.etaSub, '#9fe8ff'], ['BEST TIME TO GET IN', S.best, S.bestSub, S.go === 0 ? '#ffb04a' : '#8dff5f'], [S.tab ? 'LOW FEE (sat/vB)' : 'FEE FOR THE NEXT BLOCK', S.low, S.lowSub, '#ffd36b']].forEach(([t, v, sub, col], i) => { const x = 36 + i * (cw + 12), w = cw - 28; if (i === 1) cmBoardCard(c, x, ay, cw, BL.ah, col, 1.25);
+    L(t, x + 14, ay + 16, i === 2 && S.tab ? 160 : w, col, BF.t, 800, 14);
+    if (i === 2 && S.tab) { const n = S.tab.length; Rt('got in today', x + 14 + w, ay + 16.5, 100, 'rgba(217,205,184,.75)', BF.t, 600, 12.5); S.tab.forEach(([fv, tx, ok], k) => { const ry = ay + (n > 2 ? 37 + k * 20 : n > 1 ? 44 + k * 26 : 56), z = n > 2 ? 18 : 21, q = k < n - 1 ? '#8dff5f' : WH; L(fv, x + 14, ry, 76, q, BF.n, 800, z); L(tx, x + 98, ry + .5, 130, DIM, BF.t, 600, 14.5); Rt(ok, x + 14 + w, ry, 56, q, BF.n, 800, z - 2); }); return; }
+    L(v, x + 14, ay + 46, w, i === 1 ? col : WH, BF.n, 800, 30); L(sub, x + 14, ay + 75, w, DIM, BF.t, 600, 14.5); });
+  // the weather: a bar for each of the last day's blocks, as tall as its middle fee (a scale that keeps small ones in sight: each line is ten times the one under it)
+  L('BLOCK WEATHER', 36, 481, 200, '#ffb04a', BF.t, 800, 15); Rt(S.mood, W - 36, 481, 700, DIM, BF.t, 600, 14.5);
+  const n = S.bars.length || 144, bw = 952 / n, by = BL.w, bh = BL.wh, lift = r => 4 + Math.max(0, Math.min(1, (Math.log10(Math.max(r, .1)) + 1) / 2.3)) * (bh - 4);
+  for (const v of [1, 10]) { c.fillStyle = 'rgba(255,255,255,.13)'; c.fillRect(36, by + bh - lift(v), 952, .8); }
+  for (let i = 0; i < n; i++) { const r = S.bars[i], x = 36 + i * bw; if (r == null) { c.fillStyle = 'rgba(247,147,26,.18)'; c.fillRect(x, by + bh - 2, Math.max(1, bw - 1.2), 2); continue; }
+    const hh = lift(r), col = cmFeeCol(r); c.fillStyle = col; c.globalAlpha = .55; c.fillRect(x, by + bh - hh, Math.max(1, bw - 1.2), hh); c.globalAlpha = 1; c.fillRect(x, by + bh - hh, Math.max(1, bw - 1.2), 2.4); }
+  for (const v of [1, 10]) { const y = by + bh - lift(v) + .5; Rt(String(v), 30, y, 24, 'rgba(255,255,255,.62)', BF.n, 700, 12); L(String(v), W - 30, y, 24, 'rgba(255,255,255,.62)', BF.n, 700, 12); }
+  c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(36, by + bh, 952, 1);
+  L('a day ago', 36, 563, 90, 'rgba(255,255,255,.62)', BF.t, 600, 12.5); C((S.way ? 'next-block fee: ' + S.way + ' · right ' + S.hit + ' of ' + S.of + ' it had not seen' : 'scored on the last day of blocks') + ' · ' + (S.live && S.live.n ? 'seen live here: right ' + S.live.h + ' of ' + S.live.n : 'never certain') + (S.rough ? ' · older fees in whole numbers for now' : ''), W / 2, 563, 780, 'rgba(255,255,255,.62)', BF.t, 600, 12.5); Rt('now', W - 36, 563, 60, 'rgba(255,255,255,.62)', BF.t, 600, 12.5);
   return cv;
 }
-const cmAgo = s => s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
+const cmAgo = s => (s = Math.max(0, s)) < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
 // painted and handed over only when something on it has changed
-function cmBoardNew(tex) { const S = cmBoardStats(), k = JSON.stringify([S, tipH, (futBlocks || []).slice(0, 3).map(b => [b.medianFee, b.nTx, b.blockVSize, b.feeRange]), pastBlocks.slice(0, 4).map(b => [b.height, cmAgo(Date.now() / 1000 - b.timestamp)]), window.portalLang ? portalLang.lang : 0]); if (k === cm.boardK && tex === cm.boardT) return null; cm.boardK = k; cm.boardT = tex; return cmBoard(S); }
+function cmBoardNew(tex) { const S = cmBoardStats(), k = JSON.stringify([S, tipH, (futBlocks || []).slice(0, 4).map(b => [b.medianFee, b.nTx, b.blockVSize, b.feeRange]), pastBlocks.slice(0, 4).map(b => [b.height, cmAgo(Date.now() / 1000 - b.timestamp)]), window.portalLang ? portalLang.lang : 0]); if (k === cm.boardK && tex === cm.boardT) return null; cm.boardK = k; cm.boardT = tex; return cmBoard(S); }
 
 
 // the warehouse's brick wall, painted: big brush strokes, splats, drips, a few tags
