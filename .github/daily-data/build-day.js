@@ -8,6 +8,7 @@
 const fs = require('fs'), path = require('path');
 const BM = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'manifest.js'));
 const SP = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'space.js'));   // (Blockspace Share: each block's bytes by kind)
+const FEES = require(path.join(__dirname, '..', 'shelves', 'fees.js'));   // (a block's fee rates to the decimal)
 const VERSION = '1.0.0', UA = 'agent-blockhall-mcp/daily-' + VERSION + ' (+https://ordportal.com/daily.html)';
 const PORTAL = 'https://ordportal.com/', RAW = 'https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (' + 'https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE' + '). Bitcoin’s own data is public.';
@@ -91,6 +92,8 @@ async function readBlock(h, hash) {
     summary: sum.value.list, summarySite: sum.value.site, tags: tags.status === 'fulfilled' ? tags.value : null, tagSite: 'https://ordpool.space',
     ordIds: list.status === 'fulfilled' ? list.value : null, ordSite: ORD_LIST, runesHtml, bitmapFirst});
   Object.defineProperty(M, 'space', {value: space, enumerable: false});   // (kept out of the Block Manifest's own output)
+  let fees = null; if (scan.hash === hash) try { fees = FEES.feesOf(raw.value.bytes, scan.txs, sum.value.list); } catch (e) { console.log('  ' + h + ': fees to the decimal not worked out (' + e.message + ')'); }
+  Object.defineProperty(M, 'fees', {value: fees, enumerable: false});   // (23 Dec 2026: its fee rates to the decimal, for the corridor shelves job)
   return M;
 }
 
