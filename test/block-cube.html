@@ -2513,9 +2513,10 @@ const qvRecord = () => { if (!qvRecP || Date.now() - qvRecAt > 600000) { qvRecAt
 async function vaultBlock(B, X) {
   if (!window.QVault || B.qv) return;
   const R = QVault.scanBlock(X); B.qv = {made: R.made.length, opened: 0, unproven: 0};
-  const mark = (n, q) => { const t = B.txs[n]; if (!t) return; (t.qv = t.qv || []).push(q); if (room) room.dirty = true; else if (cur === B) { rebuild(); if (sel === t) select(t); } };
+  const mark = (n, q) => { const t = B.txs[n]; if (!t) return; (t.qv = t.qv || []).push(q); if (room) { room.dirty = true; if (sel === t && room.held && room.held.it.t === t && !room.held.back) addRows([['quantum vault', qvSays(q)], ['', QV_NOTE]]); } else if (cur === B) { rebuild(); if (sel === t) select(t); } };   // (in your hands when it is proven: its card says so then)
   for (const m of R.made) mark(m.n, {what: 'made', design: m.design, name: m.name, output: m.output, sats: m.sats});
-  for (const e of R.opened.concat(R.mayOpen)) {
+  const Q = R.opened.concat(R.mayOpen); let qi = 0;   // (23 Dec 2026: three at a time: block 979,278 opens 66 vaults)
+  await Promise.all([0, 1, 2].map(async () => { while (qi < Q.length) { const e = Q[qi++];
     try {
       const h = (await (await mpFetch('/api/tx/' + e.spends.txid + '/hex', null, 15000)).text()).trim();
       if (!/^([0-9a-f]{2})+$/i.test(h)) throw 0;
@@ -2524,7 +2525,7 @@ async function vaultBlock(B, X) {
       if (c.proven) { B.qv.opened++; mark(e.n, {what: 'opened', design: c.design, name: c.name, input: e.input, sats: c.sats, vault: e.spends.txid + ':' + e.spends.vout}); }
       else if (e.lockSha256) B.qv.unproven++;
     } catch (x) { if (e.lockSha256) B.qv.unproven++; }
-  }
+  } }));
   // an inscription made in this block that rests in a proven vault NOW (the Quantum Vault Record says so, and that its vault has
   // not been opened): the forcefield on its box here too. One that has left a vault is told in its facts only, with no
   // forcefield, because it is not in one now.
