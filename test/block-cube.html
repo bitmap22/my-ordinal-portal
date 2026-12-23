@@ -551,7 +551,7 @@ body.room #card::before{content:'';order:-2;align-self:center;width:38px;height:
 <script type="application/ld+json" id="ld-main">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Agent Blockhall", "url": "https://ordportal.com/block-cube.html", "description": "A 3D Bitcoin block explorer world for players and agents: the live chain, fees and ordinals as a cube, walk-in halls for every block, a common room for crews of up to 6, and a kit so AI agents can play by the same rules as people. Free, in a web browser.", "applicationCategory": "GameApplication", "operatingSystem": "Any (web browser)", "gamePlatform": "Web browser", "playMode": ["SinglePlayer", "MultiPlayer"], "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 1, "maxValue": 6}, "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "image": "https://ordportal.com/brand/share-agent-blockhall.jpg", "inLanguage": "en", "keywords": "Bitcoin block explorer, 3D, mempool, fees, ordinals, inscriptions, bitmap, runes, BRC-20, AI agents, multiplayer", "author": {"@type": "Person", "name": "bitmap22", "sameAs": ["https://x.com/AgentBlockhall"]}, "copyrightHolder": {"@type": "Person", "name": "bitmap22"}, "copyrightYear": 2026}</script>
 <script src="../agent-blockhall-mcp/server/site-order.js"></script>
 <script src="../agent-blockhall-mcp/server/col-names.js?v=1.0.0"></script>   <!-- (11 Dec 2026: collection names from ◉RD's open list, ord.net, CC0) -->
-<script src="../agent-blockhall-mcp/server/counterparty.js?v=1.0.0"></script>   <!-- (23 Dec 2026: Counterparty Read: what a Counterparty message asks for, from its transaction's own bytes) -->
+<script src="fix/tap.js?v=1"></script><script src="../agent-blockhall-mcp/server/counterparty.js?v=1.0.0"></script>   <!-- (23 Dec 2026: Counterparty Read: what a Counterparty message asks for, from its transaction's own bytes) -->
 <script src="../agent-blockhall-mcp/server/vault.js?v=1.2.0"></script>   <!-- (5 Dec 2026: Quantum Vault Read: finds quantum vaults made or opened in a block, from the block's own bytes) -->   <!-- (the Truth League's order: sites that tell the truth and keep up are asked first) -->
 <script src="../agent-blockhall-mcp/server/meshopt.js?v=1.0.0"></script>   <!-- (5 Dec 2026: Meshopt Read: the portal's own unpacker for 3D models squeezed the meshopt way) -->
 </head>
@@ -1818,6 +1818,7 @@ function rc4(key, d) {
   for (let k = 0, i = 0, j = 0; k < d.length; k++) { i = (i + 1) & 255; j = (j + S[i]) & 255; [S[i], S[j]] = [S[j], S[i]]; o[k] = d[k] ^ S[(S[i] + S[j]) & 255]; }
   return o;
 }
+const tpWord = m => { const w = TapRead.word(m), L = m.sums && m.sums.length ? m.sums : m.steps || []; return Object.assign({k: L.length && L.every(s => s.token === 'NAT') ? 'nat' : 'tap'}, w); };   // (a TAP payout's box: only NAT in it, the gold NAT coin; else TAP's own look)
 const CP_HASH = 293000, cpOld = h => h >= CParty.START && h < 333500;   // (Counterparty's own start blocks: messages inside addresses' hashes from 293,000; not scrambled until 333,500)
 function cpKind(key, chunks) {
   const t = L1D.decode(rc4(key, catB(chunks))) + (chunks.length > 1 ? '\n' + L1D.decode(catB(chunks.map(c => rc4(key, c)))) : '');
@@ -2207,13 +2208,15 @@ async function scanBytes(X, h) {
                 set(TF.tap);
                 const items = Array.isArray(o.items) ? o.items : [], isNat = x => /^(dmt-)?nat$/i.test(String(x || ''));
                 r.tick = String(o.tick || (items[0] && items[0].tick) || '').slice(0, 16);
+                const tp = TapRead.read(o, h);   // (23 Dec 2026: a payout, a signer or a signed step, in words: tap.js)
+                if (tp) { if (!r.tp) r.tp = tp; if (tp.nat) r.nat = true; if (!r.tick && tp.sums && tp.sums.length === 1) r.tick = tp.sums[0].token.slice(0, 16); }
                 if (/^dmt-/i.test(String(o.op || '')) && h >= 817705) set(TF.dmt);
                 if (isNat(r.tick) || items.some(x => x && isNat(x.tick))) r.nat = true;
                 const b2 = items.length ? (String(o.op || '') + (items.length > 1 ? ' ×' + items.length : ' ' + (items[0].amt != null ? items[0].amt : ''))).trim().slice(0, 40) : wb;
                 if (r.nat && /^dmt-mint$/i.test(String(o.op || '')) && h >= 885588) r.natOff = true;   // (from block 885,588 TAP ignores NAT mints: NAT comes from each block's reward)
                 if (h >= 954543 && /^token-trade$/i.test(String(o.op || ''))) r.tapOff = true;   // (from block 954,543 TAP takes no more trades: new, filled or cancelled)
                 const dmtB = r.natOff ? 'not counted since 885,588' : h >= 817705 && /^dmt-/i.test(String(o.op || '')) && /^\d{1,8}$/.test(String(o.blk || '')) ? 'block ' + Number(o.blk).toLocaleString('en-US') : '';   // a DMT mint is made from a block: which one
-                if (r.word && !r.wj) r.word = r.tapOff ? {k: 'tap', a: r.tick, b: 'not counted since 954,543'} : r.nat ? {k: 'nat', a: 'NAT', b: dmtB || b2, dmt: !!dmtB} : {k: 'tap', a: r.tick, b: dmtB || b2, dmt: !!dmtB};
+                if (r.word && !r.wj) r.word = tp ? tpWord(tp) : r.tapOff ? {k: 'tap', a: r.tick, b: 'not counted since 954,543'} : r.nat ? {k: 'nat', a: 'NAT', b: dmtB || b2, dmt: !!dmtB} : {k: 'tap', a: r.tick, b: dmtB || b2, dmt: !!dmtB};
               }
               else if (pr && r.word && !r.wj) r.word = {k: 'json', a: String(o.tick || o.name || o.p).slice(0, 24), b: (pr !== String(o.tick || o.name || o.p).toLowerCase() ? pr + ' ' : '') + wb};
             } catch (e) {}
@@ -2495,7 +2498,7 @@ async function scanBlock(B) {
       if (r.word && r.word.k === 'file' && !r.ins.some(e => e.i !== j && fileWord(e.ct))) r.word = null;   // (its box shows the model, not the logo of a file with no type)
     }
     B.txs.forEach((t, i) => {
-      const r = S.txs[i]; runeCarry(t, r); t.sc = r.sc; t.msg = r.msg; t.ins = r.ins; t.rn = r.rn; t.tick = r.tick; t.op2 = r.op; t.mint = r.mint || null; t.nat = r.nat || false; t.dele = r.dele || false; t.b4 = r.b4 || null; t.src20 = r.src20 || false; t.cp = r.cp || null; t._k = null;
+      const r = S.txs[i]; runeCarry(t, r); t.sc = r.sc; t.msg = r.msg; t.ins = r.ins; t.rn = r.rn; t.tick = r.tick; t.op2 = r.op; t.mint = r.mint || null; t.nat = r.nat || false; t.dele = r.dele || false; t.b4 = r.b4 || null; t.src20 = r.src20 || false; t.cp = r.cp || null; t.tp = r.tp || null; t._k = null;
       if (r.art) t.art = r.art; if (r.word) t.word = r.word;
       if (r.txt) { t.txt = r.txt; t.txtT = r.txtT; }
       if (t.id && r.ins.length && !t.ordIds) t.ordIds = r.ins.map(e => t.id + 'i' + e.i);
@@ -5409,7 +5412,7 @@ const lrSeen = new Map();   // what each read found, by transaction id (the last
 let lrQ = [], lrOn = 0, lrAt = 0, lrT = 0, lrRR = 0;
 const LR_SITES = ['https://mempool.space', 'https://mempool.fra.mempool.space'];   // (blockstream.info's mempool often lacks inscription transactions; ordpool.space can't be read from a browser)
 function lrApply(t, r) {
-  runeCarry(t, r); t.sc = r.sc; t.msg = r.msg; t.ins = r.ins; t.rn = r.rn; t.tick = r.tick; t.op2 = r.op; t.mint = r.mint || null; t.nat = r.nat || false; t.dele = r.dele || false; t.b4 = r.b4 || null; t.src20 = r.src20 || false; t.cp = r.cp || null; t._k = null;
+  runeCarry(t, r); t.sc = r.sc; t.msg = r.msg; t.ins = r.ins; t.rn = r.rn; t.tick = r.tick; t.op2 = r.op; t.mint = r.mint || null; t.nat = r.nat || false; t.dele = r.dele || false; t.b4 = r.b4 || null; t.src20 = r.src20 || false; t.cp = r.cp || null; t.tp = r.tp || null; t._k = null;
   if (r.word) t.word = r.word;
   if (r.txt) { t.txt = r.txt; t.txtT = r.txtT; }
 }
@@ -6142,6 +6145,12 @@ function cpRows(m) {
   if (R.length && !m.bad && m.type !== 'unknown' && m.type !== 'passed over' && m.type !== 'first half') R.push(Object.assign(['', CParty.NOTE], {ui: true}));
   return R;
 }
+// (23 Dec 2026) the same for a TAP payout (tap.js): who it pays, which token and how much
+function tpRows(m) {
+  const clean = v => window.FamilyWords ? FamilyWords.clean(v) : v;
+  const R = TapRead.say(m, shortA, v => KEEPW(clean(v))).map(([k, v, o]) => o && o.raw ? [k, KEEPW(clean(v))] : Object.assign([k, v], {ui: true}));
+  R.push(Object.assign(['', TapRead.NOTE], {ui: true})); return R;
+}
 let foc = null;   // a parcel found by its transaction ID: it stays solid and everything else turns to glass
 function select(t) {
   if (!t && room && room.held && !room.held.back) { rmPut(); return; }   // closing the tablet puts the parcel back on its shelf
@@ -6157,7 +6166,7 @@ function select(t) {
   if (t.show) { showCard(t); return; }
   if (t.gal) { galCard(t); return; }
   $cn.textContent = t.live ? 'waiting in the next block' : 'transaction ' + fmt(t.idx) + ' in block ' + fmt(cur.height);
-  const rows = t.cp ? cpRows(t.cp) : t.labitbu && t.labN ? [['Labitbu', 'number ' + fmt(t.labN) + ' of 10,000']] : [];   // (23 Dec 2026: what a Counterparty message asks for, and a Labitbu's number, come first)
+  const rows = t.cp ? cpRows(t.cp) : t.tp ? tpRows(t.tp) : t.labitbu && t.labN ? [['Labitbu', 'number ' + fmt(t.labN) + ' of 10,000']] : [];   // (23 Dec 2026: what a Counterparty message asks for, and a Labitbu's number, come first)
   { safeLoad(t.bh != null ? t.bh : cur && cur.height); const sk = safeKinds(t); if (sk.length) rows.push(['safety scan', sk.map(k => SAFE_KIND[k].symbol + ' ' + SAFE_KIND[k].name).join(' · '), SAFE_KIND[sk[0]].colour]); }   // (GitHub's Safety Scan: what to watch out for)
   if (!t.live && t.idx === 0) rows.push(['type', 'coinbase (miner reward)']);
   if (t.fee >= 0 && !(t.idx === 0 && !t.live)) {
@@ -13233,7 +13242,7 @@ async function heldInfo(t) {
     show([['SRC-101', what], ...(s.to ? [['to', shortA(s.to)]] : [])]);
     show([['checked', 'whether the Stamps indexer counts it as valid is not shown: only the Stamps indexer (stampchain.io) keeps this, and its terms don\u2019t allow the portal to ask it']]);
   } catch (e) {}
-  if (t.txt && /^\s*\{/.test(t.txt)) {   // a JSON token (BRC-20, TAP, BRC-420 and the like): what the inscription asks for
+  if (t.txt && !t.tp && /^\s*\{/.test(t.txt)) {   // a JSON token (BRC-20, TAP, BRC-420 and the like): what the inscription asks for
     let o = null; try { o = JSON.parse(t.txt); } catch (e) {}
     const pr = o && typeof o === 'object' ? String(o.p || '') : '', op0 = pr ? String(o.op || '') : '', tk = pr ? String(o.tick || '').toUpperCase() : '';
     const op = pr === 'brc20-prog' ? ({d: 'deploy a contract', c: 'call a contract', t: 'send a contract transaction'}[op0] || op0) : op0;   // (BRC2.0 writes its ops as one letter)
@@ -15755,6 +15764,7 @@ function galWordOf(txt) {
       if (pr === 'brc-420') return String(o.op || '').toLowerCase() === 'deploy' ? {k: 'b420', a: String(o.name || 'DEPLOY').slice(0, 24), b: 'deploy' + (o.max != null ? ' · max ' + String(o.max).slice(0, 12) : '')} : {k: 'b420', a: 'MINT?', b: 'not checked'};
       if (pr === 'brc-20' && o.p === 'brc-20' && /^(deploy|mint|transfer)$/.test(o.op)) return {k: 'brc20', a: String(o.tick || '').slice(0, 16), b: wb};
       if (pr === 'tap') {
+        const tp = TapRead.read(o, null); if (tp) return tpWord(tp);   // (a payout, a signer or a signed step, in words)
         const items = Array.isArray(o.items) ? o.items : [], isNat = x => /^(dmt-)?nat$/i.test(String(x || ''));
         const tick = String(o.tick || (items[0] && items[0].tick) || '').slice(0, 16);
         const b2 = items.length ? (String(o.op || '') + (items.length > 1 ? ' ×' + items.length : ' ' + (items[0].amt != null ? items[0].amt : ''))).trim().slice(0, 40) : wb;
@@ -17144,7 +17154,7 @@ const FEED = (() => {
       : t.gal ? [['gallery', it.parent ? 'the parent of this collection' : 'piece ' + fmt(F.i) + ' of ' + count({items: {length: C.items.length - 1}, gal: true})]].concat(t.n != null ? [['number', '#' + fmt(t.n)]] : [], t.h != null ? [['made in block', fmt(t.h)]] : [])
       : [['block', fmt(F.h)], ['parcel', t.idx != null ? '#' + fmt(t.idx) : '?'], ['shelf', C.name]];
     if (it.id) { rows.push(['inscription', it.id]); const K = insKindOf(it.id), ty = (K && K.ct) || (it.of === 1 && t.art && !t.art.mdl && !t.art.spl && t.art.ct) || ''; if (ty) rows.push(['type', ty.split(';')[0]]); if (it.of > 1) rows.push(['in this transaction', (it.j + 1) + ' of ' + it.of]); const Pp = PROPS_DONE.get(it.id); if (Pp) rows.push(...Pp.rows); }   // (9 Dec 2026: its title and traits, once read: see facts())
-    if (t.cp && t.word && t.word.k === 'cp') rows.push(...cpRows(t.cp)); else if (t.word && (t.word.a || t.word.b)) rows.push(['says', [t.word.a, t.word.b].filter(Boolean).join(' · ')]);
+    if (t.cp && t.word && t.word.k === 'cp') rows.push(...cpRows(t.cp)); else if (t.tp && !t.gal && !(it.of > 1) && t.word && (t.word.k === 'tap' || t.word.k === 'nat')) rows.push(...tpRows(t.tp)); else if (t.word && (t.word.a || t.word.b)) rows.push(['says', [t.word.a, t.word.b].filter(Boolean).join(' · ')]);
     if (t.labN && !it.fav) rows.push(['Labitbu', 'number ' + fmt(t.labN) + ' of 10,000']);
     const many = it.of > 1, noTx = t.gal && !(t.fee >= 0);   // (28 Nov 2026: the fee of one of 4 inscriptions in one transaction read as its own; a gallery piece showed "fee -1")
     if (t.value != null && !noTx && !t.gift) rows.push(['moved', btc(t.value)]);   // (a gift's bitcoin is in its own row)
@@ -25752,7 +25762,7 @@ function ciData(tab) {
     ['HTML in matrix green', 'a web page inscription. The page itself is never run here: see "why some files open elsewhere"'],
     ['a 3D model', 'a picture of the model, drawn here from its file (only its shape is read)'],
     ['words on a page', 'a text inscription: its first words'],
-    ['BRC-20, BRC2.0, TAP, NAT, CRC-20, SRC-20, BRC-420', 'the token’s name and what it does (deploy, mint, transfer; for BRC2.0 the program step). Each is read by its own rules (file type, start block and more); "+ rune mint 1:0" under it means the same transaction also minted a rune'],
+    ['BRC-20, BRC2.0, TAP, NAT, CRC-20, SRC-20, BRC-420', 'the token’s name and what it does (deploy, mint, transfer; for BRC2.0 the program step; for a TAP payout how much it pays, and to how many). Each is read by its own rules (file type, start block and more); "+ rune mint 1:0" under it means the same transaction also minted a rune'],
     ['BITMAP', 'only the real claim of a block: the first proper "N.bitmap" (bop’s on-chain index, with ord agreeing; from block 942,000 the Bitmap Record). A later copy stays a plain text box'],
     ['NEW RUNE', 'a rune made here: its symbol and name'],
     ['RUNE MINT', 'which rune it mints, by name where it is known (rune 1:0 is UNCOMMON•GOODS), else by its number'],
@@ -25772,7 +25782,7 @@ function ciData(tab) {
     ['titles and traits (ord)', 'since ord 0.24 an inscription can carry its own title and traits (like background: blue) inside it. Here: on its tablet and in the feed\'s facts, read from its own bytes as ord reads them and checked with ordinals.com; squashed ones (Brotli) are opened first, as ord opens them. The words are the inscriber\'s own, tidied by the Family Guard. Not yet: a gallery\'s list (ord galleries)'],
     ['BRC-20', 'tokens written as small text notes (deploy, mint, transfer). Here: each note, read by BRC-20’s own rules. Missing: whether a step is within the token’s limits, which needs the whole BRC-20 ledger (more than a page can hold)'],
     ['BRC2.0', 'programs (smart contracts) on BRC-20, from block 912,690. Here: which step it is (deploy, call, transact, withdraw). Missing: what the program does when it runs, which needs the BRC2.0 engine'],
-    ['TAP, DMT and NAT', 'tokens as text notes; a DMT mint is made from a block’s own data. Here: each note, from TAP’s start block; NAT mints from block 885,588 are marked not counted (NAT now comes from each block’s reward), and so are trades from block 954,543 (TAP takes no more of them)'],
+    ['TAP, DMT and NAT', 'tokens as text notes; a DMT mint is made from a block’s own data. Here: each note, from TAP’s start block, with payouts in plain words (which token, how much, to whom); NAT mints from block 885,588 are marked not counted (NAT now comes from each block’s reward), and so are trades from block 954,543 (TAP takes no more of them)'],
     ['BRC-420', 'a mint is a link to an existing inscription. Here: deploys, and mints marked "not checked": whether a mint was paid for needs the BRC-420 indexer'],
     ['bitmap', 'claims a whole block as "N.bitmap". Here: only the real, first claim (bop’s index with ord agreeing; the Bitmap Record from 942,000)'],
     ['runes', 'tokens made, minted and moved by a rune message. Here: every message, read exactly as ord (the runes reference) reads it, broken ones included'],
