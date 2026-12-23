@@ -226,9 +226,9 @@
         if (!ok) { need(L >= 37 && L - 37 <= 34); const a = assetName(q(0), h); need(a !== 'BTC'); m.what = amt(a, q(8)); m.to = addrIn(b.subarray(16, 37), h); m.memo = memoOf(b.subarray(37)); }
       } else if (id === 3) m.sends = multi(b, h);
       else if (id === 4) {
-        const v = list(d, h); let ok = false; const set = (to, f, memo) => { m.to = to; m.balances = !!(f & 1); m.ownership = !!(f & 2); m.memo = memo && memo.length ? f & 4 ? {hex: hex(memo)} : memoOf(memo) : null; };
+        const v = list(d, h); let ok = false; const set = (to, f, memo, old) => { m.to = to; m.balances = !!(f & 1); m.ownership = !!(f & 2); m.memo = memo && memo.length ? f & 4 ? {hex: hex(memo)} : old ? {text: U8.decode(memo)} : memoOf(memo) : null; };
         if (v && v.length === 3) try { set(addrIn(v[0], h), num(nn(v[1])), v[2]); ok = true; } catch (e) {}
-        if (!ok) { need(L >= 22 && L - 22 <= 34); set(addrIn(b.subarray(0, 21), h), b[21], b.subarray(22)); }
+        if (!ok) { need(L >= 22 && L - 22 <= 34); set(addrIn(b.subarray(0, 21), h), b[21], b.subarray(22), true); }
       } else if (id === 10) { need(L === 42); m.give = amt(assetName(q(0), h), q(8)); m.get = amt(assetName(q(16), h), q(24)); m.blocks = b[32] << 8 | b[33]; m.feeRequired = q(34).toString(); if (!m.blocks && h >= AT.forever) m.noEnd = true; }
       else if (id === 11) { need(L === 64); m.orders = [hex(b.subarray(0, 32)), hex(b.subarray(32))]; m.pays = M.toSats; m.to = M.to; }
       else if (id === 12) {
@@ -261,12 +261,12 @@
   }
   const okName = s => { need(/^(BTC|XCP|[A-Z]{4,12}|A\d{17,20}|([A-Z]{4,12}|A\d{17,20})\.[a-zA-Z0-9.\-_@!]{1,240})$/.test(s)); return s; }, okAddr = s => /^[a-zA-Z0-9_]{20,100}$/.test(s) ? s : null;
   // the words (or the file) a message carries with it
-  function said(m, v, h) { if (/^text\/|^application\/(json|xml|javascript)|^$/i.test(m.mime || '')) m.text = v == null ? '' : typeof v === 'string' ? v : U8.decode(v); else { need(v instanceof Uint8Array || typeof v === 'string'); m.file = {type: String(m.mime).slice(0, 80), bytes: v.length}; } }
+  function said(m, v, h) { need(typeof m.mime === 'string'); if (/^text\/|^application\/(json|xml|javascript)|^$/i.test(m.mime || '')) m.text = v == null ? '' : typeof v === 'string' ? v : U8.decode(v); else { need(v instanceof Uint8Array || typeof v === 'string'); m.file = {type: String(m.mime).slice(0, 80), bytes: v.length}; } }
   function issue(m, d, b, h, M) {
     const sub = m.id === 21 || m.id === 23, L = b.length, v = list(d, h); let id, q, div, lock = false, reset = false, long = null, desc = null, ok = false;
     if (v && v.length === (sub ? 9 : 7)) try {
       const ds = v[v.length - 1]; m.mime = v[v.length - 2] || 'text/plain'; if (sub) { need(v[6] instanceof Uint8Array); long = longName(v[6]); }
-      id = v[0]; q = nn(v[1]); div = !!num(v[2] || 0); lock = !!num(v[3] || 0); reset = !!num(v[4] || 0); if (ds != null) said(m, ds, h); else m.keepsText = true; ok = true;
+      id = v[0]; q = nn(v[1]); div = !!num(v[2] || 0); lock = !!num(v[3] || 0); reset = !!num(v[4] || 0); need(typeof m.mime === 'string'); if (ds != null) said(m, ds, h); else m.keepsText = true; ok = true;
     } catch (e) { delete m.text; delete m.file; }
     if (!ok) {
       m.mime = 'text/plain'; long = null; lock = reset = false; let p = 0; const q8 = () => { const r = big(b, p, 8); p += 8; return r; };
@@ -286,7 +286,7 @@
     const v = list(d, h); let F = null;
     if (v && v.length >= 17) try { const w = v.length >= 21, n = i => nn(typeof v[i] === 'boolean' ? BigInt(v[i]) : v[i]);
       F = [assetName(v[0], h), v[1] === 0n ? '' : assetName(v[1], h), n(2), n(3), n(4), n(5), n(6), n(7), n(8), n(9), n(10), n(11), n(12), !!num(v[13]), !!num(v[14]), !!num(v[15]), !!num(v[16])]; m.mime = (w ? v[19] : v[17]) || 'text/plain'; said(m, w ? v[20] : v[18], h); if (w) m.intoPool = v[17]; } catch (e) { F = null; delete m.text; delete m.file; }
-    if (!F) { const p = U8.decode(b).split('|'); need(p.length >= 17); for (let i = 2; i < 16; i++) need(/^\d+$/.test(p[i])); const n = p.slice(2, 16).map(BigInt); F = [okName(p[0]), p[1] ? okName(p[1]) : '', n[0], n[1], n[2], 0n, n[3], n[4], n[5], n[6], n[7], n[8], n[9], !!num(n[10]), !!num(n[11]), !!num(n[12]), !!num(n[13])]; m.text = p.slice(16).join('|'); }
+    if (!F) { need(h < AT.taproot); const p = U8.decode(b).split('|'); need(p.length >= 17); for (let i = 2; i < 16; i++) need(/^\d+$/.test(p[i])); const n = p.slice(2, 16).map(BigInt); F = [okName(p[0]), p[1] ? okName(p[1]) : '', n[0], n[1], n[2], 0n, n[3], n[4], n[5], n[6], n[7], n[8], n[9], !!num(n[10]), !!num(n[11]), !!num(n[12]), !!num(n[13])]; m.text = p.slice(16).join('|'); }
     const [a, par, price, by, tx, who, hard, pre, from, to, soft, softBy, fee, burn, lockT, lockQ, div] = F, A = q => q > 0n ? amt(a, q, div) : null;
     Object.assign(m, {asset: a, parent: par || null, price: price > 0n ? amt('XCP', price) : null, gives: price > 0n ? amt(a, by, div) : null, perMint: A(tx), perPerson: A(who), most: A(hard), first: A(pre), from: num(from) || null, until: num(to) || null, atLeast: A(soft), atLeastBy: num(softBy) || null, keeps: num(fee) / 1e6, burns: burn, locks: lockQ, locksText: lockT});
     if (m.intoPool != null) { m.intoPool = m.intoPool > 0n ? amt(a, m.intoPool, div) : null; }
