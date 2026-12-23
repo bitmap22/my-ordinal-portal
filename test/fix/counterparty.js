@@ -137,7 +137,7 @@
         if (u.length > 8 && starts(u, 1, PRE)) { seen = true; const L = Math.min(u[0], u.length - 1); d = L < 8 ? new Uint8Array(0) : u.subarray(9, 1 + L); } else dest = (c[0] - 0x50) + ' of ' + k.length + ' keys';
       } else if (s.length === 23 && s[0] === 0xa9 && s[1] === 20 && s[22] === 0x87 && h >= AT.p2sh) dest = addrOf(s);
       else if (h >= AT.taproot ? s.length >= 4 && s.length <= 42 && s[1] === s.length - 2 && (s[0] === 0 && (s.length === 22 || s.length === 34) || s[0] >= 0x51 && s[0] <= 0x60) : h >= AT.segwit && s[0] === 0 && (s.length === 22 || s.length === 34)) dest = addrOf(s);
-      else no = no || 'one of its outputs is a kind Counterparty cannot read' + (s.length === 34 && s[0] === 0x51 || s[0] === 0 ? ' at its height' : '');
+      else no = no || (s.length === 34 && s[0] === 0x51 || s[0] === 0 ? 'one of its outputs is a kind Counterparty could not read yet' : 'one of its outputs is a kind Counterparty cannot read');
       if (no) { if (seen) break; continue; }
       if (d) {
         if (h >= AT.taproot && d.length === 8 && starts(d, 0, PRE) && T.ins[0].wit.length === 3) { const w = fromWitness(T.ins[0].wit[1], h); if (w) { data.push(w); n += w.length; } else no = 'the data it points to is not in a shape Counterparty reads'; }
@@ -358,7 +358,7 @@
     if (m.type === 'passed over') { what('a Counterparty message that Counterparty\u2019s own rules pass over: ' + m.why); return R; }
     if (m.type === 'first half') { what('the first half of a long Counterparty message: the second transaction carries what it says'); return R; }
     if (m.type === 'unknown') { what('a Counterparty message of a kind Counterparty does not know (number ' + comma(String(m.id)) + ')'); return R; }
-    if (m.bad) { what('a Counterparty message (' + m.type + ') that is not in the shape Counterparty reads, so it does nothing'); return R; }
+    if (m.bad) { what('a Counterparty message that is not in the shape Counterparty reads, so it does nothing'); return R; }
     const units = [];   // (the amounts whose whole ones the message does not settle)
     const A = a => { if (a.splits == null && a.q !== '0' && !units.some(u => u.asset === a.asset)) units.push(a); return AM(a); };
     switch (m.type) {
@@ -394,12 +394,12 @@
       case 'detach': what(m.what ? 'frees ' + A(m.what) + ' from the coin it was tied to' : 'frees whatever is tied to the coins it spends'); if (m.to) add('to', S(m.to)); break;
       case 'destroy': what('destroys ' + A(m.what) + ' for good'); memo(m.memo); break;
       case 'pool-deposit': what('puts ' + A(m.pool[0]) + ' and ' + A(m.pool[1]) + ' into their trading pool'); break;
-      case 'pool-withdraw': what('takes a share out of the trading pool of ' + N(m.pool[0].asset) + ' and ' + N(m.pool[1].asset)); add('at least', A(m.pool[0]) + ' and ' + A(m.pool[1])); break;
+      case 'pool-withdraw': what('takes a share out of the trading pool of ' + N(m.pool[0].asset) + ' and ' + N(m.pool[1].asset)); add('at least', A(m.pool[0]) + ' \u00b7 ' + A(m.pool[1])); break;
     }
     // (an amount whose whole ones the message does not settle: both readings, never a guess)
     for (const u of units.slice(0, 2)) add('units', 'that is ' + whole(u.q) + (units.length > 1 ? ' ' + N(u.asset) : '') + ' if ' + N(u.asset) + ' can be split, or ' + comma(u.q) + ' if it comes only in whole ones: this message does not say which');
     return R;
   }
-  const NOTE = 'This is what the message asks for, from the transaction\u2019s own bytes. Whether Counterparty counted it is for its ledger, which no single block holds.';
+  const NOTE = 'what it asks for, read from its own bytes: whether Counterparty counted it is for its ledger, which is not in the block';
   return {VERSION, NOTE, START: AT.first, read, decode, messageOf, readTx, word, say, amount, howMany, addrOf, assetName};
 });
