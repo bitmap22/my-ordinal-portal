@@ -83,7 +83,9 @@ async function doBlock(h, R, run) {
     else R.vaults[id] = {design: m.design, sats: m.sats, made: {block: h, tx: m.tx}, madeSeen: true, opened: null, inscriptions: null};
   }
   for (const e of S.opened.concat(S.mayOpen)) {
-    const prev = await txBytes(e.spends.txid), c = V.confirm(e, prev), id = e.spends.txid + ':' + e.spends.vout;
+    const id = e.spends.txid + ':' + e.spends.vout, was = R.vaults[id];
+    if (was && was.opened && was.opened.tx === e.tx && was.opened.input === e.input) continue;   // (a block read again: this opening was proven the first time, and a coin is spent only once)
+    const prev = await txBytes(e.spends.txid), c = V.confirm(e, prev);
     if (!c.proven) {
       const T = V.readTx(prev, 0), o = T.outs[e.spends.vout], l = o ? o.spk[1] - o.spk[0] : 0;
       if (e.lockSha256) note(R, h, {tx: e.tx, input: e.input, what: 'a lock with the shape of ' + e.name + ', but the coin it spends is not locked to it'});
