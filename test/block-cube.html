@@ -7871,7 +7871,7 @@ function picTick(ts) {
     else if (P.skip && ts - P.at > P.up && (!known || P.gpu < P.per * .7) && P.cpu < P.per * .4) { P.skip = 0; P.tried = ts; fresh(); }   // full size holds with time to spare: every refresh again (a card slows itself down when it has little to do, so its time here reads long: if every refresh turns out too much, it comes back to every other and waits longer before the next try)
   } else if (known && P.i && ts - P.at > 1500 && P.gpu * (K[P.i - 1] / K[P.i]) ** 2 < T * .4) { P.i--; P.tried = ts; fresh(); }   // (late or not, the card has far more time than a bigger picture needs)
   // the edges: twice as fine once the card has shown for 2 seconds that it has the time; back at once if it has not, and not tried again for a minute
-  if (P.fine ? P.i > 0 || (known && P.gpu > T * .7) : known && !coarse && !P.i && P.gpu < T * .35 && ts > P.fineAt) { if (P.fine || (P.fineN = (P.fineN || 0) + 1) > 100) { P.fineAt = P.fine ? ts + 60000 : ts; P.fine = P.fine ? 0 : 1; P.fineN = 0; if (RT) targets(RT.W, RT.H); fresh(); } } else P.fineN = 0;
+  if (P.fine ? P.i > 0 || (known && P.gpu > T * .75) : known && !coarse && !P.i && P.gpu < T * .5 && ts > P.fineAt) { if (P.fine || (P.fineN = (P.fineN || 0) + 1) > 100) { P.fineAt = P.fine ? ts + 60000 : ts; P.fine = P.fine ? 0 : 1; P.fineN = 0; if (RT) targets(RT.W, RT.H); fresh(); } } else P.fineN = 0;
   if (P.tried && ts - P.tried > 10000) { P.tried = 0; P.up = 4000; }   // (it held up: the next try comes as soon as usual)
 }
 function frame(ts) {
@@ -9188,13 +9188,14 @@ function rmSignPaint(R, quiet) {
     let txt = (end === 'back' ? '◀ ' : '') + 'BLOCK ' + fmt(D.to) + (end === 'front' ? ' ▶' : '');
     if (R.h === 0 && end === 'back' && D.to < 0) { txt = 'THE BEGINNING'; sub = 'there is no block before this one'; }
     if (D.to === COMMON) { txt = (end === 'back' ? '◀ ' : '') + 'THE COMMON ROOM' + (end === 'front' ? ' ▶' : ''); sub = R.autoC ? 'past the newest block · hang out here' : 'hang out here · tap to change'; }
+    if (D.to === MH_H) { txt = (end === 'back' ? '◀ ' : '') + 'THE MILLION HALL' + (end === 'front' ? ' ▶' : ''); sub = 'block 1,000,000 · tap to change'; }
     if (BC_COMMON && R.common) sub = 'this door is shut in this copy';
     if (R.h === 0 && end === 'front' && D.to === 1 && N && N.h === 1 && N.ready && N.B.time > R.B.time) {
       const g = N.B.time - R.B.time; sub = 'came ' + Math.floor(g / 86400) + ' days ' + Math.floor(g % 86400 / 3600) + ' hrs ' + Math.floor(g % 3600 / 60) + ' min later';
     }
     const edge = rmOk(D.to) ? heatCol(blockHeat.get(D.to)) : null;
     if (s.txt === txt + sub + edge) continue;
-    s.txt = txt + sub + edge; const col = rmOk(D.to) ? '#ffb04a' : '#7a6853';
+    s.txt = txt + sub + edge; const col = rmOk(D.to) || D.to === MH_H ? '#ffb04a' : '#7a6853';
     if (s.ds) { dsPaint(s.x, s.y, txt, col, sub, edge, 'door'); if (!quiet) dsUpSoon(s.x, s.y, 1024, 256); }
     else { labPaintH(s.x, s.y, 512, 128, txt, col, null, sub, edge); if (!quiet) labUp(s.x, s.y, 512, 128); }
   }
@@ -9221,7 +9222,7 @@ function rmNeighbours() {
     const to = C[end].to, N = r[i];
     if (N && N.h === to) continue;
     if (N) { rmFree(N); r[i] = null; }
-    if (rmOk(to)) r[i] = rmMake(to, C, end);
+    if (rmOk(to) && to !== MH_H) r[i] = rmMake(to, C, end);   // (the Million Hall stands on its own: its door takes you there, see rmDoors)
   }
   room.fixDirty = room.dirty = true; rmSigns();
   for (const h of [C.front.to + 1, C.back.to - 1]) if (h >= 0 && h <= tipH) rmLoad(h).catch(() => {});   // and the blocks one door further on, data only
@@ -9410,6 +9411,7 @@ function rmDoors(dt) {
       if (R.common && end !== R.door) continue;
       const N = rmNear(R, end), zd = end === 'back' ? R.z0 : R.z0 - R.L;
       const want = N && N.ready && N.h === R[end].to && Math.hypot(p.x, p.z - zd) < 3.4 ? 1 : 0;
+      if (R === room.rooms[1] && R[end].to === MH_H && Math.abs(p.z - zd) < 1.1 && Math.abs(p.x) < DOOR / 2 && !MHS.going) { MHS.going = true; srTravel(MH_H).finally(() => { MHS.going = false; }); }
       R[end].o += (want - R[end].o) * Math.min(1, dt * 5); if (Math.abs(want - R[end].o) < 2e-3) R[end].o = want;
       panel(R, end, R[end].o);
     }
@@ -10408,7 +10410,7 @@ function hxPgMap() {
   const go = d => () => { V.sel = Math.max(0, Math.min(tipH, V.sel + d)); hxMapFollow(V); hxPgDraw(); }, zm = f => () => { V.s = Math.max(1, Math.min(4000, V.s * f)); if (V.s === 1) V.x = V.y = 0; else hxMapFollow(V, true); hxPgDraw(); };
   I.push({t: 'chips', fill: true, items: [{text: '−2016', act: go(-2016)}, {text: '−1', act: go(-1)}, {text: '+1', act: go(1)}, {text: '+2016', act: go(2016)}, {text: 'ZOOM −', act: zm(1 / 4), dis: V.s <= 1}, {text: 'ZOOM +', act: zm(4), dis: V.s >= 4000}]});
   I.push({t: 'chips', fill: true, items: [{text: V.sel === V.here ? 'YOU ARE HERE' : 'WALK IN', on: V.sel !== V.here, dis: V.sel < 0 || V.sel === V.here, act: () => { const h = V.sel; hxPgClose(); if (!(room && room.at && !room.at.common && !room.at.gal && room.at.h === h)) srTravel(h); }}]});
-  I.push({t: 'chips', h: 52, items: M.marks.filter(([h]) => h <= tipH).map(([h, n]) => ({text: n, f: 19, on: h === V.sel, act: () => { V.sel = h; if (V.s < 16) V.s = 16; hxMapFollow(V, true); hxPgDraw(); }}))});
+  I.push({t: 'chips', h: 52, items: M.marks.filter(([h]) => h <= tipH || h === MH_H).map(([h, n]) => ({text: n, f: 19, on: h === V.sel, act: () => { V.sel = h; if (V.s < 16) V.s = 16; hxMapFollow(V, true); hxPgDraw(); }}))});
   return I;
 }
 const hxMapPos = (h, turns) => { const P = HALLMAP.period, R0 = HALLMAP.r0, t = h / P, a = 2 * Math.PI * (t % 1) - Math.PI / 2, r = R0 + (1 - R0) * (t / turns); return [Math.cos(a) * r, Math.sin(a) * r]; };
@@ -14044,7 +14046,7 @@ function rmSign(end) {
 function rmSignSet(n) {
   $rs.classList.remove('on'); if (!room) return;
   const C = room.rooms[1], end = room.signEnd; n = Math.floor(+String(n).replace(/[^0-9]/g, ''));
-  if (!C || !end || !(n >= 0) || n > tipH || n === C.h) return;
+  if (!C || !end || !(n >= 0) || (n > tipH && n !== MH_H) || n === C.h) return;
   C[end].to = n; rmNeighbours();
   if (C.h === 0 && C.ready) { rmFix(C); room.fixDirty = true; }   // (block 0's front page only stands in a doorway that leads nowhere)
 }
@@ -14732,7 +14734,8 @@ async function srFind(q) {
   if ((m = L.match(/^(?:#|no\.?|inscription#?|insc#?|i#)(-?\d+)$/))) { const k = +m[1], rows = [srInsRow(k)]; srShow(rows); galOffer(rows, () => srInsNum(k).then(r => r.id), live); return; }
   if ((m = L.match(/^\d+$/))) {
     const n = +m[0], rows = [];
-    if (n <= tip) rows.push({t: 'block ' + srNum(n), s: n + '.bitmap, the whole block', go: {h: n, label: n + '.bitmap'}});
+    if (n === MH_H) rows.push({t: 'the Million Hall', s: 'block 1,000,000\u2019s own hall', go: {h: MH_H, label: 'the Million Hall'}});
+    else if (n <= tip) rows.push({t: 'block ' + srNum(n), s: n + '.bitmap, the whole block', go: {h: n, label: n + '.bitmap'}});
     rows.push(srInsRow(n));
     srShow(rows); galOffer(rows, () => srInsNum(n).then(r => r.id), live); return;
   }
@@ -14808,7 +14811,7 @@ async function srAddress(a, live) {
 // going there, and the arrow over the parcel (or at the edge of the screen, pointing the way)
 function srGo(t) {
   if (!t || !room) return;
-  if (tipH >= 0 && t.h > tipH) { srMsg('block ' + srNum(t.h) + ' has not been mined yet: the newest is ' + srNum(tipH)); return; }
+  if (tipH >= 0 && t.h > tipH && !(t.h === MH_H && !t.id && t.idx == null)) { srMsg('block ' + srNum(t.h) + ' has not been mined yet: the newest is ' + srNum(tipH)); return; }
   srT = (t.id || t.idx != null) ? Object.assign({R: null, it: null}, t) : null;
   srClose();
   if (room.at && !room.at.common && room.at.h === t.h) return;   // already in it: the arrow shows
@@ -16540,7 +16543,8 @@ async function roomEnter(h, spot, opt) {
   if (C.failed) { roomExit(); const t0 = ticket; notReachable(h, () => ticket === t0 && !room); return; }
   if (spot && spot.cm && C.common) { const [wx, wz] = cmW(C, spot.cm[0], spot.cm[1]); room.p.x = wx; room.p.z = C.z0 + wz; room.p.lv = spot.cm[2] || 0; room.p.y = cmH(spot.cm[0], spot.cm[1], room.p.lv); if (spot.face) { room.p.yaw = cmYaw(C); room.p.pitch = spot.pitch != null ? spot.pitch : .02; }
     if (spot.at) { const [tx, tz] = cmW(C, spot.at[0], spot.at[1]), dx = tx - room.p.x, dz = C.z0 + tz - room.p.z; room.p.yaw = Math.atan2(-dx, -dz); room.p.pitch = Math.atan2(spot.at[2] - (room.p.y + EYE), Math.hypot(dx, dz)); } }   // (looking at it)
-  else if (spot && !C.mh) { room.p.x = Math.max(-1.6, Math.min(1.6, spot.x)); room.p.z = Math.min(-.4, Math.max(-C.L + .4, spot.z)); }   // (going to a crewmate: next to them)
+  else if (spot && C.mh) { room.p.x = spot.x; room.p.z = C.z0 + spot.z; mhMove(C, room.p, room.p.x, room.p.z, 9); }   // (next to a crewmate, wherever they stand)
+  else if (spot) { room.p.x = Math.max(-1.6, Math.min(1.6, spot.x)); room.p.z = Math.min(-.4, Math.max(-C.L + .4, spot.z)); }   // (going to a crewmate: next to them)
   rmNeighbours();
   if (opt && opt.wait) {   // (the next rooms too, so there is no catching up once you are in)
     const t1 = performance.now();
@@ -22482,6 +22486,7 @@ function crewPose(tn, dt, VP, W, H) {
     if (C.cl && !(M.clOk = clMateOk(M))) { M.shown = false; M.tag.style.display = 'none'; hear[M.id] = 999; continue; }   // (in a club: only once your page has checked they hold a piece of it)
     let tx = s.x, tz = C.z0 + s.z, ty = 0; const R = M.R;
     if (C.common) { const [wx, wz] = cmW(C, s.x, -s.z); tx = wx; tz = C.z0 + wz; ty = cmH(s.x, -s.z, s.lv); }
+    if (C.mh) ty = mhY(s.x, s.z + MH_R);   // (on the Million Hall's steps and gallery)
     if (C.common && s.sit) { const q = ppSeat(s); if (q.dx || q.dd) { const [wx, wz] = cmW(C, s.x + q.dx, -s.z + q.dd); tx = wx; tz = C.z0 + wz; } ty += q.dy; R.sitHigh = q.high; R.sitWay = q.way || null; }
     else if (C.cl && s.sit) { const q = CL_SEATS[s.st] || clSeatAt(s.x, s.z); ty = q ? q.y - .43 : 0; R.sitHigh = !!(q && q.high); R.sitWay = q ? q.way : null; }
     else if (C.gd && s.sit) { const q = GD_SEATS[s.st] || gdSeatAt(s.x, s.z); ty = q ? q.y - .43 : 0; if (q && q.kind) { const w = gdRideAt(q, tn); tx = w[0]; ty = w[1]; tz = C.z0 + w[2]; } R.sitHigh = false; R.sitWay = q ? q.way : null; if (s.gy) ty = s.gy; }   // (on the swing or in the hammock: where it has them this moment; down the slide: how high)
@@ -27888,6 +27893,7 @@ void main(){vec3 p=vP,n=normalize(vN),v=normalize(uE-p);if(dot(n,v)<0.&&vM!=9)n=
  vec3 r=reflect(-v,n),e=env(p,r,lod);e=min(e,vec3(vM==0?1.3:vM==6?2.4:9.));if(p.y>3.&&p.y<12.7)e*=mix(1.,.35+.65*clamp(dot(L,vec3(.4)),0.,1.),smoothstep(21.2,24.5,max(abs(p.x),abs(p.z))));if(p.y>8.&&max(abs(p.x),abs(p.z))<4.2){float k=clamp(length(p.xz)/(p.y>17.5?3.7:p.y>15.9?3.3:p.y>14.4?2.9:p.y>13.1?2.4:p.y>12.?2.:p.y>10.9?1.5:.6),0.,1.);e=mix(e*vec3(.62,.44,.26),e,k*k*k);}
  vec3 F=mix(vec3(f0),K,mt);F+=(max(vec3(1.-ro),F)-F)*pow(1.-nv,5.);vec3 c=K*(1.-mt)*L+e*F*(mt>.5?1.15:1.)+g;
  if(mt>.5&&p.y>7.6&&max(abs(p.x),abs(p.z))<4.3)c+=K*(.10+.34*max(dot(n,normalize(vec3(p.x*.6,5.,p.z*.6)+vec3(1e-4))),0.));   // (the machine, under the light it hangs from)
+ if(mt>.5&&p.y>1.7&&p.y<7.6&&max(abs(p.x),abs(p.z))<3.9)c+=K*vec3(1.,.96,.86)*(.12+.36*max(n.y,0.)+.30*max(dot(n,v),0.)+.10*max(-n.y,0.));   // (block 1,000,000: all the hall's light meets on it)
  o=fin(c,g.r*.2);}`;
 // the floor: a tile for every block there has been
 const MH_FF = V + `in vec3 vP;uniform sampler2D uNz;uniform highp int uTip,uPick;uniform float uNow,uSince,uSh;out vec4 o;
@@ -28032,8 +28038,8 @@ function mhPlan(B) {
   const W = 4.02, by = new Map(), N = 32 * 13; for (const t of B.txs) { const k = shelfOf(t); if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
   const lay = m => { const out = [], labs = []; let r = 0, u = 0; for (const k of SECT_ALL) { const L = by.get(k); if (!L) continue; if (u > 0) { r++; u = 0; } labs.push({k, n: L.length, r}); for (const t of L) { const e = Math.max(.05, Math.min(.35, .074 * Math.cbrt(t.vsize / 150) * m)), g = Math.max(.012, e * .12); if (u > 0 && u + e > W) { r++; u = 0; } out.push({t, k, r, u: u + e / 2, e}); u += e + g; } } return {out, labs, rows: r + 1}; };
   let a = .3, b = 4, P = lay(b); if (P.rows > N) { for (let i = 0; i < 11; i++) { const m = (a + b) / 2, Q = lay(m); if (Q.rows > N) b = m; else a = m; } P = lay(a); }
-  const eye = P.rows <= 32 * 4, per = eye ? 4 : 13, top = eye ? 6 : 12, off = eye ? Math.max(0, 4 - Math.ceil(Math.ceil(P.rows / per) / 2)) : 0;   // (very few: at eye level, on the wall you see first)
-  const at = r => { const c = Math.floor(r / per) + off, s = Math.floor(c / 8) % 4, q = c % 8; return {c: c % 32, s, x: ((q < 4 ? q : q + 1) - 4) * MH_BAYW, y: MH_GY + .12 + (top - r % per) * .432}; };
+  const few = P.rows <= 32, per = few ? 4 : Math.min(13, Math.ceil(P.rows / 32)), top = Math.min(12, Math.max(6, per - 1)), off = few ? Math.max(0, 4 - Math.ceil(Math.ceil(P.rows / per) / 2)) : 0;   // (as many shelves of every case as it takes, so all four walls fill alike; very few: at eye level, in the middle of the wall you see first)
+  const nc = few ? 0 : P.rows, at = r => { const c = nc ? Math.floor(r * 32 / nc) : Math.floor(r / per) + off, j = nc ? r - Math.ceil(c * nc / 32) : r % per, s = Math.floor(c / 8) % 4, q = c % 8; return {c: c % 32, s, x: ((q < 4 ? q : q + 1) - 4) * MH_BAYW, y: MH_GY + .12 + (top - j) * .432}; };
   const zc = -MH_R, spin = (p, s) => { for (let i = 0; i < s; i++) p = [-p[2], p[1], p[0]]; return p; };
   const items = P.out.map(o => { const q = at(o.r), w = spin([q.x - W / 2 + o.u, q.y + o.e * .48 + .002, -26.55 - o.e / 2 - .015], q.s); return {t: o.t, k: o.k, e: o.e, bay: q.c, row: q.y, w: [w[0], w[1], w[2] + zc], a: q.s * 8 + q.x / MH_BAYW}; });
   return {items, labs: [], cats: [], nb: 0, side: 0, L: MH_L, kinds: P.labs.map(l => ({...l, at: at(l.r)}))};
@@ -28766,7 +28772,7 @@ if (artBoot && !findBoot && !cmPaintBoot) { try { history.replaceState(null, '',
 // (20 Nov 2026) a link straight into one block's hall (the Ord Portal's front page uses it): #block=<height> walks you into that hall
 const blockBoot = (/^#block=(\d{1,8}|common)$/.exec(location.hash) || [])[1];   // (13 Dec 2026: or common, the common room)
 if (blockBoot != null && !findBoot && !cmPaintBoot) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  (async () => { const w = ms => new Promise(r => setTimeout(r, ms)); for (let i = 0; i < 600 && !(tipH >= 0); i++) await w(100); const h = blockBoot === 'common' ? COMMON : +blockBoot; if (h === COMMON) await roomEnter(COMMON); else if (tipH >= 0 && h <= tipH) await roomEnter(h); else if (!room) await roomEnter(); })(); }
+  (async () => { const w = ms => new Promise(r => setTimeout(r, ms)); for (let i = 0; i < 600 && !(tipH >= 0); i++) await w(100); const h = blockBoot === 'common' ? COMMON : +blockBoot; if (h === COMMON) await roomEnter(COMMON); else if (tipH >= 0 && (h <= tipH || h === MH_H)) await roomEnter(h); else if (!room) await roomEnter(); })(); }
 if (cmPaintBoot) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} setTimeout(cmFromPaint, 0); }
 if (BC_COMMON) { document.body.classList.add('bc-common'); (async () => { for (let i = 0; i < 300 && !(tipH >= 0); i++) await new Promise(r => setTimeout(r, 100)); if (!room) roomEnter(COMMON); })(); }   // (the common-room download opens straight in it)
 
@@ -29559,7 +29565,7 @@ window.AgentKit = window.AgentKit || (() => {
   async function savedIfFailed(h) { try { return bhSavedInfo(await bhSaved(h)); } catch (e) { return null; } }
   async function walkIn(h) {
     if (h != null && h !== 'common' && !(h >= 0 && Number.isInteger(+h))) return {ok: false, error: 'height must be a block number (a whole number from 0)'};
-    if (h != null && h !== 'common' && tipH >= 0 && +h > tipH) return {ok: false, error: 'block ' + fmtN(+h) + ' has not been mined yet: the newest is ' + fmtN(tipH)};
+    if (h != null && h !== 'common' && tipH >= 0 && +h > tipH && +h !== MH_H) return {ok: false, error: 'block ' + fmtN(+h) + ' has not been mined yet: the newest is ' + fmtN(tipH)};
     if (h === 'common') { if (inRoom()) await srTravel(COMMON); else await roomEnter(COMMON); await until(() => inCommon() && room.at.ready, 60000); return {ok: inCommon() && !!room.at.ready, where: roomInfo() && roomInfo().in}; }
     const want0 = h != null ? +h : null, wasLive = want0 == null && !inRoom() && mode === 'live';
     await roomEnter(want0 != null ? want0 : undefined);
@@ -29998,7 +30004,7 @@ window.AgentKit = window.AgentKit || (() => {
         return ART.info(); }},
     {name: 'map', does: 'The map: every block on rings that grow (the first block at the heart, one ring for every 2,016 blocks), with you are here marked, as M or the map button opens it (on a phone, in the tablet). open: false closes it; walkTo: a block number walks into that block\u2019s hall from the map. view: "3d" flies a small ship over the same spiral in 3D (W A S D Q E, or the pad), "2d" goes back to the flat map. find: a block number goes to that block and picks it, as typing it and GO does (in 3D the ship flies there); then walkTo walks in. While the map is up, see() and state() describe it, and buttons() and press() keep to the map\u2019s own buttons. Gives back {open, youAreHere, here, picked, newest, places[{block, name}], flight{view, overBlock, picked, height, speed, line, toTheHeart}} (places: the named dots, Genesis to the newest halving; overBlock: the block under the ship, null until one is; line: the line at the bottom of the 3D map; toTheHeart: how far the ship is from the first block) (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"open":{"type":"boolean"},"youAreHere":{},"here":{},"picked":{},"newest":{},"places":{"type":"array"},"flight":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'open', type: 'boolean', does: 'true to open the map (the default), false to close it'}, {name: 'find', type: 'number', does: 'a block number to go to and pick on the map'}, {name: 'walkTo', type: 'number', does: 'a block number to walk into from the map'}, {name: 'view', type: 'string', enum: ['2d', '3d'], does: '3d flies a small ship over every block (the same spiral, in 3D), 2d is the flat map'}],
       run: async ({open, walkTo, view, find}) => {
-        const num = v => +String(v).replace(/[^0-9]/g, ''), bad = h => !(h >= 0) || h > tipH, shut = open === false || open === 'false';
+        const num = v => +String(v).replace(/[^0-9]/g, ''), bad = h => !(h >= 0) || (h > tipH && h !== MH_H), shut = open === false || open === 'false';
         if (find != null && bad(num(find))) return {ok: false, error: 'give a block number from 0 to the newest, ' + tipH};
         if (!shut && FEED.on()) { FEED.close(false); await wait(400); }   // (28 Nov 2026: the map is not reached from the feed: back to the cube first, as a person goes)
         if (walkTo != null) { const h = num(walkTo); if (bad(h)) return {ok: false, error: 'give a block number from 0 to the newest, ' + tipH}; if (!HALLMAP.isOpen() && !HALLMAP.open()) return {ok: false, error: 'the newest block is not known yet'}; HALLMAP.pick(h, true); await wait(600); await HALLMAP.walk(h); return HALLMAP.state(); }
