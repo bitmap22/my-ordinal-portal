@@ -1,5 +1,8 @@
 'use strict';   // TEMPORARY: the whole new scan on real blocks; prints each result (packed), saves nothing
 const S = require('./scan.js'), zlib = require('zlib');
+const realFetch = globalThis.fetch, said = {};
+globalThis.fetch = async (u, o) => { let r; const host = new URL(u).host; try { r = await realFetch(u, o); } catch (e) { said[host + ' error ' + String(e && (e.cause && e.cause.code || e.name))] = (said[host + ' error ' + String(e && (e.cause && e.cause.code || e.name))] || 0) + 1; throw e; }
+  const k = host + ' ' + r.status; said[k] = (said[k] || 0) + 1; if (host === 'ordinals.com' && !r.ok && said[k] <= 12) console.log('  NOT OK', r.status, u.slice(-68), r.headers.get('retry-after') || '', r.headers.get('server') || ''); return r; };
 (async () => {
   for (const h of process.argv[2].split(',').map(Number)) {
     const t = Date.now();
@@ -9,5 +12,5 @@ const S = require('./scan.js'), zlib = require('zlib');
       console.log('DATA', h, zlib.gzipSync(JSON.stringify(Object.assign({chain: 'Bitcoin'}, R, {tally, scannedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z')}))).toString('base64')); }
     catch (e) { console.log('BLOCK', h, 'failed', String(e && e.message || e)); }
   }
-  await S.stop(); process.exit(0);
+  console.log('SAID', JSON.stringify(said)); await S.stop(); process.exit(0);
 })();
