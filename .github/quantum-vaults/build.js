@@ -11,13 +11,15 @@
    When the reader learns a new design, the blocks listed under unknown are read again, so a lock it now knows is moved to
    the vaults.
    Run by GitHub (the Quantum Vault Record workflow) a stretch of blocks at a time until it reaches the newest block, then it
-   keeps up. Usage: node build.js <data folder> [minutes]      (QV_FROM and QV_TO: a short stretch, for trying it only)
+   keeps up. What it has read is saved before ordinals.com is asked anything, and when ordinals.com does not answer it stops
+   asking and keeps a list (toAsk) for its next run, so no block is read twice and no vault is forgotten (1.2.0).
+   Usage: node build.js <data folder> [minutes]      (QV_FROM and QV_TO: a short stretch, for trying it only)
    © 2026 bitmap22. All rights reserved. */
 'use strict';
 const fs = require('fs'), path = require('path');
 const V = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'vault.js'));
-const VERSION = '1.1.0', UA = 'agent-blockhall-mcp/quantum-vault-record-' + VERSION + ' (+https://ordportal.com/block-cube.html)';
-const FROM = +(process.env.QV_FROM || 977000), TO = +(process.env.QV_TO || 0), SAFE = 6, UNKNOWN_MAX = 300, ASK_MAX = 300;
+const VERSION = '1.2.0', UA = 'agent-blockhall-mcp/quantum-vault-record-' + VERSION + ' (+https://ordportal.com/block-cube.html)';
+const FROM = +(process.env.QV_FROM || 977000), TO = +(process.env.QV_TO || 0), SAFE = 6, UNKNOWN_MAX = 300, ASK_MAX = 300, QUIET_MAX = 3, TOASK_MAX = 3000;
 // blocks older than FROM that are read by name: StarkWare QSB's first three vaults were made in 945,090, 949,973 and 958,306,
 // and the third was opened in 964,199 (read from the chain on 5 Dec 2026, two sources agreeing)
 const ALSO = process.env.QV_FROM ? [] : [945090, 949973, 958306, 964199];
@@ -34,11 +36,12 @@ async function fetchT(url, ms) {
   if (b.restUntil > Date.now()) throw new Error('resting ' + host);
   await paceWait(host);
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms || 20000);
-  let r;
-  try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA, Accept: 'application/json, text/plain, */*'}}); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
+  // the whole answer has to arrive in that time, not just its start: a site that stalls halfway counts as no answer (1.2.0)
+  let r, body = null;
+  try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA, Accept: 'application/json, text/plain, */*'}}); if (r.ok) body = Buffer.from(await r.arrayBuffer()); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
   if (r.status === 429 || r.status === 503) { b.restUntil = Date.now() + (+r.headers.get('retry-after') || PACE.rest) * 1000; throw new Error('http ' + r.status + ' from ' + host); }
   if (!r.ok) throw new Error('http ' + r.status + ' from ' + host);
-  return r;
+  return {text: async () => body.toString('utf8'), json: async () => JSON.parse(body.toString('utf8')), arrayBuffer: async () => body};
 }
 let at = 0;
 async function mp(p, ms) {
@@ -54,21 +57,21 @@ const txBytes = async id => unhex((await (await mp('/api/tx/' + id + '/hex', 300
 const txBlock = async id => { const s = await (await mp('/api/tx/' + id + '/status', 20000)).json(); return s && s.confirmed ? s.block_height : null; };
 // which inscriptions sit in an output, as ordinals.com follows them (its recursive endpoint /r/utxo). null: it could not be asked;
 // 'gone': ordinals.com does not have that output (it has been spent, so it holds nothing now)
-let asked = 0;
+let asked = 0, quiet = 0, askStop = Infinity;   // (quiet: how many asks in a row had no answer. After QUIET_MAX it is not asked again this run)
 async function inscriptionsIn(outpoint) {
-  if (asked >= ASK_MAX) return null; asked++;
+  if (asked >= ASK_MAX || quiet >= QUIET_MAX || Date.now() >= askStop) return null; asked++;
   for (let a = 0; a < 3; a++) {
-    try { const j = await (await fetchT('https://ordinals.com/r/utxo/' + outpoint, 20000)).json(); if (!j || !Array.isArray(j.inscriptions)) return null; return j.inscriptions.filter(x => typeof x === 'string' && /^[0-9a-f]{64}i\d{1,6}$/.test(x)).slice(0, 2000); }
-    catch (e) { if (/http 404/.test(e.message)) return 'gone'; await sleep(8000 * (a + 1)); }
+    try { const j = await (await fetchT('https://ordinals.com/r/utxo/' + outpoint, 20000)).json(); quiet = 0; if (!j || !Array.isArray(j.inscriptions)) return null; return j.inscriptions.filter(x => typeof x === 'string' && /^[0-9a-f]{64}i\d{1,6}$/.test(x)).slice(0, 2000); }
+    catch (e) { if (/http 404/.test(e.message)) { quiet = 0; return 'gone'; } if (a < 2) await sleep(8000 * (a + 1)); }
   }
-  return null;
+  quiet++; return null;
 }
 
 /* ---------- one block ---------- */
 async function readBlock(h) {
   const hash = (await (await mp('/api/block-height/' + h, 20000)).text()).trim();
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('no hash for block ' + h);
-  const X = new Uint8Array(await (await mp('/api/block/' + hash + '/raw', 120000)).arrayBuffer());
+  const X = new Uint8Array(await (await mp('/api/block/' + hash + '/raw', 45000)).arrayBuffer());
   if (V.hex(V.sha256(V.sha256(X.subarray(0, 80))).reverse()) !== hash) throw new Error('block ' + h + ': its bytes do not match its hash');
   return V.scanBlock(X);
 }
@@ -81,7 +84,9 @@ async function doBlock(h, R, run) {
     else R.vaults[id] = {design: m.design, sats: m.sats, made: {block: h, tx: m.tx}, madeSeen: true, opened: null, inscriptions: null};
   }
   for (const e of S.opened.concat(S.mayOpen)) {
-    const prev = await txBytes(e.spends.txid), c = V.confirm(e, prev), id = e.spends.txid + ':' + e.spends.vout;
+    const id = e.spends.txid + ':' + e.spends.vout, was = R.vaults[id];
+    if (was && was.opened && was.opened.tx === e.tx && was.opened.input === e.input) continue;   // (a block read again: this opening was proven the first time, and a coin is spent only once)
+    const prev = await txBytes(e.spends.txid), c = V.confirm(e, prev);
     if (!c.proven) {
       const T = V.readTx(prev, 0), o = T.outs[e.spends.vout], l = o ? o.spk[1] - o.spk[0] : 0;
       if (e.lockSha256) note(R, h, {tx: e.tx, input: e.input, what: 'a lock with the shape of ' + e.name + ', but the coin it spends is not locked to it'});
@@ -99,14 +104,21 @@ async function doBlock(h, R, run) {
 const put = (R, iid, id, v, until) => { const old = R.inscriptions[iid]; if (old && old.vault !== id) { (R.past[iid] = R.past[iid] || []).push(old); if (R.past[iid].length > 20) R.past[iid].shift(); } R.inscriptions[iid] = {vault: id, design: v.design, since: v.made.block, until}; };
 // what sits in the vaults: asked of ordinals.com once for each resting vault (a vault is one coin: what is in it never changes).
 // A vault already opened holds nothing now; when it was the only coin its opening spent, what its opening's outputs hold came out of it.
+// An opening whose outputs could not be asked about waits in toAsk (by its vault), and is asked about on the next run.
 async function contents(R, run) {
-  for (const o of run.opened) {
-    const v = R.vaults[o.id]; if (!v || v.inscriptions != null || o.outs.ins.length !== 1) continue;
+  const later = [], had = new Set(run.opened.map(o => o.id));
+  const list = run.opened.concat((R.toAsk || []).filter(id => !had.has(id) && R.vaults[id] && R.vaults[id].opened).map(id => ({id, tx: R.vaults[id].opened.tx})));
+  for (const o of list) {
+    const v = R.vaults[o.id]; if (!v || v.inscriptions != null) continue;
+    if (o.outs && o.outs.ins.length !== 1) continue;
+    if (quiet >= QUIET_MAX || asked >= ASK_MAX || Date.now() >= askStop) { later.push(o.id); continue; }
+    if (!o.outs) { try { o.outs = V.readTx(await txBytes(o.tx), 0); } catch (e) { later.push(o.id); continue; } if (o.outs.ins.length !== 1) continue; }
     const got = []; let all = true;
     for (let k = 0; k < Math.min(o.outs.outs.length, 4); k++) { const L = await inscriptionsIn(o.tx + ':' + k); if (L == null) { all = false; break; } if (L !== 'gone') got.push(...L); }
-    if (!all) continue;
+    if (!all) { later.push(o.id); continue; }
     if (got.length) { v.inscriptions = got; v.inscriptionsHow = 'what its opening\'s outputs held when this record read them (the vault was the only coin that opening spent)'; for (const iid of got) put(R, iid, o.id, v, v.opened.block); }
   }
+  R.toAsk = Array.from(new Set(later)).slice(-TOASK_MAX);
   for (const id of Object.keys(R.vaults)) {
     const v = R.vaults[id]; if (v.opened || v.inscriptions != null || (v.askedAt != null && R.upTo - v.askedAt < 36)) continue;
     const L = await inscriptionsIn(id); if (L == null) continue;
@@ -126,6 +138,9 @@ async function contents(R, run) {
   const reader = 'Quantum Vault Read ' + V.VERSION;
   if (R.reader && R.reader !== reader) R.again = Array.from(new Set((R.again || []).concat(R.unknown.map(u => u.block)))).sort((a, b) => a - b);
   R.record = 'Agent Blockhall Quantum Vault Record ' + VERSION; R.reader = reader; R.past = R.past || {}; R.alsoRead = R.alsoRead || [];
+  // (from 22 Dec 2026 ordinals.com stopped answering GitHub's machines, and until 1.2.0 an opening it was not asked about was not asked about again: those are put on the list once)
+  if (!R.toAsk) R.toAsk = Object.keys(R.vaults).filter(id => { const v = R.vaults[id]; return v.opened && v.opened.block > 981131 && v.inscriptions == null; });
+  askStop = stop + 5 * 60000;   // (the job itself may run 70 minutes, reading takes up to 50: asking ends 5 minutes after that)
   const tip = +(await (await mp('/api/blocks/tip/height', 20000)).text()), end = TO || tip - SAFE;   // (the newest few blocks wait: they could still change)
   const save = () => {
     const ids = Object.keys(R.vaults), rest = ids.filter(k => !R.vaults[k].opened), ins = Object.keys(R.inscriptions), by = {};
@@ -135,7 +150,7 @@ async function contents(R, run) {
     R.limits = ['A vault of Espresso PQSB (SegWit) shows only its lock\'s fingerprint while it rests, so it is in this record only once it has been opened.',
       'Blocks before ' + FROM.toLocaleString('en-US') + ' are not read, but for the few named in alsoRead (where StarkWare QSB\'s first three vaults were made and the first was opened). So any other vault made before block ' + FROM.toLocaleString('en-US') + ' is in this record only if it was opened in that block or later.',
       'A vault of a design the reader does not know, or of a known design with other settings, is not in this record (it may be under unknown).',
-      'Which inscriptions a vault holds is asked of ordinals.com once, while the vault rests; a vault opened before this record reached it has a list only when it was the only coin its opening spent and what came out had not moved on.',
+      'Which inscriptions a vault holds is asked of ordinals.com once, while the vault rests; a vault opened before this record reached it has a list only when it was the only coin its opening spent and what came out had not moved on. When ordinals.com does not answer, the vault waits under toAsk and is asked about on a later run; what it held may have moved on by then.',
       'When the reader learns a new design, the blocks listed under unknown are read again. unknown keeps its newest ' + UNKNOWN_MAX + ' entries.',
       'The newest ' + SAFE + ' blocks are not read yet (they could still change), so this record is always a little behind the chain: see upTo.'];
     R.note = V.NOTE;
@@ -144,6 +159,8 @@ async function contents(R, run) {
     fs.writeFileSync(file + '.tmp', JSON.stringify(R)); fs.renameSync(file + '.tmp', file);
   };
   let n = 0; const run = {opened: []};
+  // the openings read this run that are still to be asked about, put on the list before each save
+  const list = () => { R.toAsk = Array.from(new Set((R.toAsk || []).concat(run.opened.filter(o => o.outs.ins.length === 1 && R.vaults[o.id] && R.vaults[o.id].inscriptions == null).map(o => o.id)))).slice(-TOASK_MAX); };
   // one block, whole or not at all: if it cannot be read, the record is left as it was before the block
   const whole = async (h, before) => {
     for (let a = 0; a < 6; a++) { try { const keep = JSON.stringify([R.vaults, R.inscriptions, R.unknown]); try { if (before) before(); await doBlock(h, R, run); return true; } catch (e) { [R.vaults, R.inscriptions, R.unknown] = JSON.parse(keep); throw e; } } catch (e) { console.log('  block ' + h + ': ' + e.message + ' (trying again)'); await sleep(15000 * (a + 1)); } }
@@ -155,6 +172,7 @@ async function contents(R, run) {
     const h = R.again[0];
     if (!(await whole(h, () => { R.unknown = R.unknown.filter(u => u.block !== h); }))) { console.log('block ' + h + ' could not be read again: the next run tries it again'); break; }
     R.again.shift(); n++;
+    if (n % 25 === 0) { list(); save(); console.log('read again up to block ' + h + ' (' + R.again.length + ' to go)'); }   // (what is read again is kept as it goes)
   }
   if (R.again && !R.again.length) delete R.again;
   R.unknown.sort((a, b) => a.block - b.block);
@@ -163,7 +181,9 @@ async function contents(R, run) {
     R.upTo = h; n++;
     if (n % 100 === 0) { await contents(R, run); run.opened = []; save(); console.log('read up to block ' + h + ' (' + (end - h) + ' to go)'); }
   }
+  list(); save();   // (what was read is safe on disk before anything is asked)
+  askStop = Math.min(askStop, Date.now() + 10 * 60000);   // (10 minutes of asking at most, so what was read reaches the site soon; the rest waits in toAsk)
   await contents(R, run); save();
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'behind=' + Math.max(0, end - R.upTo) + '\n');   // (how many blocks it still has to read: the next step starts another run straight away if it is behind)
-  console.log('Quantum Vault Record: read ' + n + ' blocks this run, up to block ' + R.upTo + ' of ' + end + '; ' + JSON.stringify(R.counts) + '; asked ordinals.com ' + asked + ' times');
+  console.log('Quantum Vault Record: read ' + n + ' blocks this run, up to block ' + R.upTo + ' of ' + end + '; ' + JSON.stringify(R.counts) + '; asked ordinals.com ' + asked + ' times' + (R.toAsk.length ? '; ' + R.toAsk.length + ' vaults still to ask about' : ''));
 })().catch(e => { console.error(e && e.stack || e); process.exit(1); });
