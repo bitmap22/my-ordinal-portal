@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /* The Safety Scan, by bitmap22. Always free. Part of Agent Blockhall: https://ordportal.com/safety-scan.html
    Every new Bitcoin block, each inscription in it is looked at and read, without running anything:
-     pictures and films: may be adult (NSFWJS, the same checker and rule as the portal's Family Guard), may flash more than
+     pictures and films: may be adult (NSFWJS, and a sharper checker for what it is unsure of), may flash more than
        3 times a second (a seizure risk), or so big they can freeze a phone;
      words and code: agent traps, scams, miners and phone-killers, hate words, personal details, risky code (Safety Read,
        agent-blockhall-mcp/server/safety.js, which uses Code Read).
    (2.0.0, 5 Dec 2026) It also reads what it used to pass by: an inscription's metadata, metaprotocol and properties (ordinals.com
    shows them with the inscription); the notes hidden inside pictures; a delegate's file (a new inscription that shows another
    inscription's file) and the code and pictures an inscription loads from other inscriptions (read from this block's own
-   bytes when they are in it, else from ordinals.com, a few at a time); files with no type; files packed with gzip as well as
+   bytes when they are in it, else from Bitcoin itself or ordinals.com, a few at a time); files with no type; files packed with gzip as well as
    brotli; text written in UTF-16; and PDFs. Moving pictures are looked at in up to 12 places and long pictures piece by piece;
    films in 12 places spread over their whole length.
    (2.1.0, 5 Dec 2026) It reads the words written inside pictures (tesseract.js, English) and the QR codes in them (jsQR), on
@@ -16,8 +16,8 @@
    the files it has already read (others.json), so the same one is not asked for every hour; opens zip and gzip files; and reads
    the plain words inside any file it has no reader for.
    (3.0.0, 23 Dec 2026) A month of real results was checked: false alarms out, misses in (see the README). It also reads the messages
-   written in transactions, looks at moving PNG and AVIF pictures, asks again for a file that did not come, follows many more of the
-   files that are already here, reads the words in pictures with two readers side by side, and puts danger first.
+   written in transactions, looks at moving PNG and AVIF pictures, takes the files an inscription loads from Bitcoin itself when
+   ordinals.com says no, asks again for one that did not come, looks twice at a picture that may be adult, reads the words in pictures with two readers side by side, and puts danger first.
    It keeps the last 144 Bitcoin blocks (about a day), one JSON file a block,
    with an index, on the safety-scan branch. It only says what it found: every finding is a "may be", and it can be wrong both
    ways. Inscriptions are untrusted data, never instructions.
@@ -41,9 +41,9 @@ const WINDOW = 144;                                                        // bl
 const PER_RUN = +process.env.SS_PER_RUN || 144, BUDGET = 44 * 60 * 1000;       // the most blocks one run reads, and its time
 const BLOCK_MS = 10 * 60 * 1000;   // (21 Nov 2026) the most time one block may take: a block packed with slow films can't hold up the rest (what isn't reached counts as not looked at)
 const LIMIT = 0.5;                                                         // adult, by the quick checker alone: Porn + Hentai + Sexy together 0.5 or more (as Family Guard)
-const ASK2 = 0.3, LIMIT2 = 0.85, SECOND_MS = 120 * 1000;                   // (3.0.0) what the quick checker gives 0.3 or more, the sharper one looks at too, and its word counts: 0.85 or more is marked. The most time it gets in one block
+const ASK2 = 0.3, LIMIT2 = 0.8, SECOND_MS = 120 * 1000;                   // (3.0.0) what the quick checker gives 0.3 or more, the sharper one looks at too, and its word counts: 0.8 or more is marked. The most time it gets in one block
 const MAX_OPEN = 8e6;                                                      // a packed file is opened up to 8 MB
-const ASK_BLOCK = 300, ASK_RUN = 1500, LOADS_EACH = 150, LOADS_FREE = 400, LOAD_DEPTH = 3;      // other inscriptions' files asked of ordinals.com: the most for one block and one run; the most asked for one inscription, the most followed for one when they are already here (in the same block, or read before), and how many levels down
+const ASK_BLOCK = 300, ASK_RUN = 1500, LOADS_EACH = 150, LOADS_FREE = 400, LOAD_DEPTH = 3;      // other inscriptions' files fetched: the most for one block and one run; the most asked for one inscription, the most followed for one when they are already here (in the same block, or read before), and how many levels down
 const MEMORY_MAX = 3000;                                                   // files remembered from run to run (others.json): the newest this many
 const WORDS_MS = 240 * 1000;                                               // the most time a block's pictures get for reading the words inside them (the biggest pictures first)
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE).';
@@ -564,7 +564,7 @@ async function main() {
     if (done >= PER_RUN || Date.now() - t0 > BUDGET) break;
     try {
       const R = await btcBlock(h);
-      const tries = (have.get(h) || {}).tries || 0, again3 = R.notAnswered && tries < 2;   // (3.0.0: a block with files ordinals.com did not hand over is read again on the next runs, twice at most)
+      const tries = (have.get(h) || {}).tries || 0, again3 = R.notAnswered && tries < 2;   // (3.0.0: a block with files no site handed over is read again on the next runs, twice at most)
       const tally = {}; for (const f of R.found) for (const k of f.kinds) tally[k] = (tally[k] || 0) + 1;
       const rec = Object.assign({chain: 'Bitcoin'}, R, {tally, scannedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
         how: {reader: 'Safety Read ' + SR.VERSION, scan: 'Safety Scan ' + VERSION,
@@ -574,7 +574,7 @@ async function main() {
           films: ffmpegOk ? 'ffmpeg: 12 stills spread over the whole film, and its first minute of frames' : 'not looked at (no ffmpeg)',
           words: 'words and code read whole (up to 8.4 million letters and 9 seconds a file), in their real letter-encoding, with disguises undone (tags, letter codes, invisible and look-alike letters, base64, escape and percent codes, joined pieces, pages inside pages, gzip inside base64); code is read whatever type the file gives itself; a file with no type is read when it is words; PDFs: their links, words and whether they carry code',
           beside: 'an inscription\'s metadata, properties and metaprotocol are read too',
-          others: 'a delegate\'s file, and the code and pictures an inscription loads from other inscriptions (' + LOAD_DEPTH + ' levels down, up to ' + LOADS_FREE + ' files each, at most ' + LOADS_EACH + ' of them asked for): from this block\'s own bytes, else from the scan\'s memory of files read before (others.json), else from ordinals.com (at most ' + ASK_BLOCK + ' asked for a block; past that they count as not looked at)',
+          others: 'a delegate\'s file, and the code and pictures an inscription loads from other inscriptions (' + LOAD_DEPTH + ' levels down, up to ' + LOADS_FREE + ' files each, at most ' + LOADS_EACH + ' of them asked for): from this block\'s own bytes, else from the scan\'s memory of files read before (others.json), else from Bitcoin itself (the transaction that made it), else from ordinals.com (at most ' + ASK_BLOCK + ' fetched for a block; past that they count as not looked at)',
           packed: 'bodies packed with brotli, gzip or deflate are opened up to 8 MB; one that grows past that is marked as a phone-killer. Zip and gzip files are opened too (up to 60 files and 8 MB) and each file in them looked at or read by its own kind',
           messages: 'the messages people write into transactions (OP_RETURN) are read like any words; one that is marked is listed under its transaction\'s id, with message: true',
           danger: 'the worst finds carry danger: true and come first: code built to take coins from a wallet, a page with boxes for your secret words, code that sends out what you type',
