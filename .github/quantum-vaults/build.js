@@ -36,11 +36,12 @@ async function fetchT(url, ms) {
   if (b.restUntil > Date.now()) throw new Error('resting ' + host);
   await paceWait(host);
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms || 20000);
-  let r;
-  try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA, Accept: 'application/json, text/plain, */*'}}); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
+  // the whole answer has to arrive in that time, not just its start: a site that stalls halfway counts as no answer (1.2.0)
+  let r, body = null;
+  try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA, Accept: 'application/json, text/plain, */*'}}); if (r.ok) body = Buffer.from(await r.arrayBuffer()); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
   if (r.status === 429 || r.status === 503) { b.restUntil = Date.now() + (+r.headers.get('retry-after') || PACE.rest) * 1000; throw new Error('http ' + r.status + ' from ' + host); }
   if (!r.ok) throw new Error('http ' + r.status + ' from ' + host);
-  return r;
+  return {text: async () => body.toString('utf8'), json: async () => JSON.parse(body.toString('utf8')), arrayBuffer: async () => body};
 }
 let at = 0;
 async function mp(p, ms) {
@@ -70,7 +71,7 @@ async function inscriptionsIn(outpoint) {
 async function readBlock(h) {
   const hash = (await (await mp('/api/block-height/' + h, 20000)).text()).trim();
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('no hash for block ' + h);
-  const X = new Uint8Array(await (await mp('/api/block/' + hash + '/raw', 120000)).arrayBuffer());
+  const X = new Uint8Array(await (await mp('/api/block/' + hash + '/raw', 45000)).arrayBuffer());
   if (V.hex(V.sha256(V.sha256(X.subarray(0, 80))).reverse()) !== hash) throw new Error('block ' + h + ': its bytes do not match its hash');
   return V.scanBlock(X);
 }
@@ -171,7 +172,7 @@ async function contents(R, run) {
     const h = R.again[0];
     if (!(await whole(h, () => { R.unknown = R.unknown.filter(u => u.block !== h); }))) { console.log('block ' + h + ' could not be read again: the next run tries it again'); break; }
     R.again.shift(); n++;
-    if (n % 25 === 0) { list(); save(); }   // (what is read again is kept as it goes)
+    if (n % 25 === 0) { list(); save(); console.log('read again up to block ' + h + ' (' + R.again.length + ' to go)'); }   // (what is read again is kept as it goes)
   }
   if (R.again && !R.again.length) delete R.again;
   R.unknown.sort((a, b) => a.block - b.block);
