@@ -10773,6 +10773,7 @@ function cmMake(of, side) {
     await yieldNow(); if (gone()) return;
     cmPicsAll();   // (its pictures set off now, while the rest is made)
     for (const _ of cmLabelsG(R)) { await yieldNow(); if (gone()) return; }
+    await crReady(gone); if (gone()) return;
     if (crOn() && !CRM.E) try { for (const _ of crBuildE()) { await yieldNow(); if (gone()) return; } } catch (e) { crFail(e); }
     for (const _ of cmFixG(R)) { await yieldNow(); if (gone()) return; }
     cmLightsUp(R); rmSignPaint(R, true); await yieldNow(); if (gone()) return;
@@ -26129,11 +26130,19 @@ function sgDraw(VP, eye, tn, see, mir, rf, glass) {
    marble either side of it. All of it is shapes and light worked out here (nothing is loaded), the two sides of the room each other's mirror.
    Laid out as the rooms are: x across, y up, d in from the door. If its light cannot be made on a device, the rooms are as they were before. ---- */
 const CRM = {P: undefined, bad: false, E: null, t: null};
-function crOn() { if (CRM.P === undefined && !CRM.bad) try { CRM.P = crProg(); } catch (e) { crFail(e); } return !CRM.bad; }
+function crOn() { if (CRM.P === undefined && !CRM.bad) try { CRM.P = crProg(prog); } catch (e) { crFail(e); } return !CRM.bad; }
+// its light made ready off to one side where the browser can, so nothing stops while it is
+async function crReady(gone) {
+  if (CRM.P !== undefined || CRM.bad) return; const X = gl.getExtension('KHR_parallel_shader_compile'); if (!X) { crOn(); return; }
+  try { const p = gl.createProgram(), S = []; crProg((v, f) => { for (const [t, src] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); gl.attachShader(p, o); S.push(o); } gl.linkProgram(p); });
+    const t0 = performance.now(); while (!gl.getProgramParameter(p, X.COMPLETION_STATUS_KHR) && performance.now() - t0 < 15000) { await new Promise(r => setTimeout(r, 30)); if (gone()) return; }
+    if (CRM.P !== undefined || CRM.bad) return; if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || S.map(o => gl.getShaderInfoLog(o)).join(' ')); const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); } CRM.P = {p, u};
+  } catch (e) { crFail(e); }
+}
 function crFail(e) { console.warn('common room', e); CRM.bad = true; CRM.err = String(e && e.stack || e); }
 const CR_COL = [1.2, 4.6, 11.4, 14.8], CR_PIC = {mascot: 1, woman: 1, btc: 1, lion: 1};   // (the columns; the pictures hung in the entrance)
-function crProg() {
-  return prog(V + `layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec3 aC;layout(location=4) in float aM;layout(location=7) in vec2 aT;
+function crProg(make) {
+  return make(V + `layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec3 aC;layout(location=4) in float aM;layout(location=7) in vec2 aT;
 uniform mat4 uVP,uRm,uMd;out vec3 vP;out vec3 vN;out vec3 vC;out vec3 vO;out float vM;out vec2 vT;
 void main(){vec4 p=uMd*vec4(aP,1.);vP=vec3(p.xy,-p.z);vec3 n=mat3(uMd)*aN;vN=vec3(n.xy,-n.z);vC=aC;vO=aP;vM=aM;vT=aT;gl_Position=uVP*(uRm*p);}`, V + `in vec3 vP;in vec3 vN;in vec3 vC;in vec3 vO;in float vM;in vec2 vT;
 uniform vec3 uE;uniform float uNow,uLo;uniform sampler2D uCa,uDa,uNz;out vec4 o;
@@ -26190,41 +26199,43 @@ vec3 envG(vec3 p,vec3 r,float far){float h=r.y,az=atan(r.x,r.z);vec3 wl=mix(vec3
  c=mix(c,vec3(.60,.46,.28)*(.8+.2*sin(az*6.+p.z*1.7)*(1.-far)),smoothstep(.12,.7,h));c+=COVE*.62*exp(-pow((h-.30)*4.2,2.))*(.6+.4*abs(r.x));
  for(int i=0;i<2;i++){vec3 l=vec3(0.,5.45,i==0?4.6:11.4)-p;float d=length(l);c+=WARM*(1.15*pow(max(dot(l,r)/d,0.),26.)+1.3*pow(max(dot(l,r)/d,0.),150.)*(1.-far))/(1.+d*d*.03);}return c;}
 void main(){
- vec3 p=vP,n=normalize(vN);if(!gl_FrontFacing)n=-n;vec3 nn=n,v=normalize(uE-p);vec3 K=vC;float wA=dot(fwidth(p),vec3(1.)),sp=.05,sh=30.,ev=0.,ro=0.,ao=1.,nv,fr;bool mt=false;vec3 li,s2,c,add=vec3(0.);
+ // first what this spot is made of (one shape of answer for all of it, so the light and the reflections are worked out in one place only: it starts far sooner)
+ vec3 p=vP,n=normalize(vN);if(!gl_FrontFacing)n=-n;vec3 nn=n,v=normalize(uE-p),K=vC,T;float wA=dot(fwidth(p),vec3(1.)),sp=.05,sh=30.,ev=0.,ro=0.,ao=1.,br=0.,m=0.,id=0.,s=p.x<0.?-1.:1.,ax=abs(p.x);int k=0;vec3 li,s2,c,add=vec3(0.);   // k: 0 stone, wood, paint; 1 gold; 2 silk; 3 carpet; 4 crystal
  if(vM>9.5&&vM<10.5){float a=vC.x;o=vec4(0.,0.,0.,.66*a*a*(3.-2.*a));return;}   // the soft dark where things stand on the floor
  if(vM>3.5&&vM<4.5){o=fin(vC*1.6,.30);return;}   // a lamp's own light
- nv=max(dot(n,v),0.);fr=pow(1.-nv,5.);vec3 rf=reflect(-v,n);
- if(vM>4.5&&vM<5.5){   // cut crystal: each face throws back a different bit of the room, some of it split into colours
-  float id=hs(floor(n.xy*40.)+floor(n.z*40.));vec3 e=env(p,rf,.0,false),g=env(p,refract(-v,n,.72),.0,false),hue=.5+.5*cos(6.283*(id+vec3(0.,.33,.67)));lit(p,n,v,42.,li,s2);
-  float tw=pow(max(sin(id*50.+dot(v,vec3(23.,31.,17.))*1.7+uNow*.6*(id-.5)),0.),14.);c=(e*(.35+.65*fr)+g*.55)*vec3(.95,.98,1.)+s2*.5+mix(vec3(1.,.93,.8),hue*1.5,.35)*tw*1.5+.035;o=fin(c,.05*tw);return;}
- float ax=abs(p.x),s=p.x<0.?-1.:1.;
- if(vM<1.5){K=verde(vT.x+vT.y>0.?vT:(abs(n.y)>.6?p.xz:abs(n.x)>.6?p.zy:p.xy),floor(vC.x*20.));sp=.5;sh=170.;ev=.055+.9*fr;}
- else if(vM<2.5){mt=true;K*=.93+.1*gn(p.xz*70.+p.y*53.);}   // gold leaf
+ float nv=max(dot(n,v),0.),fr=pow(1.-nv,5.);vec2 q=vT.x+vT.y>0.?vT:abs(n.y)>.6?p.xz:abs(n.x)>.6?p.zy:p.xy;
+ if(vM>4.5&&vM<5.5){k=4;id=hs(floor(n.xy*40.)+floor(n.z*40.));sh=42.;ev=1.;}   // cut crystal
+ else if(vM<1.5){K=verde(q,floor(vC.x*20.));sp=.5;sh=170.;ev=.055+.9*fr;}
+ else if(vM<2.5){k=1;K*=.93+.1*gn(p.xz*70.+p.y*53.);}   // gold leaf
  else if(vM<3.5){   // walnut, polished: long grain, flecks, a slow figure across it
-  vec2 q=abs(n.x)>.5?p.zy:abs(n.y)>.5?p.zx:p.xy;if(vT.x>.5)q=q.yx;q.x+=vC.r*40.;float a=q.x*24.+gn(vec2(q.x*4.,q.y*.9))*7.+gn(q*vec2(11.,1.6))*2.2,rg=.5+.5*sin(a),px=clamp(1.-wA*60.,0.,1.),fi=gn(q*vec2(230.,6.)),fg=gn(vec2(q.x*2.,q.y*7.)+rg*.6);
+  q=abs(n.x)>.5?p.zy:abs(n.y)>.5?p.zx:p.xy;if(vT.x>.5)q=q.yx;q.x+=vC.r*40.;float a=q.x*24.+gn(vec2(q.x*4.,q.y*.9))*7.+gn(q*vec2(11.,1.6))*2.2,rg=.5+.5*sin(a),px=clamp(1.-wA*60.,0.,1.),fi=gn(q*vec2(230.,6.)),fg=gn(vec2(q.x*2.,q.y*7.)+rg*.6);
   K*=(.62+.55*rg*(.4+.6*px)+.34*(fi-.5)*px)*(.8+.42*fg);sp=.22;sh=70.;ev=.022+.42*fr;ro=.25;}
  else if(vM<6.5){   // the silk: one green, its flowers woven so they catch the light differently from the ground
-  float m=texture(uDa,vT).r*.86,th=clamp(1.-wA*260.,0.,1.);K=mix(vec3(.0085,.048,.032),vec3(.015,.080,.052),m)*(1.+.35*(gn(vec2(p.z+p.x,p.y*1.)*vec2(900.,60.))-.5)*th);vec3 A=vec3(0.,1.,0.);lit(p,n,v,0.,li,s2);
-  vec3 L=normalize(vec3(-s*3.4,2.6,(p.z<8.?4.6:11.4)-p.z)),h=normalize(L+v);float an=dot(h,mix(vec3(0.,0.,1.),A,m)),sn=sqrt(max(1.-an*an,0.));c=K*li+(vec3(.05,.17,.115)*(.35+.65*m))*pow(sn,26.)*max(dot(n,h),0.)*(.5+li*.35);
-  float ds=min(abs(abs(abs(p.z-8.)-5.1)-1.25),min(p.y-1.2,3.9-p.y));c*=1.-.42*exp(-max(ds,0.)*13.);o=fin(c,0.);return;}
+  k=2;m=texture(uDa,vT).r*.86;float th=clamp(1.-wA*260.,0.,1.);K=mix(vec3(.0085,.048,.032),vec3(.015,.080,.052),m)*(1.+.35*(gn(vec2(p.z+p.x,p.y)*vec2(900.,60.))-.5)*th);sh=0.;}
  else if(vM<7.5){   // the carpet: wool, cut to a soft pile
-  vec2 uv=vec2(p.x/2.7,p.z/5.33333);vec3 T=texture(uCa,uv).rgb;float fd=clamp(1.-wA*150.,0.,1.),h1=gn(p.xz*430.),h2=gn(p.xz*170.+7.);K=T*mix(1.,.66+.68*h1,fd)*mix(1.,.84+.32*h2,fd)*(.90+.2*gn(p.xz*vec2(2.3,.8)))*(.94+.12*gn(p.xz*17.));
-  if(fd>.01){float g=dot(T-texture(uCa,uv+vec2(.0016,.0016)).rgb,vec3(.5));nn=normalize(n+vec3(h1-.5,0.,gn(p.xz*430.+31.)-.5)*.5*fd+vec3(g,0.,g)*2.2*fd);}
-  lit(p,nn,v,0.,li,s2);ao=1.-.25*exp(-(2.7-ax)*22.);c=K*li*1.06+(K*.9+.012)*pow(1.-nv,3.2)*li*.9;c*=ao;o=fin(c,0.);return;}
- else if(vM<8.5){K=bianco(vT.x+vT.y>0.?vT:(abs(n.y)>.6?p.xz:abs(n.x)>.6?p.zy:p.xy),floor(vC.x*20.));sp=.3;sh=90.;ev=.035+.7*fr;ro=.1;}
+  k=3;sh=0.;vec2 uv=vec2(p.x/2.7,p.z/5.33333);T=texture(uCa,uv).rgb;float fd=clamp(1.-wA*150.,0.,1.),h1=gn(p.xz*430.),h2=gn(p.xz*170.+7.);K=T*mix(1.,.66+.68*h1,fd)*mix(1.,.84+.32*h2,fd)*(.90+.2*gn(p.xz*vec2(2.3,.8)))*(.94+.12*gn(p.xz*17.));
+  float g=dot(T-texture(uCa,uv+vec2(.0016,.0016)).rgb,vec3(.5));nn=normalize(n+vec3(h1-.5,0.,gn(p.xz*430.+31.)-.5)*.5*fd+vec3(g,0.,g)*2.2*fd);}
+ else if(vM<8.5){K=bianco(q,floor(vC.x*20.));sp=.3;sh=90.;ev=.035+.7*fr;ro=.1;}
  else if(vM<9.5){K*=.93+.12*gn(p.xz*9.+p.y*7.);sp=.06;sh=14.;}   // painted plaster
  else if(vM<11.5){sp=.45;sh=130.;ev=p.y>4.4?.05+.16*fr:.06+.85*fr;ro=.05;}   // lacquer, glaze (its own colour)
- else if(vM<12.5){float br;K=inlay(p.xz,br);sp=.4;sh=190.;ev=.075+.92*fr;if(br>.02){vec3 g=GO*(env(p,rf,.15,false)*1.2+.16);lit(p,n,v,80.,li,s2);vec3 e=env(p,rf,0.,uLo<.5);float a2=1.-.5*exp(-(3.8-ax)*5.);c=mix(K*li*a2+s2*sp+e*ev,g*a2+s2*GO,br);o=fin(c,0.);return;}ao=1.-.5*exp(-max(3.8-ax,abs(abs(p.z-8.)-3.)<.1?.0:0.)*5.);}
+ else if(vM<12.5){K=inlay(p.xz,br);sp=.4;sh=190.;ev=.075+.92*fr;ao=1.-.5*exp(-max(3.8-ax,0.)*5.);}
  else if(vM<13.5){   // a row of gilded beads
-  mt=true;float w=vC.r,k=vT.x/w;vec2 q=vec2(fract(k)*2.-1.,vT.y*2.-1.);vec3 dx=dFdx(p),dy=dFdy(p);vec2 gx=dFdx(vT),gy=dFdy(vT);vec3 b2=cross(dy,n),b1=cross(n,dx);float dt=dot(dx,b2);vec3 Tx=normalize((b2*gx.x+b1*gy.x)*sign(dt)+1e-9),Ty=normalize((b2*gx.y+b1*gy.y)*sign(dt)+1e-9);
-  float r2=dot(q,q),fd=clamp(1.6-(abs(gx.x)+abs(gy.x))/w*2.6,0.,1.),in_=smoothstep(1.04,.92,r2);vec3 bn=normalize(n*sqrt(max(1.-min(r2,.96),.0))+Tx*q.x+Ty*q.y);nn=normalize(mix(n,mix(n,bn,in_),fd));K=GO*mix(.62,mix(.22,1.,in_),fd);rf=reflect(-v,nn);nv=max(dot(nn,v),0.);fr=pow(1.-nv,5.);}
+  k=1;float w=vC.r;vec2 b=vec2(fract(vT.x/w)*2.-1.,vT.y*2.-1.);vec3 dx=dFdx(p),dy=dFdy(p);vec2 gx=dFdx(vT),gy=dFdy(vT);vec3 b2=cross(dy,n),b1=cross(n,dx);float dt=dot(dx,b2);vec3 Tx=normalize((b2*gx.x+b1*gy.x)*sign(dt)+1e-9),Ty=normalize((b2*gx.y+b1*gy.y)*sign(dt)+1e-9);
+  float r2=dot(b,b),fd=clamp(1.6-(abs(gx.x)+abs(gy.x))/w*2.6,0.,1.),in_=smoothstep(1.04,.92,r2);vec3 bn=normalize(n*sqrt(max(1.-min(r2,.96),.0))+Tx*b.x+Ty*b.y);nn=normalize(mix(n,mix(n,bn,in_),fd));K=GO*mix(.62,mix(.22,1.,in_),fd);}
  else if(vM<14.5){float y=vT.y;K=mix(vec3(.9,.80,.62),vec3(.95,.88,.74),y);add=vec3(1.,.62,.28)*y*y*.9;sp=.1;}   // a wax candle, lit through from its flame
- lit(p,nn,v,mt?52.:sh,li,s2);
- // the soft dark in the corners: at the foot of the walls, up under the cornice, behind the columns
+ // then the light on it, and what it reflects
+ vec3 rf=reflect(-v,nn);if(k==1){sh=52.;fr=pow(1.-max(dot(nn,v),0.),5.);}lit(p,nn,v,sh,li,s2);
+ float far=k==1?clamp(wA*20.-.2,0.,.75):.1;vec3 e=vec3(0.),g=vec3(0.);if(ev>0.)e=env(p,rf,ro,br<.02&&vM>11.5&&uLo<.5);if(k==1||k==4||br>.02)g=envG(p,k==4?refract(-v,n,.72):rf,far);
+ if(k==4){   // each face throws back a different bit of the room, some of it split into colours
+  vec3 hue=.5+.5*cos(6.283*(id+vec3(0.,.33,.67)));float tw=pow(max(sin(id*50.+dot(v,vec3(23.,31.,17.))*1.7+uNow*.6*(id-.5)),0.),14.);c=(e*(.35+.65*fr)+g*.5)*vec3(.95,.98,1.)+s2*.5+mix(vec3(1.,.93,.8),hue*1.5,.35)*tw*1.5+.035;o=fin(c,.05*tw);return;}
+ if(k==3){ao=1.-.25*exp(-(2.7-ax)*22.);c=(K*li*1.06+(K*.9+.012)*pow(1.-nv,3.2)*li*.9)*ao;o=fin(c,0.);return;}
+ if(k==2){vec3 L=normalize(vec3(-s*3.4,2.6,(p.z<8.?4.6:11.4)-p.z)),h=normalize(L+v);float an=dot(h,mix(vec3(0.,0.,1.),vec3(0.,1.,0.),m)),sn=sqrt(max(1.-an*an,0.));c=K*li+(vec3(.05,.17,.115)*(.35+.65*m))*pow(sn,26.)*max(dot(n,h),0.)*(.5+li*.35);
+  float ds=min(abs(abs(abs(p.z-8.)-5.1)-1.25),min(p.y-1.2,3.9-p.y));c*=1.-.42*exp(-max(ds,0.)*13.);o=fin(c,0.);return;}
+ // the soft dark in the corners: at the foot of the walls, up under the cornice, behind the columns, down in the coffers
  if(p.y>4.44){float rr=length(vec2(p.x,p.y-4.4))-3.7;ao*=1.-.42*smoothstep(.0,.13,rr);if(vM>10.5&&vM<11.5)ao*=1.25;}
- if(p.y<4.4){ao*=1.-.38*exp(-max(p.y-.02,0.)*5.)*step(.5,1.-abs(n.y));if(ax>3.3)ao*=mix(.45,1.,smoothstep(-.95,.25,-n.x*s))*(1.-.35*exp(-abs(abs(abs(p.z-8.)-5.1)-1.7)*7.)*smoothstep(3.6,3.76,ax));}
- if(mt){float far=clamp(wA*20.-.2,0.,.75);vec3 e=envG(p,rf,far);s2*=1.-far*.6;c=K*(li*.24+e*1.5+s2*1.1)*ao+K*fr*.2*li;}
- else c=(K*li+add)*ao+min(s2,vec3(2.))*sp*ao+env(p,rf,ro,vM>11.5&&uLo<.5)*ev*mix(1.,ao,.5);
+ else{ao*=1.-.38*exp(-max(p.y-.02,0.)*5.)*step(.5,1.-abs(n.y));if(ax>3.3)ao*=mix(.45,1.,smoothstep(-.95,.25,-n.x*s))*(1.-.35*exp(-abs(abs(abs(p.z-8.)-5.1)-1.7)*7.)*smoothstep(3.6,3.76,ax));}
+ if(k==1)c=K*(li*.24+g*1.5+s2*(1.1-far*.66))*ao+K*fr*.2*li;
+ else{c=(K*li+add)*ao+min(s2,vec3(2.))*sp*ao+e*ev*mix(1.,ao,.5);if(br>.02)c=mix(c,GO*(g*1.5+li*.2+s2)*ao,br);}
  o=fin(c,0.);}`);
 }
 // the carpet and the silk, painted once. The carpet: half its width (the other half its mirror) by a third of its length, the pattern meeting
@@ -26390,7 +26401,7 @@ function* crBuildE() {
     const nb = 32; for (let k = 0; k < nb; k++) { const a = (k + .5) / nb * Math.PI, c = Math.cos(a), s = Math.sin(a); rose(v, p => { const q = VP3(a, 0, -.084 - p[2]); return [q[0] - s * p[0], q[1] + c * p[0], q[2] - p[1]]; }, k % 2 ? .07 : .045, 6, GO, 2, coarse ? 2 : 3); } B.rib = gdVAO(v); }
   yield;
   // ---- a column: green marble on a white foot, its head two rows of gilded acanthus under four scrolls ----
-  { const v = [], e = .25, sg2 = N(36); sq(v, 0, 0, 0, [[.385, .02], [.385, .17, 8, vd(6)], [.375, .185, 8, vd(6)], [.34, .19, 2]]); turn(v, [[.345, .19], [.35, .205, 2], [.345, .215, 2], [.35, .235, 8, vd(6)], [.352, .262, 8, vd(6)], [.342, .288, 8, vd(6)], [.318, .30, 8, vd(6)], [.305, .305, 2], [.30, .32, 2], [.284, .335, 8, vd(6)], [.278, .355, 8, vd(6)], [.284, .372, 8, vd(6)], [.296, .38, 2], [.303, .395, 2], [.296, .41, 2], [.278, .42, 2], [.262, .425, 2], [e + .004, .45, 2]], sg2);
+  { const v = [], e = .25, sg2 = N(36); sq(v, 0, 0, 0, [[.385, .02], [.385, .17, 8, vd(6)], [.375, .185, 8, vd(6)], [.36, .19, 8, vd(6)], [.22, .19, 8, vd(6)]]); turn(v, [[.345, .19], [.35, .205, 2], [.345, .215, 2], [.35, .235, 8, vd(6)], [.352, .262, 8, vd(6)], [.342, .288, 8, vd(6)], [.318, .30, 8, vd(6)], [.305, .305, 2], [.30, .32, 2], [.284, .335, 8, vd(6)], [.278, .355, 8, vd(6)], [.284, .372, 8, vd(6)], [.296, .38, 2], [.303, .395, 2], [.296, .41, 2], [.278, .42, 2], [.262, .425, 2], [e + .004, .45, 2]], sg2);
     { const s0 = v.length; surf(v, (u, t) => { const a = -u * TAU, r = e * (1 - .13 * t * t + .012 * Math.sin(t * 3.14)); return [Math.cos(a) * r, .45 + t * 2.95, Math.sin(a) * r]; }, sg2, N(8), vd(1), 1, null); for (let i = s0; i < v.length; i += 13) { const a = Math.atan2(v[i + 2], v[i]); v[i + 11] = Math.abs(a) * e * 1.6 + 3; v[i + 12] = v[i + 1] * .8 + 2; } }
     turn(v, [[.218, 3.36], [.23, 3.37, 2], [.243, 3.385, 2], [.23, 3.40, 2], [.216, 3.41, 2], [.212, 3.43, 2, CR_GD], [.212, 3.70, 2, CR_GD], [.225, 3.80, 2, CR_GD], [.262, 3.875, 2, CR_GD], [.268, 3.885, 2]], sg2);
     for (let k = 0; k < 8; k++) acan(v, .213, 3.41, .23, .092, (k + .5) / 8 * TAU, .085, GO, coarse ? 4 : 6, coarse ? 6 : 9); for (let k = 0; k < 8; k++) acan(v, .214, 3.42, .385, .10, k / 8 * TAU, .10, [.94, .58, .19], coarse ? 4 : 6, coarse ? 6 : 9);
