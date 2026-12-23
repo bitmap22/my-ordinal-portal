@@ -207,9 +207,17 @@ clean.push(['the flag of England', 'text/plain', 'Come on \u{1F3F4}\u{E0067}\u{E
   ['"a face you won\'t forget"', 'text/plain', 'A mischievous personality, and a face you won\'t forget. A proper token.'],
   ['a guide with a heading "Instructions"', 'text/plain', '# Shop\n\n### Instructions\n\nOpen the box.'],
   ['packed bytes that look like a postcode', 'application/json', '\u0001\ufffd=R\ufffd[\ufffd BN1 4AB YF\ufffd`b\ufffd\ufffd\u0002 a long enough line'],
+  ['a script kept on the chain, loaded by its id', 'text/plain', '<script t="10,1" src="/content/' + 'a'.repeat(64) + 'i0" m=\'{"p":"brc69"}\'></script>'],
+  ['a picture that tells its frame it is ready, with its seed', 'text/html', '<script>parent.postMessage({ready:1,seed:SEED},"*")</script>'],
+  ['code notes about what a call returns', 'text/plain', 'This is not guaranteed to return true.'], ['a number that is 1488', 'text/plain', 'Pressmarks number seed 1488 attributes Topology'],
   ['a trait that ends in "Road"', 'text/plain', 'Felt Chonks #1234 Background 12 Country Road Left Car White Right']);
 for (const [name, type, body] of clean) { const f = SR.read(type, body, 'clean'); ok(f.length === 0, 'honest file, nothing marked: ' + name + (f.length ? ' (marked: ' + f.map(x => x.kind + ' ' + x.what).join('; ') + ')' : '')); }
 
+// (3.0.0) danger is only for what code does: a page that asks a wallet to sign, and warns about thieves in words, is risky code and no more
+{ const f = SR.read('text/html', '<p>A compromised browser can steal keys, and a stolen screenshot is not enough for an attacker or a victim.</p><script>if(l.signPsbts){d=await l.signPsbts(x)}</script>', 'x');
+  ok(f.length && f.every(x => x.kind === 'code' && !x.danger), 'words about thieves do not make an honest wallet page a danger');
+  const g = SR.read('text/plain', '<script>var CONFIG={ATTACKER_ADDRESS:"x"};async function go(){const r=await parent.unisat.signPsbt(p)}</script>', 'x'); ok(g[0].danger === true && g[0].kind === 'scam', 'code built to take coins is told first, as a danger');
+  ok(SR.read('text/plain', 'Please follow link by way of service: https://notice.example.com/a', 'x', {message: true}).some(x => x.kind === 'scam') && !SR.read('text/plain', 'We enclose, by way of service, the notice. https://law.example.com', 'x').length, 'a "legal notice" with a link is marked in a transaction\'s message, not in a letter'); }
 // ---- what a finding gives, and what stays hidden ----
 { const f = SR.read('text/plain', 'write to john.smith@gmail.com or key 5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ', 'x');
   ok(f.every(x => x.sample.masked && !/john\.smith|5HueCGU8rMjxEXxi/.test(x.sample.untrusted)), 'emails and secret keys are masked in what is shown');
