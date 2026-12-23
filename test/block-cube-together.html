@@ -108,7 +108,7 @@ button.sm{padding:6px 9px 5px;font-size:13px}
 .plist .who{flex:1;min-width:0;display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;row-gap:3px}   /* (21 Nov 2026: the longer #tag goes under the name when there isn't room beside it, so the name is never cut short) */
 .plist .nm{font:700 17px/1.15 var(--cond);letter-spacing:.02em;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .plist .tag{font:600 12px/1 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--m-hi);flex:0 0 auto}
-.plist .st{font:600 13px/1.2 var(--cond);letter-spacing:.1em;text-transform:uppercase;color:var(--m-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plist .st{font:600 13px/1.2 var(--cond);letter-spacing:.1em;text-transform:uppercase;color:var(--m-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 .plist li.on .st.where{color:var(--m-go)}
 .plist .frt{color:var(--m-go)}
 .plist button{flex:0 0 auto;padding:6px 9px 5px;font-size:13px}
@@ -1605,24 +1605,25 @@ let whereAt = 0; function crewWhere() { if (Date.now() - whereAt < 1000) return;
 // the strip across the top: player 1 to 6 in the order they came (the host first), the block each one's room is, who is talking.
 // Tap someone in another room to go to them.
 const GLOWS = [['#27e1ff', '#ff2fb4', '#ffa21a'], ['#ff2fb4', '#7dff4a', '#ff7a18'], ['#f7931a', '#27e1ff', '#b06bff'], ['#ff2d55', '#ffd23f', '#9fe8ff']];
-let topAt = 0;
+let topAt = 0, crewOver = false;   // (crewOver: on a phone, something of the game's own fills the screen: see crewRoom)
 // on a phone at the cube itself (not in a room): the card and the crew's buttons step aside; the people button brings them back
-function atCubeUi() { const m = voice.st[ME], at = matchMedia('(max-width:760px)').matches && $('lobby').hidden && (net.on || soloOn) && !(m && (m.in || inPaintSt(m))); document.body.classList.toggle('atcube', at); if (!at && !inPaint && !document.body.classList.contains('tuck')) document.body.classList.remove('peek'); $('peekb').setAttribute('aria-pressed', String(document.body.classList.contains('peek'))); }
+function atCubeUi() { const m = voice.st[ME], at = matchMedia('(max-width:760px)').matches && $('lobby').hidden && (net.on || soloOn) && (crewOver || !(m && (m.in || inPaintSt(m)))); document.body.classList.toggle('atcube', at); if (!at && !inPaint && !document.body.classList.contains('tuck')) document.body.classList.remove('peek'); $('peekb').setAttribute('aria-pressed', String(document.body.classList.contains('peek'))); }
 $('peekb').onclick = () => { document.body.classList.toggle('peek'); atCubeUi(); };
 // (23 Dec 2026) on a computer: where the crew's strip, Friends and the people button stand, so that they never cover the game's own
 // buttons, blocks, cards or pictures. Measured from the game itself, so a button added to the game later is left clear too
 const CREW_TILE = 92;
 function crewRoom() {
   const B = document.body, on = $('lobby').hidden && !inPaint && (net.on || soloOn) && !matchMedia('(max-width:760px)').matches; let G = null;
-  if (on) try { G = frame.contentDocument; } catch (e) {}
+  try { G = frame.contentDocument; } catch (e) {}
+  const at = (x, y) => { try { return G.elementFromPoint(x, y); } catch (e) { return null; } };
+  // something of the game's own fills the screen (VIEW BIG, the map, swipe view, a hologram)
+  const full = () => { let e = at(innerWidth / 2, 40); while (e && e !== G.body && e.parentElement && e.parentElement !== G.body) e = e.parentElement; if (!e || e === G.body || e.tagName === 'CANVAS') return false; const q = e.getBoundingClientRect(); return q.width > innerWidth * .9 && q.height > innerHeight * .9; };
+  if (!on) { const o = !!(G && G.body && $('lobby').hidden && !inPaint && (net.on || soloOn) && G.body.classList.contains('room') && full()); if (o !== crewOver) { crewOver = o; B.classList.remove('peek'); atCubeUi(); } G = null; } else crewOver = false;
   if (!G || !G.body || !G.getElementById('tools')) { if (B.classList.contains('tuck')) { B.classList.remove('tuck'); if (!inPaint) B.classList.remove('peek'); } return; }
-  const W = innerWidth, H = innerHeight, at = (x, y) => { try { return G.elementFromPoint(x, y); } catch (e) { return null; } };
+  const W = innerWidth, H = innerHeight, over = full();
   const box = e => { if (!e) return null; const r = e.getBoundingClientRect(); if (!r.width || !r.height || r.top > 70 || r.bottom < 0) return null; const t = at(r.left + r.width / 2, r.top + r.height / 2); return t && (t === e || e.contains(t)) ? r : null; };
   const L = ['th', 'ti', 'tm', 'pt'].map(i => box(G.getElementById(i))).filter(Boolean), R = [...G.querySelectorAll('#tools > *, #fb')].map(box).filter(Boolean);
   const l = L.length ? Math.max(...L.map(r => r.right)) : 0, r = R.length ? Math.min(...R.map(r => r.left)) : W, re = R.length ? Math.max(...R.map(r => r.right)) : W - 18;
-  // something of the game's own fills the screen (VIEW BIG, the map, swipe view, a hologram)
-  let e = at(W / 2, 40), over = false; while (e && e !== G.body && e.parentElement && e.parentElement !== G.body) e = e.parentElement;
-  if (e && e !== G.body && e.tagName !== 'CANVAS') { const q = e.getBoundingClientRect(); over = q.width > W * .9 && q.height > H * .9; }
   const fw = ($('frpill').offsetWidth || 72) + 8, need = 6 * CREW_TILE + 30, wide = Math.max(l, W - r + fw) + 12, slim = Math.max(l, W - r) + 12;
   const tuck = !G.body.classList.contains('room') || over || H < 560 || W - 2 * slim < need;
   const V = {};
