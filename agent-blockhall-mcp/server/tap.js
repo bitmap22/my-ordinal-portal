@@ -105,5 +105,12 @@
     else add('from', 'the account that made it, once it has moved this inscription');
     return R;
   }
-  return {VERSION, NOTE, START: AT.first, read, word, say, amount: comma, sum};
+  // the same in one line, for the agent tool and lists: what it pays, how much, and to whom
+  function line(m) {
+    const L = say(m), P = m.pays || []; if (!L.length) return '';
+    if (P.length === 1) return L[0][1] + ' to ' + P[0].to;
+    if (P.length) return L[0][1] + (m.sums.length <= 3 ? ', ' + m.sums.map(s => comma(s.amount) + ' ' + s.token).join(' and ') + ' in all' : ', in ' + m.sums.length + ' tokens');
+    return L[0][1];
+  }
+  return {VERSION, NOTE, START: AT.first, read, word, say, line, amount: comma, sum};
 });

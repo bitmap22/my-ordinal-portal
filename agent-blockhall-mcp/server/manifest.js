@@ -11,7 +11,7 @@
   else root.BlockManifest = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   const U8D = new TextDecoder('utf-8'), L1D = new TextDecoder('latin1'), U8F = new TextDecoder('utf-8', {fatal: true});
 
   /* ---------- SHA-256 (for each transaction's id and the block's hash, worked out from the bytes themselves) ---------- */
@@ -217,6 +217,7 @@
   const hex = u => Array.from(u, b => b.toString(16).padStart(2, '0')).join('');
   const s = (v, n) => String(v == null ? '' : v).slice(0, n);
   const amt = o => o.amt != null ? s(o.amt, 40) : o.max != null ? s(o.max, 40) : null;
+  const TPR = () => { try { return typeof module === 'object' && module.exports ? require('./tap.js') : (typeof self !== 'undefined' && self.TapRead) || null; } catch (e) { return null; } };   // (23 Dec 2026: TAP payouts in words)
   // a token: its protocol is this reader's word; everything written in the transaction itself goes under "untrusted"
   // (22 Nov 2026) SRC-101 names, stored the Stamps way (github.com/stampchain-io/stamps_sdk docs/src101specs.md): in bare multisig from 870,652, in P2WSH from 940,000
   // (the Stamps indexer's own start blocks). The names are written in base64; read here as their letters. Whether a name is owned, paid for or in date needs the indexer.
@@ -385,8 +386,12 @@
                   const tick = s(o.tick || (items[0] && items[0].tick), 16);
                   if (/^dmt-/i.test(String(o.op || '')) && h >= 817705) set(TF.dmt);
                   if (isNat(tick) || items.some(x => x && isNat(x.tick))) r.nat = true;
+                  const TP = TPR(), tp = TP ? TP.read(o, h) : null; if (tp && tp.nat) r.nat = true;   // (a payout, a signer or a signed step: what it asks for, in words)
                   if (r.nat && /^dmt-mint$/i.test(String(o.op || '')) && h >= 885588) r.natNotCounted = 'from block 885,588 TAP does not count NAT mints: NAT comes from each block\'s reward';
                   if (h >= 954543 && /^token-trade$/i.test(String(o.op || ''))) r.tapNotCounted = 'from block 954,543 TAP takes no more trades (new, filled or cancelled)';
+                  if (!r.token && tp) { const S1 = tp.sums && tp.sums.length === 1 ? tp.sums[0] : null, P = tp.pays || [];
+                    r.token = tok(r.nat ? 'TAP · NAT' : 'TAP', {tick: S1 ? s(S1.token, 32) : null, op: s(o.op, 16), amount: S1 ? S1.amount : null, does: s(TP.line(tp), 300), payments: P.length ? P.slice(0, 500) : null, signer: tp.signer || null},
+                      Object.assign({kind: tp.type}, P.length > 1 ? {payments: P.length, addresses: tp.people} : {}, P.length > 500 ? {paymentsNotListed: P.length - 500} : {}, tp.unread ? {paymentsNotReadable: tp.unread} : {})); }
                   if (!r.token) r.token = tok(r.nat ? 'TAP · NAT' : 'TAP', {tick, op: s(o.op, 16), amount: items.length > 1 ? null : items.length ? (items[0].amt != null ? s(items[0].amt, 40) : null) : amt(o)},
                     Object.assign(items.length > 1 ? {items: items.length} : {}, /^dmt-/i.test(String(o.op || '')) && /^\d{1,8}$/.test(String(o.blk || '')) ? {dmtBlock: +o.blk} : {}));
                 }
@@ -583,6 +588,7 @@
         runesEtched: etchTries ? (made ? {made: txs.filter(r => r.rune && r.rune.made).length, tried: etchTries, what: 'etchings against the runes ' + (o.ordSite || 'ordinals.com') + ' says this block made'} : {made: null, tried: etchTries, what: 'not checked: an etching only makes its rune if the name was free (one that chooses no name is given a reserved name, and always makes its rune)'}) : undefined,
         differences: disagree},
       counterparty: txs.some(r => r.token && r.token.protocol === 'Counterparty') ? 'A token whose protocol is Counterparty says what its message asks for, read from the transaction\'s own bytes. Whether Counterparty counted it is for its ledger, which no single block holds. An amount in "units" is of an asset the message does not say splits or not.' : undefined,
+      tap: txs.some(r => r.token && /^TAP/.test(r.token.protocol) && r.token.kind) ? 'A TAP token with a "kind" is a payout, a signer or a signed step: "does" says what it asks for, read from its own words. Whether TAP counted it is for its ledger, which no single block holds.' : undefined,
       sources: {bytes: o.rawSite, transactions: o.summarySite, tags: o.tags ? o.tagSite : null, inscriptions: o.ordIds ? o.ordSite : null},
       items
     };
@@ -595,7 +601,7 @@
     const head = ['block', 'n', 'txid', 'fee_sats', 'vsize', 'fee_rate_sat_vb', 'kinds', 'inscription_ids', 'content_types', 'token_untrusted', 'rune', 'bitmap', 'message_untrusted', 'id_checked', 'size_checked', 'kinds_agree', 'inscriptions_agree'];
     const rows = [head.join(',')];
     for (const it of M.items) {
-      const tu = it.token && it.token.untrusted || {}, tk = it.token ? [it.token.protocol, it.token.op, tu.tick, tu.op, tu.amount, tu.name, tu.does].filter(x => x != null && x !== '').join(' ') : '';
+      const tu = it.token && it.token.untrusted || {}, tk = it.token ? [it.token.protocol, it.token.op, ...(it.token.kind ? [tu.op, tu.does] : [tu.tick, tu.op, tu.amount, tu.name, tu.does])].filter(x => x != null && x !== '').join(' ') : '';
       const rn = it.rune ? [it.rune.etched && ('etched ' + it.rune.etched + (it.rune.reserved ? ' (a reserved name: it chose none)' : '') + (it.rune.made === false ? (it.rune.reserved ? ' (not in the list of runes made)' : ' (name taken: not made)') : '')), it.rune.minted && ('minted ' + it.rune.minted)].filter(Boolean).join('; ') : '';
       rows.push([M.block.height, it.n, it.txid, it.fee, it.vsize, it.feeRate, it.kinds.join('; '), (it.inscriptions || []).map(x => x.id).filter(Boolean).join(' '),
         (it.inscriptions || []).map(x => x.contentType).filter(Boolean).join(' '), tk, rn, it.bitmap, it.message ? it.message.untrusted : '',
