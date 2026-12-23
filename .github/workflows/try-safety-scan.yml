@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        blocks: ['981283,981271,981259,981247,981235,981223,981211,981199,981187,981175,981163,981151', '981282,981270,981258,981246,981234,981222,981210,981198,981186,981174,981162,981150', '981281,981269,981257,981245,981233,981221,981209,981197,981185,981173,981161,981149', '981280,981268,981256,981244,981232,981220,981208,981196,981184,981172,981160,981148', '981279,981267,981255,981243,981231,981219,981207,981195,981183,981171,981159,981147', '981278,981266,981254,981242,981230,981218,981206,981194,981182,981170,981158,981146', '981277,981265,981253,981241,981229,981217,981205,981193,981181,981169,981157,981145', '981276,981264,981252,981240,981228,981216,981204,981192,981180,981168,981156,981144', '981275,981263,981251,981239,981227,981215,981203,981191,981179,981167,981155,981143', '981274,981262,981250,981238,981226,981214,981202,981190,981178,981166,981154,981142', '981273,981261,981249,981237,981225,981213,981201,981189,981177,981165,981153,981141', '981272,981260,981248,981236,981224,981212,981200,981188,981176,981164,981152,981140']
+        blocks: ['981273,981261,981249,981237,981225,981213,981201,981189,981177,981165,981153,981141', '981281,981269,981257,981245,981233,981221,981209,981197,981185,981173,981161,981149']
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -107,3 +107,66 @@ jobs:
       - env:
           CMP: ''
         run: node .github/safety-scan/try-scan.js ${{ matrix.blocks }} 2>&1 | grep -v "Invalid resolution"
+  whole:
+    if: contains(github.event.head_commit.message, '[try:whole]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.due.outputs.go }}
+    steps:
+      - name: Is a scan due?
+        id: due
+        env:
+          IF_DUE: ${{ github.event.inputs.ifDue }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/${GITHUB_REPOSITORY}/commits/safety-scan" --jq .commit.committer.date 2>/dev/null || true)
+          age=999999; [ -n "$last" ] && age=$(( $(date -u +%s) - $(date -u -d "$last" +%s) ))
+          if [ -n "$last" ]; then echo "have=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$IF_DUE" = "yes" ] && [ "$age" -lt 3000 ]; then echo "go=false" >> "$GITHUB_OUTPUT"; echo "The last scan was $((age / 60)) minutes ago: nothing to do."
+          else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.due.outputs.go == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.due.outputs.go == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .github/safety-scan/package-lock.json
+      - name: Get the picture checker
+        if: steps.due.outputs.go == 'true'
+        run: |
+          # (5 Dec 2026) install scripts off: the packages (pinned in the lock file, each checked against its fingerprint) are only unpacked, none runs anything while it installs
+          # (23 Dec 2026) a download that hangs is stopped after 4 minutes and asked for again, so it can't hold up the scan
+          cd .github/safety-scan; for i in 1 2 3; do timeout 240 npm ci --ignore-scripts --no-audit --no-fund && break; [ $i -lt 3 ] || exit 1; done
+          command -v ffmpeg >/dev/null || timeout 300 sudo sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg' || echo "No ffmpeg this time: films count as not looked at."
+      # (23 Dec 2026, 3.0.0) the second, sharper picture checker (AdamCodd/vit-base-nsfw-detector, Apache-2.0): one file, fetched once from its own
+      # page at one exact version, checked against its fingerprint and kept in GitHub's cache. Without it the scan still runs, with the first checker alone
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.due.outputs.go == 'true'
+        continue-on-error: true
+        with:
+          path: .github/safety-scan/second-look.onnx
+          key: second-look-432763a6899e
+      - name: Get the second picture checker
+        if: steps.due.outputs.go == 'true'
+        run: |
+          cd .github/safety-scan; F=second-look.onnx; SUM=432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404
+          [ -f $F ] || curl -sSfL --retry 3 --max-time 300 -o $F https://huggingface.co/AdamCodd/vit-base-nsfw-detector/resolve/8587de998f441aac03fdd57a85d2e4cb808c7d64/onnx/model_quantized.onnx || echo "It did not come: the first checker decides alone this time."
+          if [ -f $F ]; then echo "$SUM  $F" | sha256sum -c - || rm -f $F; fi
+      - name: Get the last scan (to read only)
+        if: steps.due.outputs.go == 'true'
+        run: |
+          mkdir -p data
+          if git fetch -q --depth=1 origin safety-scan; then git archive FETCH_HEAD | tar -x -C data
+          elif [ "${{ steps.due.outputs.have }}" = "true" ]; then echo "Couldn't read the last scan, so nothing is scanned or saved this time."; exit 1; fi
+          ls data
+      - name: Scan Bitcoin
+        if: steps.due.outputs.go == 'true'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: SS_PER_RUN=9 node .github/safety-scan/scan.js btc data; ls -la data/btc; jq 'del(.kinds,.blocks)' data/btc/index.json; jq -c '.blocks[0:10]' data/btc/index.json; H=$(jq '.blocks[0].height' data/btc/index.json); jq -c 'del(.found)' data/btc/blocks/$H.json; jq '.v, (.files|length)' data/btc/others.json
