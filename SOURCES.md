@@ -29,7 +29,7 @@ Removed because their terms don't allow this use, or don't clearly allow it:
 
 - Kraken, Gemini, Coinbase, Bitstamp and Blockchain.com (blockchain.info): bitcoin prices
 - stampchain.io: Stamp numbers, SRC-20 totals, SRC-721 pictures and SRC-101 names (no longer shown)
-- api.counterparty.io: Counterparty details (no longer shown)
+- api.counterparty.io: whether Counterparty counted a message, and its totals (no longer shown). What a message asks for is read from the block's own bytes since 23 December 2026
 - Ordinals Wallet, ord.xverse.app, OrdinalsBot and ordiscan.com (as a data source): back-up ord sites
 - mempool.emzy.de, mempool.ninja and mempool.bitaroo.net: copies of mempool.space
 - Blockchair, BlockCypher, BitPay's Bitcore and 3xpl: back-up explorers

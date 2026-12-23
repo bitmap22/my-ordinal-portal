@@ -98,7 +98,7 @@
     if (h < AT.first || !T.ins.length || T.ins[0].id.every(v => !v)) return null;
     return h < AT.scrambled ? oldMessage(T, h) : newMessage(T, h);
   }
-  const KEYL = 1600;   // (as many scrambled bytes as any one output holds: a stamp's three keys, or an OP_RETURN before its size was let go; made longer when asked)
+  const KEYL = 80;   // (as many bytes as most outputs hold; made longer when one holds more)
   function keyOf(T) { const key = T.ins[0].id.slice().reverse(); let s = stream(key, KEYL); return b => { if (b.length > s.length) s = stream(key, b.length); const o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b[i] ^ s[i]; return o; }; }
   // 2014, until block 333,500: written plainly, in an OP_RETURN or in the second key of a 1-of-2; or (from 293,000) scrambled inside addresses
   function oldMessage(T, h) {
