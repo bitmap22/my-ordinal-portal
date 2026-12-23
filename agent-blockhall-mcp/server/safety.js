@@ -32,7 +32,7 @@
   const KINDS = [
     {key: 'adult', name: 'May be adult', symbol: '🔞', colour: '#e5484d', says: 'a picture or film that may show nudity, or sexually explicit words (18+)', by: 'looking'},
     {key: 'flash', name: 'May flash', symbol: '⚡', colour: '#ffc53d', says: 'a moving picture or film that flashes more than 3 times a second (a seizure risk for some people)', by: 'looking'},
-    {key: 'scam', name: 'May be a scam', symbol: '🎣', colour: '#e93d82', says: 'asks for your secret words or keys, offers free coins, rushes you, looks like a wallet login, or uses a look-alike web address', by: 'reading'},
+    {key: 'scam', name: 'May be a scam', symbol: '🎣', colour: '#e93d82', says: 'asks for your secret words or keys, offers free coins, rushes you, looks like a wallet login, uses a look-alike web address, or is built to take coins from a wallet', by: 'reading'},
     {key: 'agent', name: 'Agent trap', symbol: '🤖', colour: '#9e6cf2', says: 'words or code that try to give AI agents orders, or hide instructions for them', by: 'reading'},
     {key: 'code', name: 'Risky code', symbol: '⚠️', colour: '#f5a524', says: 'asks a wallet to sign or pay, loads from outside the chain, could send data out, tracks you, or could take you to another site', by: 'reading'},
     {key: 'miner', name: 'Miner or phone-killer', symbol: '⛏️', colour: '#12a594', says: 'may secretly mine coins, or is built to freeze or crash a device', by: 'reading'},
@@ -209,9 +209,12 @@
   const AW = t => new RegExp('(^|[^a-z0-9])(' + b64(t) + ')(?=$|[^a-z0-9])', 'gi');
   const ADULT_P = 'ZnJlZSBwb3JufHBvcm4gdmlkZW9zP3xwb3JuIHNpdGVzP3x3YXRjaCBwb3JufHNleCB2aWRlb3M/fG51ZGUgKHBpY3N8cGhvdG9zfGdpcmxzfHdvbWVufHRlZW5zPyl8bmFrZWQgKGdpcmxzfHdvbWVufHBpY3N8cGhvdG9zfHRlZW5zPyl8aG90IChnaXJsc3xzaW5nbGVzKSAoaW4geW91ciBhcmVhfG5lYXIgeW91KXxhZHVsdCAodmlkZW9zP3xjYW1zPyl8ZXNjb3J0IChzZXJ2aWNlfGdpcmxzKXxiYXJlbHkgbGVnYWx8eHh4ICh2aWRlb3M/fHBpY3N8bW92aWVzPyk=', ADULT_S = 'cG9ybnxwb3Jub3xwb3JuaHVifHh2aWRlb3N8eGhhbXN0ZXJ8aGVudGFpfGJsb3dqb2J8Ymxvd2pvYnN8aGFuZGpvYnxoYW5kam9ic3xjdW1zaG90fGN1bXNob3RzfGNyZWFtcGllfGdhbmdiYW5nfGRlZXB0aHJvYXR8YnVra2FrZXxtaWxmfG1pbGZzfGNhbWdpcmx8Y2FtZ2lybHN8bnVkZXN8b25seWZhbnN8YW5hbCBzZXh8b3JhbCBzZXh8c2V4IHRhcGV8c2V4IGNhbXxzZXggY2hhdHxsaXZlIHNleHxtYXN0dXJiYXRlfG1hc3R1cmJhdGluZ3xtYXN0dXJiYXRpb258ZGlsZG98ZmVsbGF0aW98Y3VubmlsaW5ndXN8dGhyZWVzb21lfHVwc2tpcnR8amVyayBvZmZ8amVya2luZyBvZmZ8cnVsZTM0fGZ1dGFuYXJp', ADULT_W = 'eHh4fG5zZnd8cHVzc3l8Y29ja3xjb2Nrc3xkaWNrfGRpY2tzfHRpdHN8Ym9vYnN8aG9ybnl8c2x1dHxzbHV0c3x3aG9yZXx3aG9yZXN8ZnVja3xmdWNraW5nfGZ1Y2tlZHxjdW18bnVkZXxuYWtlZHxzZXh5fGVyb3RpY3xvcmdhc20=';
   function adultWords(t, file, out) {
-    if (t.length < 4) return; const head = t.length > 2e6 ? t.slice(0, 2e6) : t; let score = 0, first = null; const seenW = new Set();
-    for (const [list, pts] of [[ADULT_P, 3], [ADULT_S, 2], [ADULT_W, 1]]) { const g = AW(list); let m, n = 0; while ((m = g.exec(head)) && ++n < 400) { const w = m[2].toLowerCase(); if (seenW.has(w)) continue; seenW.add(w); score += pts; if (!first || pts > first.pts) first = {i: m.index, n: m[0].length, pts}; if (score >= 12) break; } }
-    if (score >= 3 && first) out.push({kind: 'adult', what: 'sexually explicit words', file, line: head.slice(0, first.i).split('\n').length, words: true, sample: {untrusted: cut(head, first.i, first.n)}});
+    if (t.length < 4) return; const head = t.length > 2e6 ? t.slice(0, 2e6) : t, hits = [];
+    for (const [list, pts] of [[ADULT_P, 3], [ADULT_S, 2], [ADULT_W, 1]]) { const g = AW(list); let m, n = 0; while ((m = g.exec(head)) && ++n < 400) hits.push({i: m.index, n: m[0].length, w: m[2].toLowerCase(), pts}); }
+    // (3.0.0: the words must stand near each other: within 1,500 letters. A whole book has "naked" on one page and another such word 200 pages on)
+    hits.sort((x, y) => x.i - y.i); let first = null;
+    for (let a = 0; a < hits.length && !first; a++) { const seenW = new Set(); let score = 0, best = null; for (let b = a; b < hits.length && hits[b].i - hits[a].i <= 1500; b++) { const h = hits[b]; if (seenW.has(h.w)) continue; seenW.add(h.w); score += h.pts; if (!best || h.pts > best.pts) best = h; if (score >= 3) { first = best; break; } } }
+    if (first) out.push({kind: 'adult', what: 'sexually explicit words', file, line: head.slice(0, first.i).split('\n').length, words: true, sample: {untrusted: cut(head, first.i, first.n)}});
   }
 
   // ----- reading -----
