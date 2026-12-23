@@ -4,7 +4,8 @@
    It knows four designs, each written from the locks the chain itself shows (nothing here is copied from anyone's code):
      - Espresso PQSB (SegWit): at rest the chain shows only the lock's fingerprint, so a vault of this kind is seen only when it
        is opened. Read from the openings in blocks 978,456, 978,542 and 978,653, and (its first version) 978,237, 978,245
-       and 978,324.
+       and 978,324. Its newest form (Espresso's "tags over groups", since December 2026) is read from the openings in blocks
+       979,278, 980,725 and 981,138: the same table and signature checks, with a tag for each group of secrets picked.
      - Espresso PQSB (Legacy): its lock is written out in full on the chain, so it is seen from the moment it is made.
        Read from the vault made in block 978,535 (opened in block 978,560).
      - Fireblocks PQB: its lock is written out in full too. Read from the vaults made in blocks 978,393 and 978,560.
@@ -20,7 +21,7 @@
   if (typeof module === 'object' && module.exports) module.exports = make(); else root.QVault = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
 
   // SHA-256, in plain JavaScript (so the same file works in a page, a job and the tool, with nothing to wait for)
   const K = new Uint32Array(64); (function () { let n = 0; for (let c = 2; n < 64; c++) { let p = true; for (let d = 2; d * d <= c; d++) if (c % d === 0) { p = false; break; } if (p) K[n++] = (Math.cbrt(c) % 1) * 4294967296; } })();
@@ -63,6 +64,9 @@
   function pqsbSegwit(script) {
     if (!script || script.length < 600 || script.length > 10000) return null;
     const o = ops(script); if (!o) return null;
+    return pqsbPlain(o) || pqsbTagged(o);
+  }
+  function pqsbPlain(o) {
     let i = 0, hashes = 0;
     while (i < o.length && o[i][1] && o[i][1].length === 20) { hashes++; i++; }   // 1. the table of hashed one-time secrets
     if (hashes < 40) return null;
@@ -92,6 +96,36 @@
     if (sigs < 6) return null;
     if (i + 2 !== o.length || !o[i][1] || o[i][1].length !== 33 || !is(o[i + 1], CS)) return null;   // 5. one ordinary key and signature at the end
     return {design: 'espresso-pqsb-segwit', hashes, hashChecks: checks, signatureChecks: sigs};
+  }
+  // Espresso PQSB (SegWit), its newest form (23 Dec 2026): the table, the signature checks and the ending are the same; the secrets
+  // are picked in groups of two or three, and each group is tied together by a tag, checked first. Every count must agree: a
+  // signature check for each secret picked, and exactly the hashes left over cleared away. As the vaults on the chain write it:
+  //    a group's tag:     (<place> ROLL) twice or three times, 2DUP SUB ABS or 3DUP SUB ADD/SUB, ROLL <place> ROLL RIPEMD160 EQUALVERIFY
+  //    a pick of a group: ROLL <place> PICK HASH160 EQUALVERIFY
+  //    a pick on its own: <place> ROLL ROLL <place> PICK HASH160 EQUALVERIFY
+  function pqsbTagged(o) {
+    const is = (x, c) => !!x && x[0] === c && !x[1], place = x => !!x && (x[1] ? x[1].length >= 1 && x[1].length <= 2 : x[0] === 0 || (x[0] >= 0x51 && x[0] <= 0x60));
+    const line = (at, codes) => codes.every((c, k) => c === -1 ? place(o[at + k]) : is(o[at + k], c));
+    let i = 0, hashes = 0; while (i < o.length && o[i][1] && o[i][1].length === 20) { hashes++; i++; }
+    if (hashes < 40) return null;
+    let tags = 0, picks = 0, due = 0;   // (due: picks a group's tag still owes)
+    for (;;) {
+      if (is(o[i], ROLL)) { if (!due || !line(i, [ROLL, -1, PICK, H160, EQV])) return null; i += 5; due--; picks++; continue; }
+      if (!line(i, [-1, ROLL])) break;
+      if (is(o[i + 2], ROLL)) { if (!line(i + 3, [-1, PICK, H160, EQV])) return null; i += 7; picks++; continue; }
+      let g = 1; while (g < 4 && line(i + 2 * g, [-1, ROLL])) g++;
+      i += 2 * g;
+      if (g === 2 ? !line(i, [0x6e, 0x94, 0x90]) : g !== 3 || !(line(i, [0x6f, 0x94, ADD]) || line(i, [0x6f, 0x94, 0x94]))) return null;
+      if (!line(i + 3, [ROLL, -1, ROLL, RMD, EQV])) return null;
+      i += 8; tags++; due += g;
+    }
+    if (!tags || due || picks < 6) return null;
+    const left = hashes - tags - picks; if (left < 0) return null;
+    for (let k = 0; k < left >> 1; k++) if (!is(o[i++], DROP2)) return null;
+    if (left & 1 && !is(o[i++], 0x75)) return null;
+    for (let n = 0; n < picks; n++) { for (let k = 0; k < GROUP.length; k++) { const x = o[i + k]; if (!x || (GROUP[k] === -1 ? !x[1] || x[1].length !== 1 : x[0] !== GROUP[k] || x[1])) return null; } i += GROUP.length; }
+    if (i + 2 !== o.length || !o[i][1] || o[i][1].length !== 33 || !is(o[i + 1], CS)) return null;
+    return {design: 'espresso-pqsb-segwit', hashes, hashChecks: picks + tags, signatureChecks: picks, tags};
   }
   // StarkWare QSB, as the vaults on the chain write it. The pin: a fixed signature checked against a key the opening brings,
   // then that key's hash checked as a signature. Then two rounds, each: a table of hashed one-time secrets, as many tiny

@@ -53,7 +53,7 @@
    © 2026 bitmap22. All rights reserved. Free to use under this tool's licence (LICENCE, in its folder). */
 'use strict';
 
-const VERSION = '1.37.0';   // (1.37.0, 23 Dec 2026: Safety Read 3.0.0 and Code Read 1.4.0: far fewer false alarms, code built to take coins from a wallet told as danger, and messages in transactions. 1.36.0, 6 Dec 2026: sourceHealth reads GitHub's checks and asks the sites nothing itself, and says whether every call the tools make works (Call Check 1.0.0). 1.35.0, 5 Dec 2026: Quantum Vault Read 1.1.0: StarkWare QSB vaults read, and the first version of Espresso PQSB (SegWit))
+const VERSION = '1.38.0';   // (1.38.0, 23 Dec 2026: Quantum Vault Read 1.2.0 reads Espresso's newest SegWit lock; the Block Manifest reads SRC-20's first weeks, SRC-20 sent to a P2WSH address, only the official Labitbus, TAP trades that no longer count, and ord's odd ones by ord's own rules. 1.37.0, 23 Dec 2026: Safety Read 3.0.0 and Code Read 1.4.0: far fewer false alarms, code built to take coins from a wallet told as danger, and messages in transactions. 1.36.0, 6 Dec 2026: sourceHealth reads GitHub's checks and asks the sites nothing itself, and says whether every call the tools make works (Call Check 1.0.0). 1.35.0, 5 Dec 2026: Quantum Vault Read 1.1.0: StarkWare QSB vaults read, and the first version of Espresso PQSB (SegWit))
 const NAME = 'agent-blockhall';
 const PORTAL = 'https://ordportal.com/';
 const GAME = PORTAL + 'block-cube.html';
