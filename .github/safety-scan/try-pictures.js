@@ -8,7 +8,8 @@ async function get(p, i) { for (let k = 0; k < 6; k++) { const s = SITES[(i + k)
   await tf.setBackend('wasm'); await tf.ready();
   const M = LEAN ? {} : {m2: await nsfw.load('MobileNetV2'), mid: await nsfw.load('MobileNetV2Mid'), inc: await nsfw.load('InceptionV3')}, B = require('./try-blocks.json'), seen = new Set(), rows = []; let n = 0, i = 0;
   const px = {m2: 224, mid: 224, inc: 299};
-  for (const h of B.month.concat(B.old)) {
+  const [sh, of] = (process.env.SHARD || '0/1').split('/').map(Number);
+  for (const h of B.month.concat(B.old).filter((_, q) => q % of === sh)) {
     i++; let X, scan; const bodies = [];
     try { const hash = (await (await get('/api/block-height/' + h, i)).text()).trim(); X = new Uint8Array(await (await get('/api/block/' + hash + '/raw', i)).arrayBuffer()); scan = BM.scanBlock(X, h, {onBody: (n, index, ty, pieces, enc, more) => bodies.push({n, index, ty, pieces, enc, more: more || {}})}); } catch (e) { console.log('block', h, 'not read', String(e.message)); continue; }
     let c = 0;
