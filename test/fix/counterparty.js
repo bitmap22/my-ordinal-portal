@@ -329,7 +329,7 @@
       case 'send': return W(m.what.asset, 'send ' + howMany(m.what));
       case 'multi-send': { const A = [...new Set(m.sends.map(s => s.what.asset))]; return W(A.length === 1 ? A[0] : A.length + ' ASSETS', m.sends.length + (m.sends.length === 1 ? ' send' : ' sends')); }
       case 'sweep': return W('SWEEP', m.balances ? 'moves everything' : 'hands over its assets');
-      case 'order': return W(m.give.asset + '\u2192' + m.get.asset, 'an offer to trade');
+      case 'order': return W(m.give.asset + '\u2192' + m.get.asset, m.get.splits ? 'asks ' + amount(m.get) : m.give.splits ? 'pays ' + amount(m.give) : 'an offer to trade');
       case 'btcpay': return W(btc(m.pays), 'pays for a trade');
       case 'dispenser': return W(m.what.asset, m.state === 'open' ? 'dispenser' + (m.oracle ? '' : ' \u00b7 ' + btc(m.price)) : m.state === 'close' ? 'closes its dispenser' : 'dispenser');
       case 'dispense': return W(btc(m.pays), 'buys from a dispenser');
@@ -397,9 +397,9 @@
       case 'pool-withdraw': what('takes a share out of the trading pool of ' + N(m.pool[0].asset) + ' and ' + N(m.pool[1].asset)); add('at least', A(m.pool[0]) + ' \u00b7 ' + A(m.pool[1])); break;
     }
     // (an amount whose whole ones the message does not settle: both readings, never a guess)
-    for (const u of units.slice(0, 2)) add('units', 'that is ' + whole(u.q) + (units.length > 1 ? ' ' + N(u.asset) : '') + ' if ' + N(u.asset) + ' can be split, or ' + comma(u.q) + ' if it comes only in whole ones: this message does not say which');
+    for (const u of units.slice(0, 2)) add('units', 'that is ' + comma(u.q) + ' whole ' + (u.q === '1' ? 'one' : 'ones') + ', or ' + whole(u.q) + ' if ' + N(u.asset) + ' can be split: this message does not say which');
     return R;
   }
-  const NOTE = 'what it asks for, read from its own bytes: whether Counterparty counted it is for its ledger, which is not in the block';
+  const NOTE = 'what it asks for, from its own bytes. Whether Counterparty counted it is not in the block';
   return {VERSION, NOTE, START: AT.first, read, decode, messageOf, readTx, word, say, amount, howMany, addrOf, assetName};
 });
