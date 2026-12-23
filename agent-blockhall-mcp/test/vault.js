@@ -48,6 +48,14 @@ ok('the big lock made in block 978,345 is of no design it knows', d(odd2) === nu
 const sw1Lock = part(OPEN_SW1, (X, T) => { const w = T.ins[0].w, l = w[w.length - 1]; return X.subarray(l[0], l[1]); });
 ok('the first-version SegWit lock from block 978,245', d(sw1Lock, 'witness') === 'espresso-pqsb-segwit' && sw1Lock.length === 2165);
 ok('its numbers', (r => r.hashes === 88 && r.hashChecks === 10 && r.signatureChecks === 10)(V.lockDesign(sw1Lock, 'witness')));
+// the newest SegWit form (Espresso's "tags over groups"): 8 picks from 113 hashes (block 979,278) and 9 from 82 (block 980,725)
+const OPEN_TG = '5060aeebf4f0c853b7df841b303bcb4789609f673b5dad4dd91a57a09cb686f5', VAULT_TG = 'cacab28b47b25218c4e59c171f418faa2adb2d0eac1797c35fa17ea03f3d3994', OPEN_TG9 = '0936aca47625084111003c793bb899538496aa71f3aeb0c7175e82c51ff153ce';
+const lockIn = id => part(id, (X, T) => { const w = T.ins[0].w, l = w[w.length - 1]; return X.subarray(l[0], l[1]); }), tgLock = lockIn(OPEN_TG), tg9Lock = lockIn(OPEN_TG9);
+ok('the newest-form SegWit lock from block 979,278', d(tgLock, 'witness') === 'espresso-pqsb-segwit' && tgLock.length === 2686);
+ok('its numbers', (r => r.hashes === 113 && r.tags === 3 && r.hashChecks === 11 && r.signatureChecks === 8 && r.name === 'Espresso PQSB (SegWit)')(V.lockDesign(tgLock, 'witness')));
+ok('the newest-form SegWit lock from block 980,725', (r => !!r && r.hashes === 82 && r.tags === 3 && r.signatureChecks === 9)(V.lockDesign(tg9Lock, 'witness')) && tg9Lock.length === 2036);
+ok('it is not taken for a written-out one', d(tgLock, 'output') === null && d(tg9Lock, 'output') === null);
+ok('the older SegWit forms say nothing of tags', V.lockDesign(swLock, 'witness').tags === undefined && V.lockDesign(sw1Lock, 'witness').tags === undefined);
 
 // 3. every single-bit change to each real lock: it may only still be read as a vault when the change is inside pushed data
 //    (for the Fireblocks lock: only inside one of its 20-byte hashes, since every other value in it is fixed)
@@ -64,6 +72,8 @@ flips('SegWit lock', swLock, 'witness', 1, 1);
 flips('Fireblocks lock', pqbLock, 'output', 2, 1);
 flips('Espresso Legacy lock', legLock, 'output', 1, 3);
 flips('first-version SegWit lock', sw1Lock, 'witness', 1, 1);
+flips('newest-form SegWit lock (8 picks)', tgLock, 'witness', 1, 1);
+flips('newest-form SegWit lock (9 picks)', tg9Lock, 'witness', 1, 1);
 flips('StarkWare lock (key hashed once)', qsbC, 'output', 1, 5, [roundOneEnd(qsbC), 1]);
 flips('StarkWare lock (key hashed twice)', qsbA, 'output', 1, 5, [roundOneEnd(qsbA), 1]);
 ok('round one of the oldest StarkWare locks ends in CHECKMULTISIG, of the newest in CHECKMULTISIGVERIFY', qsbA[roundOneEnd(qsbA)] === 0xae && qsbB[roundOneEnd(qsbB)] === 0xae && qsbC[roundOneEnd(qsbC)] === 0xae && qsbD[roundOneEnd(qsbD)] === 0xaf);
@@ -74,7 +84,7 @@ ok('a StarkWare lock with one hash taken out, or one pick taken out, is not a va
   const pick = Buffer.from('7a', 'hex'), u = b.indexOf(Buffer.from('a9887a', 'hex')) + 2; let e = b.indexOf(Buffer.from('a988', 'hex'), u) + 2; const less = Buffer.concat([b.subarray(0, u), b.subarray(e)]);
   return h > 1 && u > 2 && e > u && V.lockDesign(cut, 'output') === null && V.lockDesign(less, 'output') === null; })());
 // cut short, added to, or one piece taken out
-for (const [name, l, w] of [['SegWit', swLock, 'witness'], ['Fireblocks', pqbLock, 'output'], ['Legacy', legLock, 'output'], ['first-version SegWit', sw1Lock, 'witness'], ['StarkWare', qsbC, 'output'], ['StarkWare (key hashed twice)', qsbA, 'output']]) {
+for (const [name, l, w] of [['SegWit', swLock, 'witness'], ['Fireblocks', pqbLock, 'output'], ['Legacy', legLock, 'output'], ['first-version SegWit', sw1Lock, 'witness'], ['newest-form SegWit', tgLock, 'witness'], ['newest-form SegWit (9 picks)', tg9Lock, 'witness'], ['StarkWare', qsbC, 'output'], ['StarkWare (key hashed twice)', qsbA, 'output']]) {
   let hit = 0; for (let k = 1; k < l.length; k += 5) if (V.lockDesign(l.subarray(0, k), w)) hit++;
   for (const extra of [[0x51], [0x75], [0x00], [0xac]]) { if (V.lockDesign(Uint8Array.from([...l, ...extra]), w)) hit++; if (V.lockDesign(Uint8Array.from([...extra, ...l]), w)) hit++; }
   ok(name + ' lock cut short or added to is not read as a vault', hit === 0, hit + ' read');
@@ -82,6 +92,9 @@ for (const [name, l, w] of [['SegWit', swLock, 'witness'], ['Fireblocks', pqbLoc
 ok('a SegWit lock with one signature check taken out still has the design\'s shape (9 checks), with five taken out it has not',
   (() => { const g = Buffer.from('7853' + '79ad5379' + '82', 'hex'); const at = Buffer.from(swLock).lastIndexOf(g); const one = Buffer.concat([swLock.subarray(0, at), swLock.subarray(at + 15)]); let five = Buffer.from(swLock); for (let k = 0; k < 5; k++) { const a = five.lastIndexOf(g); five = Buffer.concat([five.subarray(0, a), five.subarray(a + 15)]); }
     const r1 = V.lockDesign(one, 'witness'), r5 = V.lockDesign(five, 'witness'); return !!r1 && r1.signatureChecks === 9 && r5 === null; })());
+ok('a newest-form SegWit lock with one signature check, one hash, one tag or one clearing step taken out is not a vault', (() => {
+  const b = Buffer.from(tgLock), cut = (at, n) => Buffer.concat([b.subarray(0, at), b.subarray(at + n)]), g = b.lastIndexOf(Buffer.from('785379ad537982', 'hex')), tag = b.indexOf(Buffer.from('7a028f007a01777a01737a6f94947a029b007aa688'.slice(2), 'hex')), dr = b.lastIndexOf(Buffer.from('6d6d', 'hex'));
+  return g > 0 && tag > 0 && dr > 0 && [cut(g, 15), cut(0, 21), cut(tag, 20), cut(dr, 1)].every(l => V.lockDesign(l, 'witness') === null); })());
 
 // 4. ordinary locks and junk are never read as a vault
 const multisig = n => Buffer.concat([Buffer.from([0x50 + n]), ...Array.from({length: n}, (_, i) => Buffer.concat([Buffer.from([33, 2]), Buffer.alloc(32, i + 1)])), Buffer.from([0x50 + n, 0xae])]);
@@ -124,6 +137,12 @@ ok('something that is not a block is refused', (() => { try { V.scanBlock(new Ui
   const s1 = V.confirm(R3.opened[0], bytes(VAULT_SW1));
   ok('it is proven by its vault\'s fingerprint', s1.proven === true && s1.sats === 40000);
   ok('and not by another output of that transaction', V.confirm(Object.assign({}, R3.opened[0], {spends: {txid: VAULT_SW1, vout: 5}}), bytes(VAULT_SW1)).proven === false); }
+// 5c. the newest-form openings: found in a block, and proven by the vault's fingerprint
+{ const B4 = Uint8Array.from(Buffer.concat([Buffer.alloc(80), Buffer.from([4]), ...[VAULT_SW, VAULT_TG, OPEN_TG, OPEN_TG9].map(id => Buffer.from(FX[id], 'hex'))])), R4 = V.scanBlock(B4);
+  ok('the third block: both newest-form openings, nothing unknown', R4.opened.length === 2 && R4.opened[0].tx === OPEN_TG && R4.opened[0].spends.txid === VAULT_TG && R4.opened[0].spends.vout === 0 && R4.opened[1].tx === OPEN_TG9 && R4.unknown.length === 0 && R4.made.length === 0);
+  const t1 = V.confirm(R4.opened[0], bytes(VAULT_TG));
+  ok('the opening in block 979,278 is proven by its vault\'s fingerprint', t1.proven === true && t1.design === 'espresso-pqsb-segwit' && t1.sats === 1527, JSON.stringify(t1));
+  ok('and not by another vault\'s', V.confirm(R4.opened[1], bytes(VAULT_TG)).proven === false); }
 
 // 6. each opening, checked against the coin it spends
 const c1 = V.confirm(R.opened[0], bytes(VAULT_SW));

@@ -183,7 +183,7 @@
     const t = L1D.decode(rc4(key, catB(chunks))) + (chunks.length > 1 ? '\n' + L1D.decode(catB(chunks.map(c => rc4(key, c)))) : '');
     return /stamp:/i.test(t) ? TF.stamps : t.includes('CNTRPRTY') ? TF.cp : -1;
   }
-  // a Labitbu's control block (4,129 bytes) starts with this shared key (github.com/stutxo/labitbu); all were minted in blocks 908,072 to 908,196
+  // a Labitbu's control block (4,129 bytes) starts with this shared key (github.com/stutxo/labitbu); all 10,000 were minted in blocks 908,072 to 908,196 (the last 160 are the first 160 in block 908,196: the maker's own list)
   const LAB_KEY = '96053db5b18967b5a410326ecca687441579225a6d190f398e2180deec6e429e'.match(/../g).map(h => parseInt(h, 16));
   function words(u) {
     if (u.length < 3) return null;
@@ -224,6 +224,27 @@
   // a content type as written in the inscription, kept only if it looks like one (it is written by whoever inscribed it)
   const ctype = ty => /^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,60}$/.test(ty) ? ty : ty ? 'not a standard type' : '';
 
+  // (23 Dec 2026) one field of an inscription, as ord checks it: true when ord counts the inscription as odd for it (cursed before the
+  // jubilee in block 824,544, vindicated since): a field with no value, a field given twice, a pointer, an even-numbered field ord does
+  // not know, or a number written as an opcode. (A re-inscription is odd too, but only the chain's history tells that)
+  function ordOdd(P, j, seen) {
+    const op = P[j][0], d = P[j][1], n = P[j + 1], num = c => c >= 0x4f && c <= 0x60, key = d && d.length ? Array.from(d).join() : num(op) ? String(op === 0x4f ? 0x81 : op - 0x50) : '';
+    if (!n || n[0] === 0x68 || num(op) || num(n[0]) || seen.has(key)) return true;
+    seen.add(key); return parseInt(key, 10) % 2 === 0;
+  }
+  // a stamp burns its coins: the third key of its multisig outputs is one nobody can have (the Stamps indexer's own list of five)
+  const stampBurnt = mso => mso.some(pk => { const k = pk.length === 3 && pk[2]; if (!k || k.length !== 33) return false; const v = k[1]; return k.subarray(1, 32).every(b => b === v) && (k[32] === v && (k[0] === 2 && (v === 0x22 || v === 2) || k[0] === 3 && (v === 0x33 || v === 3)) || k[0] === 3 && v === 3 && k[32] === 2); });
+  // (23 Dec 2026) an early SRC-20 note inside a Counterparty stamp: its JSON, or null. It counts only when the stamp issues none of its asset
+  // and the asset has only a number for a name (the Stamps indexer's own rule). key: the first input's txid; mso: the multisig outputs' keys
+  function cpSrc20(key, mso) {
+    const msg = [];
+    for (const pk of mso) { if (pk.length < 2) continue; const d = rc4(key, catB(pk.slice(0, -1).map(k => k.subarray(1, k.length - 1)))), b = d.subarray(1, 1 + d[0]); if (L1D.decode(b.subarray(0, 8)) === 'CNTRPRTY') msg.push(b.subarray(8)); }
+    const H = catB(msg), M = L1D.decode(H), at = M.toLowerCase().indexOf('stamp:'), o0 = H[0] === 0 ? 4 : 1; if (at <= o0 + 16) return null;
+    let id = 0n; for (let i = 0; i < 8; i++) id = id << 8n | BigInt(H[o0 + i] || 0);
+    if (id <= 95428956661682176n || !H.subarray(o0 + 8, o0 + 16).every(v => !v)) return null;
+    const w = M.slice(M.indexOf(';', at) + 1 || at + 6).replace(/[^A-Za-z0-9+/=]/g, '').replace(/=.*$/, ''); if (w.length < 20 || !stampBurnt(mso)) return null;
+    try { const o = JSON.parse(U8D.decode(Uint8Array.from(atob(w), c => c.charCodeAt(0)))); return o && String(o.p || '').toLowerCase() === 'src-20' ? o : null; } catch (e) { return null; }
+  }
   // every transaction in the block, read once from its bytes
   // (30 Nov 2026) the inscription a delegate names in its tag: a transaction id (32 bytes, reversed) and an index (little-endian, after it)
   function delegateId(v) { if (!v || v.length < 32 || v.length > 36) return null; let x = '', n = 0; for (let i = 31; i >= 0; i--) x += v[i].toString(16).padStart(2, '0'); for (let i = v.length - 1; i >= 32; i--) n = n * 256 + v[i]; return x + 'i' + n; }
@@ -235,14 +256,14 @@
     if (!(X instanceof Uint8Array) || X.length < 81) throw new Error('not a block');
     let p = 80;
     const vi = () => { const f = X[p++]; if (f < 253) return f; const n = f === 253 ? 2 : f === 254 ? 4 : 8; let v = 0; for (let i = 0; i < n; i++) v += X[p++] * 2 ** (8 * i); return v; };
-    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); let cb = '', cbOut = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
+    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
     for (let t = 0; t < ntx && p < X.length; t++) {
       const r = {n: t, sc: 0, ins: [], a: p}, set = f => { r.sc |= 1 << f; };
       p += 4; let sw = 0; if (X[p] === 0 && X[p + 1] === 1) { sw = 1; p += 2; }
       r.s = p;
       const nin = vi(), key = X.slice(p, p + 32).reverse(), isc = [];
       for (let i = 0; i < nin; i++) { p += 36; const l = vi(); isc.push([p, p + l]); p += l + 4; }
-      const nout = vi(); let ms = null, mso = null, wsh = null, pay = 0;
+      const nout = vi(); let ms = null, mso = null, wsh = null, wsd = null, pay = 0;   // (wsd: the P2WSH outputs after the first: SRC-20 and SRC-101 keep their words only in those)
       for (let i = 0; i < nout; i++) {
         const vo = p; p += 8; const l = vi(), q = p; p += l;
         if (!t) { let v = 0; for (let k = 7; k >= 0; k--) v = v * 256 + X[vo + k]; cbOut += v; continue; }
@@ -275,17 +296,19 @@
           if (l >= 105 && X[p - 1] === 0xae && X[q] >= 0x51 && X[q] <= 0x53) {
             const P = pushes(X, q + 1, p - 2); for (const x of P) if (x[1] && x[1].length === 33) (ms = ms || []).push(x[1].subarray(1, 32));
             (mso = mso || []).push(P.filter(x => x[1] && (x[1].length === 33 || x[1].length === 65)).map(x => x[1]));
-          } else if (l === 34 && X[q] === 0 && X[q + 1] === 32) (wsh = wsh || []).push(X.subarray(q + 2, p));
+          } else if (l === 34 && X[q] === 0 && X[q + 1] === 32) { const d = X.subarray(q + 2, p); (wsh = wsh || []).push(d); if (i) (wsd = wsd || []).push(d); }
         }
       }
       if (ms) { const k = cpKind(key, ms); if (k >= 0) set(k); }
-      if (mso && sc(r, TF.stamps) && h >= 793068) try {   // (SRC-20's own start blocks: bare multisig from 793,068, P2WSH from 865,000)
+      if (mso && sc(r, TF.stamps) && h >= 788041 && h < 796000) { const o = cpSrc20(key, mso);   // (SRC-20's first weeks, sent as Counterparty stamps: they count from block 788,041 until 796,000)
+        if (o) { r.src20 = true; r.sc &= ~(1 << TF.stamps); r.token = tok('SRC-20', {tick: s(o.tick, 16).toUpperCase(), op: s(o.op, 12).toLowerCase(), amount: amt(o)}); } }
+      if (mso && sc(r, TF.stamps) && h >= 793068 && stampBurnt(mso)) try {   // (SRC-20's own start blocks: bare multisig from 793,068, P2WSH from 865,000)
         const D = rc4(key, catB(mso.flatMap(pk => pk.length < 2 ? [] : pk.slice(0, -1).map(k => k.subarray(1, k.length - 1))))), L = D[0] << 8 | D[1];
         if (L > 6 && L <= D.length - 2 && /^stamp:/i.test(L1D.decode(D.subarray(2, 8)))) { const o = JSON.parse(U8D.decode(D.subarray(8, 2 + L)));
           if (String(o.p || '').toLowerCase() === 'src-20') { r.src20 = true; r.sc &= ~(1 << TF.stamps); r.token = tok('SRC-20', {tick: s(o.tick, 16).toUpperCase(), op: s(o.op, 12).toLowerCase(), amount: amt(o)}); }
           else if (String(o.p || '').toLowerCase() === 'src-101' && h >= 870652) r.token = src101(o); }
       } catch (e) {}
-      if (wsh && h >= 865000) { const W2 = catB(wsh), L = W2[0] << 8 | W2[1];
+      if (wsd && h >= 865000) { const W2 = catB(wsd), L = W2[0] << 8 | W2[1];
         if (L > 6 && L <= W2.length - 2 && /^stamp:/i.test(L1D.decode(W2.subarray(2, 8)))) try {
           const o = JSON.parse(U8D.decode(W2.subarray(8, 2 + L)));
           if (String(o.p || '').toLowerCase() === 'src-20') { r.src20 = true; r.token = tok('SRC-20', {tick: s(o.tick, 16).toUpperCase(), op: s(o.op, 12).toLowerCase(), amount: amt(o)}); }
@@ -293,7 +316,7 @@
         } catch (e) {}
       }
       r.e = p;
-      let tap = false, ei = 0;
+      let tap = false, ei = 0, stt = false;   // (stt: ord's "stutter", an envelope that starts with a false start)
       for (let i = 0; i < nin; i++) {
         const w = [];
         if (sw) { const ni = vi(); for (let k = 0; k < ni; k++) { const l = vi(); w.push([p, p + l]); p += l; } }
@@ -308,26 +331,31 @@
         if (w.length === 1 && (ll === 64 || ll === 65)) { tap = true; continue; }
         if (w.length >= 2 && ll >= 33 && (ll - 33) % 32 === 0 && (X[lw[0]] & 0xfe) === 0xc0) {
           tap = true;
-          if (ll === 4129 && h >= 908072 && h <= 908196 && LAB_KEY.every((v, j) => X[lw[0] + 1 + j] === v)) r.labitbu = true;
+          if (ll === 4129 && h >= 908072 && h <= 908196 && LAB_KEY.every((v, j) => X[lw[0] + 1 + j] === v) && (h < 908196 || labN++ < 160)) r.labitbu = true;
           const [sa, sb] = w[w.length - 2], P = pushes(X, sa, sb);
           if (X[lw[0] - 1] === 0xae) set(TF.msig);
+          stt = false;
           for (let k = 0; k + 2 < P.length; k++) {
-            if (P[k][0] !== 0 || P[k + 1][0] !== 0x63 || !P[k + 2][1]) continue;
-            const tag = L1D.decode(P[k + 2][1]);
+            if (P[k][0] !== 0) continue;
+            if (P[k + 1][0] !== 0x63) { stt = P[k + 1][0] === 0; continue; }
+            const tag = P[k + 2][1] ? L1D.decode(P[k + 2][1]) : '';
+            if (tag !== 'ord') stt = P[k + 2][0] === 0;
             if (tag === 'atom') { set(TF.atom); continue; }
             if (tag !== 'ord') continue;
-            let j = k + 3, ct = '', enc = false, par = false, del = false, dg = null, pn = false, encv = null, mp = null, pe = null; const body = [], meta = [], props = [];
+            let j = k + 3, ct = '', cts = false, enc = false, par = false, del = false, dg = null, odd = i > 0 || ei > 0 || stt, encv = null, mp = null, pe = null; const body = [], meta = [], props = [], seen = new Set();
             while (j < P.length && P[j][0] !== 0x68) {
               const [opc, d] = P[j];
-              if (opc === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) if (P[j][1]) body.push(P[j][1]); break; }
-              const tg = d && d.length === 1 ? d[0] : opc >= 0x51 && opc <= 0x60 ? (pn = true, opc - 0x50) : -1, v = P[j + 1] && P[j + 1][1];
-              if (tg === 1 && v) ct = U8D.decode(v).slice(0, 80); else if (tg === 3) par = true; else if (tg === 9) { enc = true; encv = v; } else if (tg === 11) { del = true; dg = delegateId(v); }
+              if (opc === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) { const c = P[j][0], x = P[j][1] || (c === 0x4f ? Uint8Array.of(0x81) : c >= 0x51 && c <= 0x60 ? Uint8Array.of(c - 0x50) : null); if (x) body.push(x); if (!P[j][1]) odd = true; } break; }   // (ord counts OP_1NEGATE and OP_1..OP_16 as pushes too)
+              const tg = d && d.length === 1 ? d[0] : opc >= 0x51 && opc <= 0x60 ? opc - 0x50 : -1, v = P[j + 1] && P[j + 1][1];
+              if (ordOdd(P, j, seen)) odd = true;
+              if (tg === 1) { if (!cts) { cts = true; if (v) ct = U8D.decode(v).slice(0, 80); } }   // (a file type, or the inscription a delegate shows, written twice: ord takes the first)
+              else if (tg === 3) par = true; else if (tg === 9) { if (!enc) encv = v; enc = true; } else if (tg === 11) { if (!del) dg = delegateId(v); del = true; }
               else if (onBody && v) { if (tg === 5) meta.push(v); else if (tg === 7) mp = v; else if (tg === 17) props.push(v); else if (tg === 19) pe = v; }
               j += 2;
             }
             k = j;
             set(TF.insc); if (par) set(TF.child);
-            if (h < 824544 && (i > 0 || ei > 0 || pn)) set(TF.cursed);
+            if (h < 824544 && odd) set(TF.cursed);
             const ty = (ct.split(';')[0] || '').trim().toLowerCase();
             if (!(del && !ty)) set(/^image\//.test(ty) ? TF.img : /html/.test(ty) ? TF.html : /json/.test(ty) ? TF.json : /^text\//.test(ty) ? TF.txt : /^(audio|video)\//.test(ty) ? TF.media : /^model\//.test(ty) ? TF.model : TF.other);
             if (del) r.dele = true;
@@ -341,10 +369,10 @@
               else if (txt[0] === '{') try {
                 const o = JSON.parse(txt), pr = String(o.p || '').toLowerCase();
                 if (pr === 'brc-420') { set(TF.brc420); if (!r.token) r.token = tok('BRC-420', {name: o.name != null ? s(o.name, 24) : null, amount: amt(o)}, {op: String(o.op || '').toLowerCase() === 'deploy' ? 'deploy' : 'mint (not checked)'}); }
-                else if (pr === 'brc-20' && o.p === 'brc-20' && h >= 779832 && /^(text\/plain|application\/json)(;|$)/.test(ct) && i === 0 && ei === 1 && !pn) {   // (BRC-20's own filter: plain text or JSON, the transaction's first inscription, written the standard way, from block 779,832)
+                else if (pr === 'brc-20' && o.p === 'brc-20' && h >= 779832 && /^(deploy|mint|transfer)$/.test(o.op) && /^(text\/plain|application\/json)(;|$)/.test(ct) && !odd) {   // (BRC-20's own filter: one of its three steps, in plain text or JSON, the transaction's first inscription, written the standard way, from block 779,832)
                   set(TF.brc20); if (!r.token) r.token = tok('BRC-20', {tick: s(o.tick, 16), op: s(o.op, 12), amount: amt(o)}); }
                 // BRC2.0 (from block 912,690): programs (EVM smart contracts) written as inscriptions, under BRC-20's same rules
-                else if ((pr === 'brc20-prog' || (pr === 'brc20-module' && o.module === 'BRC20PROG')) && o.p === pr && h >= 912690 && /^(text\/plain|application\/json)(;|$)/.test(ct) && i === 0 && ei === 1 && !pn) {
+                else if ((pr === 'brc20-prog' || (pr === 'brc20-module' && o.module === 'BRC20PROG')) && o.p === pr && h >= 912690 && /^(text\/plain|application\/json)(;|$)/.test(ct) && !odd) {
                   set(TF.brc20); if (!r.token) r.token = tok('BRC2.0', {op: s(o.op, 12)}); }
                 else if (pr === 'tap' && h >= 801993) {   // (TAP's own start; DMT from 817,705; NAT mints not counted from 885,588)
                   set(TF.tap);
@@ -353,6 +381,7 @@
                   if (/^dmt-/i.test(String(o.op || '')) && h >= 817705) set(TF.dmt);
                   if (isNat(tick) || items.some(x => x && isNat(x.tick))) r.nat = true;
                   if (r.nat && /^dmt-mint$/i.test(String(o.op || '')) && h >= 885588) r.natNotCounted = 'from block 885,588 TAP does not count NAT mints: NAT comes from each block\'s reward';
+                  if (h >= 954543 && /^token-trade$/i.test(String(o.op || ''))) r.tapNotCounted = 'from block 954,543 TAP takes no more trades (new, filled or cancelled)';
                   if (!r.token) r.token = tok(r.nat ? 'TAP · NAT' : 'TAP', {tick, op: s(o.op, 16), amount: items.length > 1 ? null : items.length ? (items[0].amt != null ? s(items[0].amt, 40) : null) : amt(o)},
                     Object.assign(items.length > 1 ? {items: items.length} : {}, /^dmt-/i.test(String(o.op || '')) && /^\d{1,8}$/.test(String(o.blk || '')) ? {dmtBlock: +o.blk} : {}));
                 }
@@ -369,7 +398,7 @@
       else {
         set(tap ? TF.taproot : sw ? TF.segwit : TF.legacy);
         if (nin >= 3 && nout === 1) set(TF.consol);
-        if (pay - (mso ? mso.length : 0) - ((sc(r, TF.stamps) || r.src20) && wsh ? wsh.length : 0) >= 10) set(TF.batch);
+        if (pay - (mso ? mso.length : 0) - (sc(r, TF.stamps) && wsh ? wsh.length : r.src20 && wsd ? wsd.length : 0) >= 10) set(TF.batch);
       }
       // its id (from the transaction without its witness data) and its size
       const base = 4 + (r.e - r.s) + 4, total = r.z - r.a;
@@ -510,6 +539,7 @@
       if (r.bitmapClaim) { const c = r.bitmapClaim, f1 = o.bitmapFirst ? o.bitmapFirst[c.number] : undefined; if (sc(t, TF.bitmap)) it.bitmap = c.number;
         else it.bitmapClaim = {says: c.number + '.bitmap', real: f1 === undefined ? null : false, why: f1 === undefined ? 'not checked here: a bitmap counts only when checked as the first claim of its block (checkBitmaps)' : 'not the first claim of block ' + c.number + ', so not a bitmap'}; }
       if (r.natNotCounted) it.natNotCounted = r.natNotCounted;
+      if (r.tapNotCounted) it.tapNotCounted = r.tapNotCounted;
       if (r.message) it.message = {untrusted: r.message};
       if (r.cat21) it.cat21 = true;
       it.checked = {id: idMatch, size: sizeMatch, kinds: kc, inscriptions: ic};
