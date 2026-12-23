@@ -557,7 +557,7 @@ body.room #card::before{content:'';order:-2;align-self:center;width:38px;height:
 </head>
 <body>
 <script>window.PORTAL_LANG_SKIP = ".r b:not(.ui), .r .tk"; window.PORTAL_LANG_CANVAS = true;</script>
-<script src="lang/lang.js?v=20261223j"></script>
+<script src="lang/lang.js?v=20261223k"></script>
 <canvas id="c"></canvas>
 <div id="strip"><div id="fut"></div><div id="sep"></div><div id="past"></div></div>
 <div id="top"><div id="tg" class="m"><i></i><span id="tgt">&nbsp;</span></div><input id="h" class="m" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="block"><div id="st" class="m">&nbsp;</div><div id="ot" class="m"></div><div id="mn" class="m"></div><div id="fs" class="m"></div></div>
@@ -5174,12 +5174,33 @@ function spriteData(tn, VP, rt3, up3, avoid) {
 /* ---------- strip across the top: upcoming blocks | mined blocks (like mempool.space) ---------- */
 let futBlocks = [], pastBlocks = [];
 // paging back through every mined block in the strip: pastTop = null follows the newest, else the height of the first tile shown
+// a block's fees to the decimal (23 Dec 2026). mempool.space's list of a block older than about five hours is whole numbers, rounded
+// down (a lowest fee of 0.6 reads 0). Our own job on GitHub works every block's fees out from the block's own bytes and what each of
+// its transactions paid (.github/shelves/fees.js), and keeps the last day's (btc/fees.json on the shelves branch). It is read when an
+// older block comes in whole numbers, at most every ten minutes, and its figures are put in the block itself, so the row of blocks,
+// the fee weather and the common room's big screen all show the same; if it cannot be had, the whole numbers stay.
+const CM_FEES = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/shelves/btc/fees.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@shelves/btc/fees.json'];
+const cmFine = new Map(); let cmFineAt = 0, cmFineBusy = false;
+const cmWhole = fr => fr.every(v => Math.abs(v - Math.round(v)) < 1e-9);
+// the block's own exact fees, put in it (false: they are not known)
+function cmExact(b) {
+  const e = b && b.extras, F = e && cmFine.get(b.height); if (!F || F.hash !== b.id || !F.fr) return false;
+  if (e.feeRange && e.feeRange.length > 1 && cmWhole(e.feeRange)) e.feeRange = F.fr;
+  if (e.medianFee == null || e.medianFee % 1 === 0) e.medianFee = F.med || F.fr[3]; return true;   // (a block not half full has no fee half way down it: the middle of the ones in it)
+}
+async function cmFineLoad() {
+  if (cmFineBusy || performance.now() < cmFineAt) return; cmFineBusy = true; let wait = 6e4;   // (not had: asked again in a minute)
+  for (const u of CM_FEES) { try { const j = await (await fetchT(u, null, 15000)).json(); if (!j || !Array.isArray(j.blocks) || !j.blocks.length) continue; cmFine.clear(); for (const b of j.blocks) if (b && b.height >= 0 && b.hash) cmFine.set(b.height, {hash: b.hash, fr: Array.isArray(b.fees) && b.fees.length > 6 && b.fees.every(v => v >= 0) ? b.fees : null, med: b.middle, fine: true}); wait = 6e5; pastBlocks.forEach(cmExact); olderCache.forEach(cmExact); strip(); break; } catch (e) {} }
+  cmFineAt = performance.now() + wait; cmFineBusy = false;
+}
+// blocks just had from mempool.space: their exact fees put in, and our list asked for if one of them needs it
+const cmFineFor = list => { let need = false; for (const b of list) { const e = b.extras; if (!cmExact(b) && b.tx_count > 1 && e && e.feeRange && e.feeRange.length > 1 && cmWhole(e.feeRange)) need = true; } if (need) cmFineLoad(); };
 let pastTop = null; const olderCache = new Map(), olderAsk = new Set();
 const blockAt = h => pastBlocks.find(b => b.height === h) || olderCache.get(h);
 let olderGo = Promise.resolve();   // (one after another)
 function wantOlder(h) {   // mempool.space hands out 15 mined blocks at a time, from any height down
   if (olderAsk.has(h) || !SOURCES[0].on) return; olderAsk.add(h);
-  (olderGo = olderGo.then(() => new Promise(r => setTimeout(r, 150)))).then(() => mpFetch('/api/v1/blocks/' + h, null, 15000)).then(r => r.json()).then(list => { for (const b of list) olderCache.set(b.height, b); strip(); }).catch(() => olderAsk.delete(h));
+  (olderGo = olderGo.then(() => new Promise(r => setTimeout(r, 150)))).then(() => mpFetch('/api/v1/blocks/' + h, null, 15000)).then(r => r.json()).then(list => { for (const b of list) olderCache.set(b.height, b); cmFineFor(list); strip(); }).catch(() => olderAsk.delete(h));
 }
 function stripArrow(ch, label, onClick) { const b = document.createElement('button'); b.className = 'sa'; b.innerHTML = ch; b.title = label; b.setAttribute('aria-label', label); b.onclick = onClick; return b; }
 const $fut = document.getElementById('fut'), $past = document.getElementById('past');
@@ -12122,19 +12143,6 @@ function cmCard(name, kind) {
 //  - the time: the lowest fee in the next block now, set against the lowest fee in each of the last day's blocks (counted)
 //  - the fee: the fee that would have got into all but about one in twenty of the last 24 blocks (see below)
 const cmScore = (() => { try { const j = JSON.parse(localStorage.getItem('bcScore') || 'null'); if (j && j.n >= 0 && j.h >= 0 && j.h <= j.n) return {n: j.n, h: j.h}; } catch (e) {} return {n: 0, h: 0}; })(), cmScoreAt = {top: -1, fee: null};
-// the day's blocks with their fees to the decimal (23 Dec 2026). mempool.space's list of a block older than about five hours is
-// whole numbers, rounded down (a lowest fee of 0.6 reads 0). Our own job on GitHub works every block's fees out from the block's
-// own bytes and what each of its transactions paid (.github/shelves/fees.js), and keeps the last day's (btc/fees.json on the
-// shelves branch). It is read while the screen is being looked at and an older block is in whole numbers, at most every ten
-// minutes; if it cannot be had, the whole numbers are used, and the screen says so.
-const CM_FEES = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/shelves/btc/fees.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@shelves/btc/fees.json'];
-const cmFine = new Map(); let cmFineAt = 0, cmFineBusy = false;
-const cmWhole = fr => fr.every(v => Math.abs(v - Math.round(v)) < 1e-9);
-async function cmFineLoad() {
-  if (cmFineBusy || performance.now() < cmFineAt) return; cmFineBusy = true; let wait = 6e4;   // (not had: asked again in a minute)
-  for (const u of CM_FEES) { try { const j = await (await fetchT(u, null, 15000)).json(); if (!j || !Array.isArray(j.blocks) || !j.blocks.length) continue; cmFine.clear(); for (const b of j.blocks) if (b && b.height >= 0 && b.hash) cmFine.set(b.height, {hash: b.hash, fr: Array.isArray(b.fees) && b.fees.length > 6 && b.fees.every(v => v >= 0) ? b.fees : null, med: b.middle, fine: true}); wait = 6e5; break; } catch (e) {} }
-  cmFineAt = performance.now() + wait; cmFineBusy = false;
-}
 function cmBoardStats() {
   const top = pastBlocks.length ? pastBlocks[0].height : -1, S = {bars: [], eta: '…', etaSub: 'waiting for the chain', best: '…', bestSub: 'reading the last day of blocks', low: '…', lowSub: '', mood: '', go: 1};
   if (top < 0) return S;
@@ -12153,7 +12161,7 @@ function cmBoardStats() {
     // the pace, as it happened: a quick run of blocks sweeps the cheap ones in (the bar is at its lowest just after); a long gap lets dear ones pile up
     const now = Date.now() / 1000, m = B.length, run = m >= 3 ? (B[m - 1].t - B[m - 3].t) / 60 : 99, since = (now - B[m - 1].t) / 60;
     if (since > 20) S.bestSub = Math.round(since) + ' min since a block · the bar is climbing';
-    else if (run < 8 && since < 6) S.bestSub = '3 blocks in ' + Math.max(1, Math.round(run)) + ' min: cheap ones just cleared'; }
+    else if (run < 8 && since < 6 && k >= .33) S.bestSub = '3 blocks in ' + Math.max(1, Math.round(run)) + ' min: cheap ones just cleared'; }
   else if (F0 == null) S.bestSub = 'no forecast just now';
   // the fee. A block takes the dearest million units waiting, so a fee makes the next block only if, when it is found, less
   // than a block's worth is waiting at a higher fee; the longer the wait, the more dear ones arrive and the higher the bar.
