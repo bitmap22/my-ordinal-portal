@@ -217,7 +217,7 @@ function safetyScan(src) {
     const ks = kindsOf(x), bl = x.blocks, t = marks(bl), ex = expected(d), tm = Object.values(t).reduce((s, v) => s + v, 0);
     const lead = `In <b>${n0(bl.length)}</b> Bitcoin blocks of <b>${dLong(d)}</b>${ex ? ` (of the day's ${n0(ex)})` : ''}, <b>${n0(sum(bl, 'inscriptions'))}</b> inscriptions were looked at and read without running them: <b>${markWords(ks, t)}</b>. Every mark is a "may be".`;
     const tl = [tile('Blocks scanned', n0(bl.length), ex ? `of the day's ${n0(ex)}` : '', 'orange'), tile('Inscriptions read', n0(sum(bl, 'inscriptions')), '', 'cyan'),
-      tile('Marked', n0(tm), Object.keys(t).length ? Object.keys(t).map(k => kSym(ks, k)).join(' ') : 'nothing', tm ? 'red' : 'green'), tile('Not looked at', n0(sum(bl, 'notLooked')), 'files it can\'t read', 'grey')].join('');
+      tile('Marked', n0(bl.reduce((s, b) => s + (b.found || []).length, 0)), Object.keys(t).length ? Object.keys(t).map(k => kSym(ks, k)).join(' ') : 'nothing', tm ? 'red' : 'green'), tile('Not looked at', n0(sum(bl, 'notLooked')), 'files it can\'t read', 'grey')].join('');
     const figs = [
       fig({title: 'Every block scanned', sub: 'One square a block, lit where something was marked. Tap a block to open it.', svg: K.cells({cells: blockCells(ks, bl, '../../'), per: 24, label: `The ${bl.length} blocks scanned on ${dLong(d)}, lit where something was marked`}),
         key: Object.keys(t).map(k => ({name: `${kSym(ks, k)} ${kName(ks, k)}`, colour: kCol(ks, k)}))}),
@@ -234,7 +234,7 @@ function safetyScan(src) {
     const ks = kindsOf(now), t = marks(bl), tm = Object.values(t).reduce((s, v) => s + v, 0);
     const o = {d: null, when: now.updated, lead: `In the last <b>${n0(bl.length)}</b> Bitcoin blocks (${n0(bl[0].height)} to ${n0(bl[bl.length - 1].height)}, about a day), <b>${n0(sum(bl, 'inscriptions'))}</b> inscriptions were looked at and read without running them: <b>${markWords(ks, t)}</b>. Every mark is a "may be".`,
       tiles: [tile('Blocks', n0(bl.length), `${n0(bl[0].height)}–${n0(bl[bl.length - 1].height)}`, 'orange'), tile('Inscriptions read', n0(sum(bl, 'inscriptions')), '', 'cyan'),
-        tile('Marked', n0(tm), Object.keys(t).length ? Object.keys(t).map(k => kSym(ks, k)).join(' ') : 'nothing', tm ? 'red' : 'green'), tile('Not looked at', n0(sum(bl, 'notLooked')), 'files it can\'t read', 'grey')].join(''),
+        tile('Marked', n0(bl.reduce((s, b) => s + (b.found || []).length, 0)), Object.keys(t).length ? Object.keys(t).map(k => kSym(ks, k)).join(' ') : 'nothing', tm ? 'red' : 'green'), tile('Not looked at', n0(sum(bl, 'notLooked')), 'files it can\'t read', 'grey')].join(''),
       figs: [fig({title: `The last ${bl.length} blocks`, sub: 'One square a block, oldest first, lit where something was marked.', svg: K.cells({cells: blockCells(ks, bl, ''), per: 24, label: `The last ${bl.length} blocks scanned, lit where something was marked`}),
         key: Object.keys(t).map(k => ({name: `${kSym(ks, k)} ${kName(ks, k)}`, colour: kCol(ks, k)}))})]};
     const full = days.filter(d => get(d));
