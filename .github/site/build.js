@@ -12,7 +12,7 @@ const fs = require('fs'), path = require('path');
 const T = require('./tools.js');
 const L = require('./look.js');
 const {esc} = require('./charts.js');
-const LANGS = require('./langs.js'), LANG_LIVE = true, LANG_TEST = false;   // (22 Dec 2026: the languages' own addresses: tried on the test pages first, live the same day)
+const LANGS = require('./langs.js'), LANG_LIVE = true, LANG_TEST = false, DATA_TEST = true;   // (22 Dec 2026: the languages' own addresses: tried on the test pages first, live the same day)
 
 const VERSION = '1.0.0', PORTAL = 'https://ordportal.com/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE). What each site said is its own answer; Bitcoin\'s own data is public.';
@@ -185,6 +185,7 @@ function inject(site, file, html) {
   const a = s.indexOf(START), b = s.indexOf(END);
   if (a < 0 || b < a) { say(`${file}: has no place for the data (${START})`); return false; }
   fs.writeFileSync(f, s.slice(0, a) + html + s.slice(b + END.length));
+  if (DATA_TEST && !/^test\//.test(file) && fs.existsSync(path.join(site, 'test', file))) try { inject(site, 'test/' + file, down(html, '../')); } catch (e) {}   // (23 Dec 2026: the test copy of a tool shows its box too)
   return true;
 }
 
