@@ -11,7 +11,7 @@
   else root.BlockManifest = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const U8D = new TextDecoder('utf-8'), L1D = new TextDecoder('latin1'), U8F = new TextDecoder('utf-8', {fatal: true});
 
   /* ---------- SHA-256 (for each transaction's id and the block's hash, worked out from the bytes themselves) ---------- */
@@ -184,6 +184,10 @@
     return /stamp:/i.test(t) ? TF.stamps : t.includes('CNTRPRTY') ? TF.cp : -1;
   }
   // a Labitbu's control block (4,129 bytes) starts with this shared key (github.com/stutxo/labitbu); all 10,000 were minted in blocks 908,072 to 908,196 (the last 160 are the first 160 in block 908,196: the maker's own list)
+  // (23 Dec 2026) numbered 1 to 10,000 in the order the chain holds them: how many each of those 125 blocks holds, counted from the blocks, the same as the maker's list
+  const LAB_IN = '1 1 0 0 1 0 0 2 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 1 0 1 52 102 104 57 91 14 27 46 62 102 177 143 161 125 213 102 34 65 123 10 131 152 160 223 221 178 7 36 189 207 141 136 251 148 282 199 187 221 222 96 143 203 134 273 185 197 23 146 154 149 28 1 186 24 223 219 81 133 108 138 135 138 89 267 264 101 145 254 209 284 160'.split(' ').map(Number), labFirst = h => 1 + LAB_IN.slice(0, h - 908072).reduce((a, b) => a + b, 0);
+  // (23 Dec 2026) what a Counterparty message asks for: the shared reader in this folder (counterparty.js); a page that has not loaded it goes without the words
+  const CPR = () => { try { return typeof module === 'object' && module.exports ? require('./counterparty.js') : (typeof self !== 'undefined' && self.CParty) || null; } catch (e) { return null; } };
   const LAB_KEY = '96053db5b18967b5a410326ecca687441579225a6d190f398e2180deec6e429e'.match(/../g).map(h => parseInt(h, 16));
   function words(u) {
     if (u.length < 3) return null;
@@ -256,14 +260,14 @@
     if (!(X instanceof Uint8Array) || X.length < 81) throw new Error('not a block');
     let p = 80;
     const vi = () => { const f = X[p++]; if (f < 253) return f; const n = f === 253 ? 2 : f === 254 ? 4 : 8; let v = 0; for (let i = 0; i < n; i++) v += X[p++] * 2 ** (8 * i); return v; };
-    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
+    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); const CP = CPR(); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
     for (let t = 0; t < ntx && p < X.length; t++) {
       const r = {n: t, sc: 0, ins: [], a: p}, set = f => { r.sc |= 1 << f; };
       p += 4; let sw = 0; if (X[p] === 0 && X[p + 1] === 1) { sw = 1; p += 2; }
       r.s = p;
       const nin = vi(), key = X.slice(p, p + 32).reverse(), isc = [];
       for (let i = 0; i < nin; i++) { p += 36; const l = vi(); isc.push([p, p + l]); p += l + 4; }
-      const nout = vi(); let ms = null, mso = null, wsh = null, wsd = null, pay = 0;   // (wsd: the P2WSH outputs after the first: SRC-20 and SRC-101 keep their words only in those)
+      const nout = vi(); let ms = null, mso = null, wsh = null, wsd = null, pay = 0, pkh = false;   // (pkh: it pays an ordinary address, whose hash can hold a Counterparty message. wsd: the P2WSH outputs after the first: SRC-20 and SRC-101 keep their words only in those)
       for (let i = 0; i < nout; i++) {
         const vo = p; p += 8; const l = vi(), q = p; p += l;
         if (!t) { let v = 0; for (let k = 7; k >= 0; k--) v = v * 256 + X[vo + k]; cbOut += v; continue; }
@@ -297,6 +301,7 @@
             const P = pushes(X, q + 1, p - 2); for (const x of P) if (x[1] && x[1].length === 33) (ms = ms || []).push(x[1].subarray(1, 32));
             (mso = mso || []).push(P.filter(x => x[1] && (x[1].length === 33 || x[1].length === 65)).map(x => x[1]));
           } else if (l === 34 && X[q] === 0 && X[q + 1] === 32) { const d = X.subarray(q + 2, p); (wsh = wsh || []).push(d); if (i) (wsd = wsd || []).push(d); }
+          else if (l === 25 && X[q] === 0x76) pkh = true;
         }
       }
       if (ms) { const k = cpKind(key, ms); if (k >= 0) set(k); }
@@ -331,7 +336,7 @@
         if (w.length === 1 && (ll === 64 || ll === 65)) { tap = true; continue; }
         if (w.length >= 2 && ll >= 33 && (ll - 33) % 32 === 0 && (X[lw[0]] & 0xfe) === 0xc0) {
           tap = true;
-          if (ll === 4129 && h >= 908072 && h <= 908196 && LAB_KEY.every((v, j) => X[lw[0] + 1 + j] === v) && (h < 908196 || labN++ < 160)) r.labitbu = true;
+          if (ll === 4129 && h >= 908072 && h <= 908196 && LAB_KEY.every((v, j) => X[lw[0] + 1 + j] === v) && labN < 160 + (h < 908196 ? 1e4 : 0) && !r.labitbu) { r.labitbu = true; r.labitbuNumber = labFirst(h) + labN++; }
           const [sa, sb] = w[w.length - 2], P = pushes(X, sa, sb);
           if (X[lw[0] - 1] === 0xae) set(TF.msig);
           stt = false;
@@ -400,6 +405,12 @@
         if (nin >= 3 && nout === 1) set(TF.consol);
         if (pay - (mso ? mso.length : 0) - (sc(r, TF.stamps) && wsh ? wsh.length : r.src20 && wsd ? wsd.length : 0) >= 10) set(TF.batch);
       }
+      // (23 Dec 2026) its Counterparty message, if it has one: what it asks for, in words (counterparty.js, matched field by field with
+      // Counterparty's own reader). Until block 333,500 those messages were not scrambled, so every transaction of those blocks is looked at
+      if (t && CP && (sc(r, TF.cp) || sc(r, TF.stamps) || h >= CP.START && h < 333500 || pkh && h >= 293000)) { const m = CP.read(X.subarray(r.a, r.z), h);
+        if (m) { if (!sc(r, TF.stamps) && !r.src20 && !(r.token && /^SRC-/.test(r.token.protocol))) { set(TF.cp); if (r.message) { delete r.message; r.sc &= ~(1 << TF.msg); } }
+          if (!r.token) { const L = CP.say(m), one = k => { const x = L.find(y => y[0] === k); return x ? s(x[1], 300) : null; };
+            r.token = tok('Counterparty', {asset: m.what ? m.what.asset : m.asset || null, does: s(L.length ? L[0][1] : '', 300), to: m.to ? s(m.to, 100) : null, says: one('it says') || one('memo') || one('description')}, {op: m.type}); } } }   // (what it ASKS for: whether Counterparty counted it is for its ledger, which no single block holds)
       // its id (from the transaction without its witness data) and its size
       const base = 4 + (r.e - r.s) + 4, total = r.z - r.a;
       r.txid = hashHex(catB([X.subarray(r.a, r.a + 4), X.subarray(r.s, r.e), X.subarray(r.z - 4, r.z)]));
@@ -542,6 +553,7 @@
       if (r.tapNotCounted) it.tapNotCounted = r.tapNotCounted;
       if (r.message) it.message = {untrusted: r.message};
       if (r.cat21) it.cat21 = true;
+      if (r.labitbuNumber) it.labitbuNumber = r.labitbuNumber;   // (of 10,000, in the order the chain holds them)
       it.checked = {id: idMatch, size: sizeMatch, kinds: kc, inscriptions: ic};
       items[i] = it;
     }
@@ -570,6 +582,7 @@
         inscriptions: o.ordIds ? {agreed: insAgree, of: insBoth, listed: o.ordIds.length, what: 'inscriptions read in each transaction against ' + o.ordSite + '\'s list for this block'} : {agreed: null, of: 0, what: 'ordinals.com did not answer, so inscription ids are missing'},
         runesEtched: etchTries ? (made ? {made: txs.filter(r => r.rune && r.rune.made).length, tried: etchTries, what: 'etchings against the runes ' + (o.ordSite || 'ordinals.com') + ' says this block made'} : {made: null, tried: etchTries, what: 'not checked: an etching only makes its rune if the name was free (one that chooses no name is given a reserved name, and always makes its rune)'}) : undefined,
         differences: disagree},
+      counterparty: txs.some(r => r.token && r.token.protocol === 'Counterparty') ? 'A token whose protocol is Counterparty says what its message asks for, read from the transaction\'s own bytes. Whether Counterparty counted it is for its ledger, which no single block holds. An amount in "units" is of an asset the message does not say splits or not.' : undefined,
       sources: {bytes: o.rawSite, transactions: o.summarySite, tags: o.tags ? o.tagSite : null, inscriptions: o.ordIds ? o.ordSite : null},
       items
     };
@@ -582,7 +595,7 @@
     const head = ['block', 'n', 'txid', 'fee_sats', 'vsize', 'fee_rate_sat_vb', 'kinds', 'inscription_ids', 'content_types', 'token_untrusted', 'rune', 'bitmap', 'message_untrusted', 'id_checked', 'size_checked', 'kinds_agree', 'inscriptions_agree'];
     const rows = [head.join(',')];
     for (const it of M.items) {
-      const tu = it.token && it.token.untrusted || {}, tk = it.token ? [it.token.protocol, it.token.op, tu.tick, tu.op, tu.amount, tu.name].filter(x => x != null && x !== '').join(' ') : '';
+      const tu = it.token && it.token.untrusted || {}, tk = it.token ? [it.token.protocol, it.token.op, tu.tick, tu.op, tu.amount, tu.name, tu.does].filter(x => x != null && x !== '').join(' ') : '';
       const rn = it.rune ? [it.rune.etched && ('etched ' + it.rune.etched + (it.rune.reserved ? ' (a reserved name: it chose none)' : '') + (it.rune.made === false ? (it.rune.reserved ? ' (not in the list of runes made)' : ' (name taken: not made)') : '')), it.rune.minted && ('minted ' + it.rune.minted)].filter(Boolean).join('; ') : '';
       rows.push([M.block.height, it.n, it.txid, it.fee, it.vsize, it.feeRate, it.kinds.join('; '), (it.inscriptions || []).map(x => x.id).filter(Boolean).join(' '),
         (it.inscriptions || []).map(x => x.contentType).filter(Boolean).join(' '), tk, rn, it.bitmap, it.message ? it.message.untrusted : '',

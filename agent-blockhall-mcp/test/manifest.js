@@ -62,4 +62,11 @@ const LAB = B([0xc0], '96053db5b18967b5a410326ecca687441579225a6d190f398e2180dee
 ok('184 Labitbus in block 908,196: the first 160 count', (R => R.filter(r => r.labitbu).length === 160 && R[159].labitbu && !R[160].labitbu)(read(908196, ...many)));
 ok('all of them in the block before, none in the block after', read(908195, ...many).every(r => r.labitbu) && !read(908197, ...many).some(r => r.labitbu));
 
+ok('the 160 are numbered 9,841 to 10,000', (R => R[0].labitbuNumber === 9841 && R[159].labitbuNumber === 10000 && R[160].labitbuNumber === undefined)(read(908196, ...many)));
+
+// ---- Counterparty: what a message asks for, in the block reader too (real transactions, see test/counterparty.js)
+const CF = require('./counterparty-fixtures.json').real, cpT = x => read(x.block, Buffer.from(x.raw, 'hex'))[0], kindCp = r => ((r.sc >> 20) & 1) === 1;
+ok('every saved message is read, marked and put in words', CF.every(x => { const r = cpT(x); return x.reads.stamp || /^SRC/.test((r.token || {}).protocol || '') || kindCp(r) && r.token && r.token.protocol === 'Counterparty' && r.token.op === x.reads.type && r.token.untrusted.does.length > 5; }), CF.filter(x => { const r = cpT(x); return !(x.reads.stamp || kindCp(r)); }).map(x => x.txid).slice(0, 4));
+ok('the ones of 2014, which were not scrambled, too', CF.filter(x => x.block < 333500).length > 8);
+
 console.log(bad ? bad + ' of ' + n + ' Block Manifest checks FAILED' : 'All ' + n + ' Block Manifest checks passed'); process.exit(bad ? 1 : 0);
