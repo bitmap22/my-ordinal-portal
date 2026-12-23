@@ -121,7 +121,7 @@
 <link rel="stylesheet" href="common/tool-look.css?v=20261223b">   <!-- (23 Dec 2026) the front page's own look, shared by every tool -->
 </head>
 <body>
-<script src="lang/lang.js?v=20261223j"></script>
+<script src="lang/lang.js?v=20261223k"></script>
 <!-- portal-menu: start -->
 <style>#pmenu{position:relative;z-index:60;padding:8px 10px 2px;font:600 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left}#pmenu[hidden]{display:none}#pmenu details{position:relative;display:inline-block}#pmenu summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border:1px solid rgba(247,147,26,.65);border-radius:999px;background:rgba(10,8,14,.92);color:#f7c58a;letter-spacing:.04em}#pmenu summary::-webkit-details-marker{display:none}#pmenu summary:focus-visible{outline:2px solid #f7931a;outline-offset:2px}#pmenu .pm{position:absolute;left:0;top:calc(100% + 6px);width:max-content;min-width:230px;max-width:calc(100vw - 52px);max-height:calc(100vh - 80px);overflow:auto;padding:8px 10px 10px;border:1px solid rgba(247,147,26,.5);border-radius:12px;background:rgba(10,8,14,.98);box-shadow:0 10px 30px rgba(0,0,0,.6);display:grid;gap:1px}#pmenu .pm b{color:#9a8a74;font-size:11px;letter-spacing:.14em;text-transform:uppercase;margin:8px 4px 2px}#pmenu .pm b:first-child{margin-top:2px}#pmenu .pm a{color:#f0e6d6;text-decoration:none;padding:5px 8px;border-radius:7px}#pmenu .pm a:hover,#pmenu .pm a:focus{background:rgba(247,147,26,.16);color:#fff}#pmenu .pm a[aria-current]{color:#f7931a}</style>
 <nav id="pmenu" aria-label="Ord Portal pages"><details><summary>&#9776; Ord Portal</summary><div class="pm"><b>Portal</b><a href="index.html">Ord Portal home</a><b>Agent Blockhall</b><a href="block-cube.html">Agent Blockhall</a><b>Tools</b><a href="provenance-check.html">Provenance Check</a><a href="collection-check.html">Collection Check</a><a href="trade-check.html">Authenticity Check</a><a href="earned-traits.html">Earned Traits</a><a href="code-read.html">Code Read</a><a href="recursion-map.html">Recursion Map</a><a href="rune-proof.html">Rune Proof</a><a href="second-opinion.html">Second Opinion</a><a href="sentinel-id-viewer.html">Sentinel ID Viewer</a><a href="inscription-cost-calculator.html">Inscription Cost Calculator</a><a href="ordinal-view-tester.html">Ordinal View Tester</a><a href="block-manifest.html">Block Manifest</a><a href="track.html">Track</a><a href="claim-race.html">Claim Race</a><a href="daily.html">Daily Data</a><a href="blockspace-share.html">Blockspace Share</a><a href="hall-visits.html">Hall Visits</a><a href="stuck-transaction.html">Stuck Transaction Doctor</a><a href="source-health.html">Source Health</a><a href="truth-league.html">Truth League</a><a href="safety-scan.html">Safety Scan</a><b>Legacy</b><a href="block-paint.html">Block Paint City</a><a href="block-cube-together.html">Agent Blockhall · Play Together</a><b>Help</b><a href="https://github.com/bitmap22/my-ordinal-portal/issues" target="_blank" rel="noopener noreferrer">Report a problem</a><a href="llms.txt">Guide for AI agents</a><a href="legal.html">Terms and disclaimer</a></div></details></nav>
@@ -227,7 +227,7 @@
 
   /* ---------- being gentle with the sites (the same pace as Agent Blockhall and its MCP tool) ---------- */
   const MIRRORS = ['https://mempool.space', 'https://mempool.fra.mempool.space', 'https://blockstream.info'];
-  const MIRROR_V1 = 2, FINE = [];   // (28 Nov 2026: FINE was ordpool.space, which a browser can no longer read: the rounded list is used)
+  const MIRROR_V1 = 2;
   const PACE = {rate: 6, burst: 30, rest: 30}, sites = new Map();
   const site = h => { let b = sites.get(h); if (!b) sites.set(h, b = {tok: PACE.burst, t: Date.now(), restUntil: 0}); return b; };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -260,12 +260,26 @@
     }
     return null;
   }
+  // (23 Dec 2026) the last day's fees to the decimal: mempool.space's list of blocks older than about five hours is whole numbers, rounded
+  // down, so the portal's own GitHub job works each block's out from its own bytes (btc/fees.json on the shelves branch); read at most
+  // every ten minutes. If it cannot be had, the whole numbers are used, and the page says so.
+  let exactM = null, exactAt = 0, exactBad = 0; const rough = new Set(), whole = fr => fr.every(v => Math.abs(v - Math.round(v)) < 1e-9);
+  async function exactFees() {
+    if (exactM && Date.now() - exactAt < 6e5 || Date.now() < exactBad) return exactM;   // (not had: asked again in a minute)
+    for (const u of ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/shelves/btc/fees.json', 'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@shelves/btc/fees.json']) {
+      try { const r = await fetch(u, {cache: 'no-cache'}); if (!r.ok) continue; const j = await r.json(), M = new Map(); for (const b of j.blocks || []) if (b && b.hash && Array.isArray(b.fees) && b.fees.length > 6 && b.fees.every(v => v >= 0)) M.set(b.height, b); if (M.size) { exactM = M; exactAt = Date.now(); return M; } } catch (e) {}
+    }
+    exactBad = Date.now() + 6e4; return exactM;
+  }
+  const roughSay = f => [...rough].filter(h => h > f.newestBlock - 144).length > 7 ? ' Older blocks’ fees came in whole numbers this time.' : '';   // (only a few: too few to change an answer)
   const io = {
     savedFees,
     askedAll: () => lastNotFound.length + ' sites (' + lastNotFound.join(', ') + ')',
     mpJson: async p => { const x = await mpFetch(p, 20000); return {j: await x.r.json(), site: x.site}; },
     mpText: async p => { const x = await mpFetch(p, 20000); return {t: await x.r.text(), site: x.site}; },
-    fineBlocks: async h => { for (const s of FINE) { try { const r = await fetchT(s + '/api/v1/blocks/' + h, 15000); const list = await r.json(); if (Array.isArray(list) && list.length) return {list, site: s}; } catch (e) {} } try { const x = await io.mpJson('/api/v1/blocks/' + h); return {list: x.j, site: x.site}; } catch (e) { return null; } }};
+    fineBlocks: async h => { let x; try { x = await io.mpJson('/api/v1/blocks/' + h); } catch (e) { return null; }
+      for (const b of Array.isArray(x.j) ? x.j : []) { const e = b.extras; rough.delete(b.height); if (!e || !e.feeRange || b.tx_count < 2 || !whole(e.feeRange)) continue; const M = await exactFees(), F = M && M.get(b.height); if (F && F.hash === b.id) e.feeRange = F.fees; else rough.add(b.height); }
+      return {list: x.j, site: x.site}; }};
 
   /* ---------- checking ---------- */
   let R = null, busy = false, byAgent = false, ADV = null, allOuts = false;
@@ -309,7 +323,7 @@
       for (const f of r.fees.aims) { const d = el('div', 'fact'); d.appendChild(el('b', null, f.name)); d.appendChild(el('span', null, f.feeRate + ' sat/vB')); d.appendChild(el('div', 'small', f.what)); A.appendChild(d); }
       A.className = 'facts n' + r.fees.aims.length;
       const K = r.fees.keepsScoreOfItself;
-      $('score').textContent = K ? 'It keeps score of itself: worked out as ' + K.way + ', a way that would have got into the next block ' + K.right + ' of the last ' + K.of + ' blocks (' + K.percent + '%). Counted from ' + fmt(r.fees.blocksRead) + ' blocks up to block ' + fmt(r.fees.newestBlock) + '.' : 'Not enough blocks were read to keep score this time.';
+      $('score').textContent = K ? 'It keeps score of itself: worked out as ' + K.way + ', a way that would have got into the next block ' + K.right + ' of the last ' + K.of + ' blocks (' + K.percent + '%). Counted from ' + fmt(r.fees.blocksRead) + ' blocks up to block ' + fmt(r.fees.newestBlock) + '.' + roughSay(r.fees) : 'Not enough blocks were read to keep score this time.';
       const notNow = r.state === 'waiting, not stuck' ? 'Not needed now: it sits in the next block waiting. Only if it gets pushed back: ' : '';
       $('rbfHow').textContent = notNow + r.fixes.replace.how;
       const RB = $('rbf'); RB.textContent = '';
@@ -363,7 +377,7 @@
     {name: 'check', does: 'Check a Bitcoin transaction and show it on the page (as the Check button does): its state (stuck, waiting, waiting but not stuck, mined, or not found), a verdict, its facts (fee, size, fee rate alone and with the transactions tied to it, which waiting block it sits in, how long it has waited, what the next block takes now, what nodes drop), why it waits, the fees aimed for (next block, about an hour, about three hours, each counted from the last day of blocks and never under what the blocks waiting take), and both fixes: replace it (the new fee for each aim, under Bitcoin Core\'s replacement rules) and a child that pays for it (for each output: the child\'s fee for each aim and what it leaves). Give txid, or leave it out to check the lowest-paying of the ten newest transactions waiting. Gives back {txid, checked, sources[], state, verdict, facts{…}, why[], fixes, cite{…}, lookCloser[{what, link}], note} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"txid":{},"checked":{},"sources":{"type":"array"},"state":{},"verdict":{},"facts":{"type":"object"},"why":{"type":"array"},"fixes":{},"cite":{"type":"object"},"lookCloser":{"type":"array","items":{"type":"object","properties":{"what":{},"link":{}}}},"note":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'txid', does: 'the transaction ID (64 hex letters); leave out for one waiting now'}],
       run: async ({txid}) => { await check(txid || await oneWaiting(), true); return Object.assign({}, R, {lookCloser: [...$('closer').querySelectorAll('a')].map(a => ({what: a.textContent, link: a.href})), note: NOTE}); }},
     {name: 'fees', does: 'The fees aimed for now (next block, about an hour, about three hours), each counted from the last day of blocks, never under what the blocks waiting take, with how often the next-block way would have been right. The same as Agent Blockhall\'s big screen. Gives back {aims[{name, feeRate, what}], keepsScoreOfItself{right, of, percent, way}, nextBlockTakesNow, newestBlock, blocksRead, feeUnit, sources[], note} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"aims":{"type":"array","items":{"type":"object","properties":{"name":{},"feeRate":{},"what":{}}}},"keepsScoreOfItself":{"type":"object","properties":{"right":{},"of":{},"percent":{},"way":{}}},"nextBlockTakesNow":{},"newestBlock":{},"blocksRead":{},"feeUnit":{},"sources":{"type":"array"},"note":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [],
-      run: async () => { ADV = await SD.advise(io); return {aims: ADV.fees, keepsScoreOfItself: ADV.keepsScoreOfItself, nextBlockTakesNow: ADV.nextBlockTakesNow, newestBlock: ADV.newestBlock, blocksRead: ADV.blocksRead, feeUnit: 'sat/vB', sources: ADV.sources, note: 'Nothing here is a promise: each fee is counted from the last day of blocks and the blocks waiting now.'}; }},
+      run: async () => { ADV = await SD.advise(io); return {aims: ADV.fees, keepsScoreOfItself: ADV.keepsScoreOfItself, nextBlockTakesNow: ADV.nextBlockTakesNow, newestBlock: ADV.newestBlock, blocksRead: ADV.blocksRead, feeUnit: 'sat/vB', sources: ADV.sources, note: 'Nothing here is a promise: each fee is counted from the last day of blocks and the blocks waiting now.' + roughSay(ADV)}; }},
     {name: 'see', does: 'What the page shows now: the status line, and the transaction, its state and verdict. Gives back {status, checking, txid, state, verdict} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"status":{},"checking":{},"txid":{},"state":{},"verdict":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [],
       run: () => ({status: $('status').textContent, checking: busy, txid: R ? R.txid : null, state: R ? R.state : null, verdict: R ? R.verdict : null})}
   ];
