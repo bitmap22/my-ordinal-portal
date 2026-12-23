@@ -9251,6 +9251,7 @@ function rmFill(tn) {
     room.fixDirty = false;
     const see = hxSee(), C = room.rooms[1], fs = [C, room.rooms[0], room.rooms[2]].filter(R => R && R.ready).map(R => see ? (R.common ? null : R.fixAR || R.fix) : R.fix).filter(Boolean), n = fs.reduce((a, f) => a + f.length, 0), all = new Float32Array(Math.max(1, n));
     room.nFixCur = !see && C && C.ready && !C.common ? C.fix.length / NF : 0;   // (the common room's carpet shows no reflection; in AR, nothing does)
+    room.nFixMe = !see && C && C.ready ? C.fix.length / NF : 0; room.fillC = C;
     let o = 0; for (const f of fs) { all.set(f, o); o += f.length; }
     gl.bindBuffer(gl.ARRAY_BUFFER, rmFixBuf); gl.bufferData(gl.ARRAY_BUFFER, all, gl.STATIC_DRAW); room.nFix = n / NF;
   }
@@ -9488,7 +9489,8 @@ function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, labTex); gl.uniform1i(parP.u.uArt, 2); gl.uniform1f(parP.u.uP3, 0);
     gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, dsTex); gl.uniform1i(parP.u.uArt3, 8); gl.activeTexture(gl.TEXTURE0);
     galLU(true);
-    const nf = mir ? room.nFixCur || 0 : room.nFix, np = mir ? room.nParCur || 0 : room.nPar;
+    const C1 = room.rooms[1], own = !mir && !see && C1 && C1.ready && C1.common && room.fillC === C1 && C1[C1.door] && !(C1[C1.door].o > 0);   // (23 Dec 2026: in the common room with its doors shut, the hall behind them is not drawn)
+    const nf = mir ? room.nFixCur || 0 : own ? room.nFixMe : room.nFix, np = mir || own ? room.nParCur || 0 : room.nPar;
     const hall = () => { if (nf) { gl.bindVertexArray(rmFixVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, nf); }
       if (room.nDoor) { gl.bindVertexArray(rmDoorVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, room.nDoor); } };
     const its = () => { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, artTex); gl.uniform1f(parP.u.uP3, DC.p3 ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
@@ -11588,7 +11590,7 @@ function cmProps(R) {
   cmPropsMore(R, put, rnd, F, H, VC);
   // (23 Dec 2026: kept apart by where they stand: e the entrance and its two side rooms, h the Grand Hall and the ways off it, b the bar, k the garden; what cannot be seen from where you are is not drawn)
   const part = q => { const [x, d] = cmL(R, q[0], q[2] - R.z0); return d < 16.1 ? 'e' : x < -24.05 ? 'b' : x > 24.05 ? 'k' : 'h'; };
-  R.pinst = P; R.pg = Object.entries(P).flatMap(([m, l]) => { const g = {}; for (const q of l) { const k = part(q); (g[k] || (g[k] = [])).push(q); } return Object.entries(g).map(([k, v]) => Object.assign(cmGrp(m, v), {sp: CM_SP[m] || 0, pass: CM_PASS[m] || 0, part: k})); });
+  R.pinst = P; R.pg = Object.entries(P).flatMap(([m, l]) => { const g = {}; for (const q of l) { const k = part(q); (g[k] || (g[k] = [])).push(q); } return Object.entries(g).map(([k, v]) => Object.assign(cmGrp(m, v), {sp: CM_SP[m] || 0, pass: CM_PASS[m] || 0, part: k, at: v.length === 1 ? v[0] : null})); });
   R.pc = [pcx, R.z0 + pcz];
 }
 
@@ -11999,9 +12001,11 @@ let LCM = [1e9, -1e9];   // (the stretch of the hall the common room fills: the 
 
 function cmDraw(VP, eye, tn) {
   const R = room.rooms.find(q => q && q.ready && q.common); if (!R || !R.pg) return;
+  const [ex, ed] = cmL(R, eye[0], eye[2] - R.z0); if (ed < -.1 && R[R.door] && !(R[R.door].o > 0)) return;   // (from the hall next door, its doors shut)
   LROOM = [2, 0, 0, 0]; lifeUniforms(VP, eye, tn); gl.uniform1f(lifeP.u.uW, 1); gl.uniform1f(lifeP.u.uGl, 0); cmLU(lifeP, tn, true);
-  const [ex, ed] = cmL(R, eye[0], eye[2] - R.z0), seen = ed < 15.9 ? 'eh' : ex < -16 || ex > 16 ? 'hbk' : 'ehbk';   // (from the entrance: it and the hall; from the bar or the garden: all but the entrance)
-  const draw = g => { if (!g.n || g.part && !seen.includes(g.part)) return; gl.uniform1i(lifeP.u.uT, g.t); gl.uniform1i(lifeP.u.uST, g.t); gl.uniform1f(lifeP.u.uSp, g.sp || 0); gl.bindVertexArray(g.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, lifeGeo[g.mesh].n, g.n); };
+  const far = g => { const [x, y, z, , k] = g.at, r = 2.4 * k; for (const [a, q] of [[0, 1], [0, -1], [1, 1], [1, -1]]) { const n = [0, 1, 2, 3].map(i => VP[i * 4 + 3] + q * VP[i * 4 + a]); if (n[0] * x + n[1] * y + n[2] * z + n[3] < -r * Math.hypot(n[0], n[1], n[2])) return true; } return false; };   // (the bull, the bear, the cat: out of sight?)
+  const seen = ed < 15.9 ? 'eh' : ex < -16 || ex > 16 ? 'hbk' : 'ehbk';   // (from the entrance: it and the hall; from the bar or the garden: all but the entrance)
+  const draw = g => { if (!g.n || g.part && !seen.includes(g.part) || g.at && lifeGeo[g.mesh].n > 30000 && far(g)) return; gl.uniform1i(lifeP.u.uT, g.t); gl.uniform1i(lifeP.u.uST, g.t); gl.uniform1f(lifeP.u.uSp, g.sp || 0); gl.bindVertexArray(g.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, lifeGeo[g.mesh].n, g.n); };
   for (const g of R.pg) if (!g.pass) draw(g);
   const B = [], G = [], S = [];
   cmPints(R, B, G, S, tn);
@@ -27429,6 +27433,7 @@ function crLast() { if (CRM.all || !CRM.P || !CRM.B.koi) return; if (!CRM.B.bar.
 function crDraw(R, VP, eye, tn) {
   if (!R || !CRM.all || !crOn()) return;
   const bk = R.door === 'back', q = bk ? 1 : -1, z0 = R.z0, E = [q * eye[0], eye[1], q * (z0 - eye[2])], RM = bk ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z0, 1] : [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, z0, 1];
+  if (E[2] < -.1 && R[R.door] && !(R[R.door].o > 0)) return;   // (from the hall next door, its doors shut: nothing of it is seen)
   try {
     const at = (x, d, r = 0) => { const c = Math.cos(r), s = Math.sin(r); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, 0, -d, 1]; }, I = at(0, 0), VR = mul(VP, RM), el = [E[0], E[1], -E[2]], bx = b => [b[0], b[1], -b[5], b[3], b[4], -b[2]], sees = b => clSeen([{b: bx(b)}], VR, el).length > 0;
     crNoise();
