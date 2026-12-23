@@ -6,11 +6,12 @@
 # inscriptions (from the block's own bytes, else a few asked of ordinals.com), the notes inside pictures, and words in their disguises.
 # (2.1.0) And the words and QR codes inside pictures (tesseract.js and jsQR, from the job's own pinned packages), zip files, and it keeps a
 # memory of other inscriptions' files already read (others.json), so the same file is not asked for every hour.
+# (3.0.0) And the messages written in transactions, moving PNG and AVIF pictures, and a second look at pictures that may be adult.
 # The keeper (keeper.yml) also starts it when its last run is over an hour old. © 2026 bitmap22. All rights reserved.
 #
 # (21 Nov 2026) Two jobs, so the scan can never write anywhere:
 #   scan: reads strangers' inscriptions, with read-only rights and no saved key. Each chain has its own time limit, and each block
-#         at most 6 minutes, so the results are always handed on.
+#         at most 10 minutes, so the results are always handed on.
 #   save: only copies the scan's JSON files onto the safety-scan branch. It runs no add-ons and nothing the scan made.
 # Every add-on is pinned to one exact version (its commit), and the picture checker's packages to the exact versions in its lock file.
 name: Safety Scan
@@ -64,8 +65,23 @@ jobs:
         if: steps.due.outputs.go == 'true'
         run: |
           # (5 Dec 2026) install scripts off: the packages (pinned in the lock file, each checked against its fingerprint) are only unpacked, none runs anything while it installs
-          cd .github/safety-scan && npm ci --ignore-scripts --no-audit --no-fund
-          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          # (23 Dec 2026) a download that hangs is stopped after 4 minutes and asked for again, so it can't hold up the scan
+          cd .github/safety-scan; for i in 1 2 3; do timeout 240 npm ci --ignore-scripts --no-audit --no-fund && break; [ $i -lt 3 ] || exit 1; done
+          command -v ffmpeg >/dev/null || timeout 300 sudo sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg' || echo "No ffmpeg this time: films count as not looked at."
+      # (23 Dec 2026, 3.0.0) the second, sharper picture checker (AdamCodd/vit-base-nsfw-detector, Apache-2.0): one file, fetched once from its own
+      # page at one exact version, checked against its fingerprint and kept in GitHub's cache. Without it the scan still runs, with the first checker alone
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.due.outputs.go == 'true'
+        continue-on-error: true
+        with:
+          path: .github/safety-scan/second-look.onnx
+          key: second-look-432763a6899e
+      - name: Get the second picture checker
+        if: steps.due.outputs.go == 'true'
+        run: |
+          cd .github/safety-scan; F=second-look.onnx; SUM=432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404
+          [ -f $F ] || curl -sSfL --retry 3 --max-time 300 -o $F https://huggingface.co/AdamCodd/vit-base-nsfw-detector/resolve/8587de998f441aac03fdd57a85d2e4cb808c7d64/onnx/model_quantized.onnx || echo "It did not come: the first checker decides alone this time."
+          if [ -f $F ]; then echo "$SUM  $F" | sha256sum -c - || rm -f $F; fi
       - name: Get the last scan (to read only)
         if: steps.due.outputs.go == 'true'
         run: |
@@ -76,7 +92,7 @@ jobs:
       - name: Scan Bitcoin
         if: steps.due.outputs.go == 'true'
         continue-on-error: true
-        timeout-minutes: 48
+        timeout-minutes: 60
         run: node .github/safety-scan/scan.js btc data
       - name: Pack the results
         if: always() && steps.due.outputs.go == 'true'
