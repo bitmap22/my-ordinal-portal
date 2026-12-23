@@ -31,17 +31,18 @@ const PACE = {rate: 6, burst: 30, rest: 30}, sites = new Map();
 const site = h => { let b = sites.get(h); if (!b) sites.set(h, b = {tok: PACE.burst, t: Date.now(), restUntil: 0}); return b; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function paceWait(host) { const b = site(host); for (;;) { const now = Date.now(); b.tok = Math.min(PACE.burst, b.tok + (now - b.t) / 1000 * PACE.rate); b.t = now; if (b.tok >= 1) { b.tok -= 1; return; } await sleep(Math.ceil((1 - b.tok) / PACE.rate * 1000)); } }
-let nF={},slowF=[];async function fetchT(url,ms){const t=Date.now(),h=new URL(url).host;try{const r=await fetchT0(url,ms);nF[h+' ok']=(nF[h+' ok']||0)+1;return r;}catch(e){nF[e.message]=(nF[e.message]||0)+1;throw e;}finally{if(h==='ordinals.com')console.log('ask '+url.slice(20,50)+' '+(Date.now()-t)+' ms '+JSON.stringify(nF));if(Date.now()-t>3000)slowF.push(url.slice(8,60)+' '+(Date.now()-t));}}
-async function fetchT0(url, ms) {
+async function fetchT(url, ms) {
   const host = new URL(url).host, b = site(host);
   if (b.restUntil > Date.now()) throw new Error('resting ' + host);
   await paceWait(host);
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms || 20000);
-  let r;
-  try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA, Accept: 'application/json, text/plain, */*'}}); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
+  // the whole answer has to arrive in that time, not just its start: a site that stalls halfway counts as no answer (1.2.0)
+  let r, body = null;
+  try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA, Accept: 'application/json, text/plain, */*'}}); if (r.ok) body = Buffer.from(await r.arrayBuffer()); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; console.log('no answer: '+url.slice(8,70)); throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
+  if (Date.now()-b.t>8000) console.log('slow: '+url.slice(8,70)+' '+(Date.now()-b.t)+' ms');
   if (r.status === 429 || r.status === 503) { b.restUntil = Date.now() + (+r.headers.get('retry-after') || PACE.rest) * 1000; throw new Error('http ' + r.status + ' from ' + host); }
   if (!r.ok) throw new Error('http ' + r.status + ' from ' + host);
-  return r;
+  return {text: async () => body.toString('utf8'), json: async () => JSON.parse(body.toString('utf8')), arrayBuffer: async () => body};
 }
 let at = 0;
 async function mp(p, ms) {
@@ -71,13 +72,13 @@ async function inscriptionsIn(outpoint) {
 async function readBlock(h) {
   const hash = (await (await mp('/api/block-height/' + h, 20000)).text()).trim();
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('no hash for block ' + h);
-  const X = new Uint8Array(await (await mp('/api/block/' + hash + '/raw', 120000)).arrayBuffer());
+  const X = new Uint8Array(await (await mp('/api/block/' + hash + '/raw', 45000)).arrayBuffer());
   if (V.hex(V.sha256(V.sha256(X.subarray(0, 80))).reverse()) !== hash) throw new Error('block ' + h + ': its bytes do not match its hash');
-  const tt=Date.now();const SS=V.scanBlock(X);if(Date.now()-tt>1500)console.log('  scan alone '+(Date.now()-tt)+' ms');return SS;
+  return V.scanBlock(X);
 }
 function note(R, h, u) { if (R.unknown.length >= UNKNOWN_MAX) R.unknown.shift(); R.unknown.push(Object.assign({block: h}, u)); }
 async function doBlock(h, R, run) {
-  const t0=Date.now();const S = await readBlock(h);const t1=Date.now();console.log('block '+h+': read+scan '+(t1-t0)+' ms, made '+S.made.length+' opened '+S.opened.length+' mayOpen '+S.mayOpen.length+' unknown '+S.unknown.length+' '+JSON.stringify(nF)+' '+slowF.join(' | '));nF={};slowF=[];
+  const S = await readBlock(h);
   for (const m of S.made) {
     const id = m.tx + ':' + m.output, old = R.vaults[id];
     if (old) Object.assign(old, {design: m.design, sats: m.sats, made: {block: h, tx: m.tx}, madeSeen: true});   // (met again, or met after its opening: what is known of it is kept)
@@ -106,7 +107,6 @@ const put = (R, iid, id, v, until) => { const old = R.inscriptions[iid]; if (old
 // A vault already opened holds nothing now; when it was the only coin its opening spent, what its opening's outputs hold came out of it.
 // An opening whose outputs could not be asked about waits in toAsk (by its vault), and is asked about on the next run.
 async function contents(R, run) {
-  console.log('contents: list '+(R.toAsk||[]).length+' run '+run.opened.length);
   const later = [], had = new Set(run.opened.map(o => o.id));
   const list = run.opened.concat((R.toAsk || []).filter(id => !had.has(id) && R.vaults[id] && R.vaults[id].opened).map(id => ({id, tx: R.vaults[id].opened.tx})));
   for (const o of list) {
@@ -173,7 +173,7 @@ async function contents(R, run) {
     const h = R.again[0];
     if (!(await whole(h, () => { R.unknown = R.unknown.filter(u => u.block !== h); }))) { console.log('block ' + h + ' could not be read again: the next run tries it again'); break; }
     R.again.shift(); n++;
-    if (n % 25 === 0) { list(); save(); }   // (what is read again is kept as it goes)
+    if (n % 25 === 0) { list(); save(); console.log('read again up to block ' + h + ' (' + R.again.length + ' to go)'); }   // (what is read again is kept as it goes)
   }
   if (R.again && !R.again.length) delete R.again;
   R.unknown.sort((a, b) => a.block - b.block);
