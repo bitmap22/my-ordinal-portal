@@ -548,7 +548,7 @@ body.room #card::before{content:'';order:-2;align-self:center;width:38px;height:
 <script type="application/ld+json" id="ld-main">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Agent Blockhall", "url": "https://ordportal.com/block-cube.html", "description": "A 3D Bitcoin block explorer world for players and agents: the live chain, fees and ordinals as a cube, walk-in halls for every block, a common room for crews of up to 6, and a kit so AI agents can play by the same rules as people. Free, in a web browser.", "applicationCategory": "GameApplication", "operatingSystem": "Any (web browser)", "gamePlatform": "Web browser", "playMode": ["SinglePlayer", "MultiPlayer"], "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 1, "maxValue": 6}, "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "image": "https://ordportal.com/brand/share-agent-blockhall.jpg", "inLanguage": "en", "keywords": "Bitcoin block explorer, 3D, mempool, fees, ordinals, inscriptions, bitmap, runes, BRC-20, AI agents, multiplayer", "author": {"@type": "Person", "name": "bitmap22", "sameAs": ["https://x.com/AgentBlockhall"]}, "copyrightHolder": {"@type": "Person", "name": "bitmap22"}, "copyrightYear": 2026}</script>
 <script src="../agent-blockhall-mcp/server/site-order.js"></script>
 <script src="../agent-blockhall-mcp/server/col-names.js?v=1.0.0"></script>   <!-- (11 Dec 2026: collection names from ◉RD's open list, ord.net, CC0) -->
-<script src="../agent-blockhall-mcp/server/vault.js?v=1.1.0"></script>   <!-- (5 Dec 2026: Quantum Vault Read: finds quantum vaults made or opened in a block, from the block's own bytes) -->   <!-- (the Truth League's order: sites that tell the truth and keep up are asked first) -->
+<script src="fix/vault.js?v=1.2.0"></script>   <!-- (5 Dec 2026: Quantum Vault Read: finds quantum vaults made or opened in a block, from the block's own bytes) -->   <!-- (the Truth League's order: sites that tell the truth and keep up are asked first) -->
 <script src="../agent-blockhall-mcp/server/meshopt.js?v=1.0.0"></script>   <!-- (5 Dec 2026: Meshopt Read: the portal's own unpacker for 3D models squeezed the meshopt way) -->
 </head>
 <body>
@@ -1562,7 +1562,8 @@ function kmask(t) {
   let m = 0;
   for (let i = 0; i < KINDS.length; i++) {
     const k = KINDS[i];
-    if ((k.bit != null && t.op != null && (t.op >> k.bit) & 1n) || (k.sf != null && t.sc != null && (t.sc >> k.sf) & 1) || (k.sx && t[k.sx])) m |= 1 << i;
+    if ((k.bit != null && t.op != null && (t.sc == null || (k.sf == null && !k.sx)) && (t.op >> k.bit) & 1n) ||   // (23 Dec 2026: once the block itself has been read, its own bytes say, by each standard's own rules: an Ordpool tag is used only for what the bytes are not read for here, OpenTimestamps)
+        (k.sf != null && t.sc != null && (t.sc >> k.sf) & 1) || (k.sx && t[k.sx])) m |= 1 << i;
   }
   if (!m && t.insc && t.op == null && t.sc == null) m = 1 << INSC;
   t._ko = t.op; t._ks = t.sc; t._ki = t.insc; t._kx = kx; t._t = null; t._tk = t._tx = undefined;
@@ -1785,7 +1786,7 @@ function runeWords(R) {
   return {word: {k: 'rune', s: 2, a: '', b: (c >= 32 ? String.fromCodePoint(c) : '¤') + ' ' + (nm || 'new rune')}, lost: w2.s === 5 ? {k: 'rune', s: 5, a: '', b: 'new rune: not made'} : w2, x: '+ new rune', x2, ids, name: nm};
 }
 // what the block's reader found about a rune message, kept on the parcel (for its card, its tile and the agent kit)
-function runeCarry(t, r) { t.s721 = r.s721 || null; t.s101 = r.s101 || null; t.brc2 = !!r.brc2; t.bmN = r.bmN == null ? null : r.bmN; t.bmI = r.bmI; t.natOff = !!r.natOff; t.bmReal = false; t.bmNo = null; t.rbad = r.rbad || null; t.rtry = r.rtry || null; t.rmv = r.rmv || null; t.rptr = r.rptr == null ? null : r.rptr; t.pre = r.pre || null; t.wNE = r.wNE || null; t.rx2 = r.rx2 || ''; }
+function runeCarry(t, r) { t.s721 = r.s721 || null; t.s101 = r.s101 || null; t.brc2 = !!r.brc2; t.bmN = r.bmN == null ? null : r.bmN; t.bmI = r.bmI; t.natOff = !!r.natOff; t.tapOff = !!r.tapOff; t.bmReal = false; t.bmNo = null; t.rbad = r.rbad || null; t.rtry = r.rtry || null; t.rmv = r.rmv || null; t.rptr = r.rptr == null ? null : r.rptr; t.pre = r.pre || null; t.wNE = r.wNE || null; t.rx2 = r.rx2 || ''; }
 // a new rune that never came into being: its tile falls back to what else its message does
 function runeLostWord(t) {
   if (!t.word) return;
@@ -1908,8 +1909,17 @@ async function s101Block(B) {
 }
 // the boxes drawn again with what was just learned, if that hall is the one open
 function s7Redraw(B) { if (cur !== B) return; loadArt(B); if (room) { for (const R of room.rooms) if (R) R.nl = null; near.rk = ''; room.dirty = true; } }
+// SRC-20's first weeks: its notes were sent as Counterparty stamps, and count from block 788,041 until 796,000 (the Stamps indexer's own blocks)
+const S20_CP = 788041, S20_CP_END = 796000;
+// an SRC-20 note: which token, and what it does with it
+function s20Set(r, o) {
+  r.src20 = true; r.sc &= ~(1 << TF.stamps); r.tick = String(o.tick || '').toUpperCase().slice(0, 16);
+  if (!r.word) r.word = {k: 'src20', a: r.tick, b: (String(o.op || '').toLowerCase() + (o.amt != null ? ' ' + String(o.amt).slice(0, 14) : o.max != null ? ' · max ' + String(o.max).slice(0, 12) : '')).trim()};
+}
+// a stamp burns its coins: the third key of its multisig outputs is one nobody can have (the Stamps indexer's own list of five)
+const stampBurnt = mso => mso.some(pk => { const k = pk.length === 3 && pk[2]; if (!k || k.length !== 33) return false; const v = k[1]; return k.subarray(1, 32).every(b => b === v) && (k[32] === v && (k[0] === 2 && (v === 0x22 || v === 2) || k[0] === 3 && (v === 0x33 || v === 3)) || k[0] === 3 && v === 3 && k[32] === 2); });
 function stampArt(key, mso, wsh) {
-  let b = null;
+  let b = null, free = false;
   if (mso) {
     const msg = [];
     for (const pk of mso) {
@@ -1917,12 +1927,16 @@ function stampArt(key, mso, wsh) {
       const d = rc4(key, catB(pk.slice(0, -1).map(k => k.subarray(1, k.length - 1)))), body = d.subarray(1, 1 + d[0]);
       if (L1D.decode(body.subarray(0, 8)) === 'CNTRPRTY') msg.push(body.subarray(8));
     }
-    const M = L1D.decode(catB(msg)), at = M.toLowerCase().indexOf('stamp:');
-    if (at >= 0) { const s64 = (M.slice(at + 6).match(/^[A-Za-z0-9+/=]+/) || [''])[0]; if (s64.length > 20) try { b = Uint8Array.from(atob(s64), c => c.charCodeAt(0)); } catch (e) {} }
+    const H = catB(msg), M = L1D.decode(H), at = M.toLowerCase().indexOf('stamp:');
+    // (as the Stamps indexer reads it: a file type before a ";" is passed over, and so are spaces and anything else that is not base64)
+    if (at >= 0) { const s64 = M.slice(M.indexOf(';', at) + 1 || at + 6).replace(/[^A-Za-z0-9+/=]/g, '').replace(/=.*$/, ''); if (s64.length > 20) try { b = Uint8Array.from(atob(s64), c => c.charCodeAt(0)); } catch (e) {} }
+    // (free: it issues none of its asset, the asset has only a number for a name, and its coins are burned. An early SRC-20 note counts only then)
+    const o0 = H[0] === 0 ? 4 : 1; let id = 0n; for (let i = 0; i < 8; i++) id = id << 8n | BigInt(H[o0 + i] || 0);
+    free = at > o0 + 16 && id > 95428956661682176n && H.subarray(o0 + 8, o0 + 16).every(v => !v) && stampBurnt(mso);
   }
   if (!b && wsh && wsh.length) { const W = catB(wsh), L = W[0] << 8 | W[1]; if (L > 8 && L <= W.length - 2) b = W.subarray(2, 2 + L); }
   if (!b || b.length < 8 || b.length > 400000) return null;
-  if (b[0] === 0x7b) try { const o = JSON.parse(U8D.decode(b)); if (o && String(o.p || '').toLowerCase() === 'src-721') return {json: o}; } catch (e) {}   // (an SRC-721 note, not a picture)
+  if (b[0] === 0x7b) try { const o = JSON.parse(U8D.decode(b)), pr = o && String(o.p || '').toLowerCase(); if (pr === 'src-721') return {json: o}; if (pr === 'src-20') return {s20: o, free}; } catch (e) {}   // (an SRC-721 or SRC-20 note, not a picture)
   const ct = sniffImg(b);
   return ct ? {ct, bytes: b.slice()} : null;
 }
@@ -1936,8 +1950,16 @@ function sniffImg(b) {
   return b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 ? 'image/gif' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg'
     : top.slice(0, 4) === 'RIFF' && top.slice(8, 12) === 'WEBP' ? 'image/webp' : b[0] === 0x42 && b[1] === 0x4d ? 'image/bmp' : /<svg[\s>]/i.test(top) && !/<html/i.test(top) ? 'image/svg+xml' : null;
 }
-// a Labitbu's control block (4,129 bytes) starts with this shared key (github.com/stutxo/labitbu); its picture fills the rest. All 10,000 were minted in blocks 908,072 to 908,196 (as Ordpool reads them)
+// a Labitbu's control block (4,129 bytes) starts with this shared key (github.com/stutxo/labitbu); its picture fills the rest. All 10,000 were minted in blocks 908,072 to 908,196: the last 160 are the first 160 in block 908,196, and any after those came too late (the maker's own list)
 const LAB_KEY = '96053db5b18967b5a410326ecca687441579225a6d190f398e2180deec6e429e'.match(/../g).map(h => parseInt(h, 16));
+// (23 Dec 2026) one field of an inscription, as ord checks it: true when ord counts the inscription as odd for it (cursed before the
+// jubilee in block 824,544, vindicated since): a field with no value, a field given twice, a pointer, an even-numbered field ord does
+// not know, or a number written as an opcode. (A re-inscription is odd too, but only the chain's history tells that: ordinals.com says)
+function ordOdd(P, j, seen) {
+  const [op, d] = P[j], n = P[j + 1], num = c => c >= 0x4f && c <= 0x60, key = d && d.length ? Array.from(d).join() : num(op) ? String(op === 0x4f ? 0x81 : op - 0x50) : '';
+  if (!n || n[0] === 0x68 || num(op) || num(n[0]) || seen.has(key)) return true;
+  seen.add(key); return parseInt(key, 10) % 2 === 0;
+}
 // a small CBOR reader (Atomicals keep their files in CBOR)
 function cbor(b) {
   let p = 0, depth = 0;
@@ -2027,14 +2049,14 @@ async function blockBytes(B) {
 async function scanBytes(X, h) {
   let p = 80, t0 = performance.now();
   const vi = () => { const f = X[p++]; if (f < 253) return f; const n = f === 253 ? 2 : f === 254 ? 4 : 8; let v = 0; for (let i = 0; i < n; i++) v += X[p++] * 2 ** (8 * i); return v; };
-  const ntx = vi(), out = new Array(ntx); let cb = null, artN = 0, artB = 0;
+  const ntx = vi(), out = new Array(ntx); let cb = null, artN = 0, artB = 0, mdlN = 0, labN = 0;   // (mdlN: files that may be 3D models, counted on their own: thousands of tiny ones in block 791,540 left its stamps no room for their pictures)
   for (let t = 0; t < ntx && p < X.length; t++) {
     const r = {sc: 0, msg: null, ins: [], rn: null, tick: null, op: null, art: null, word: null, a: p}, set = f => { r.sc |= 1 << f; };
     p += 4; let sw = 0; if (X[p] === 0 && X[p + 1] === 1) { sw = 1; p += 2; }
     r.s = p;
     const nin = vi(), key = X.slice(p, p + 32).reverse(), isc = [];
     for (let i = 0; i < nin; i++) { p += 36; const l = vi(); isc.push([p, p + l]); p += l + 4; }
-    const nout = vi(); let ms = null, mso = null, wsh = null, pay = 0;
+    const nout = vi(); let ms = null, mso = null, wsh = null, wsd = null, pay = 0;   // (wsd: the P2WSH outputs after the first. SRC-20 and SRC-101 keep their words only in those: the first output pays whoever the token goes to, and may be P2WSH too)
     for (let i = 0; i < nout; i++) {
       p += 8; const l = vi(), q = p; p += l;
       if (!t) continue;
@@ -2069,28 +2091,29 @@ async function scanBytes(X, h) {
         if (l >= 105 && X[p - 1] === 0xae && X[q] >= 0x51 && X[q] <= 0x53) {
           const P = pushes(X, q + 1, p - 2); for (const x of P) if (x[1] && x[1].length === 33) (ms = ms || []).push(x[1].subarray(1, 32));
           (mso = mso || []).push(P.filter(x => x[1] && (x[1].length === 33 || x[1].length === 65)).map(x => x[1]));
-        } else if (l === 34 && X[q] === 0 && X[q + 1] === 32) (wsh = wsh || []).push(X.subarray(q + 2, p));
+        } else if (l === 34 && X[q] === 0 && X[q + 1] === 32) { const d = X.subarray(q + 2, p); (wsh = wsh || []).push(d); if (i) (wsd = wsd || []).push(d); }
       }
     }
     if (ms) { const k = cpKind(key, ms); if (k >= 0) set(k); }
     if ((r.sc >> TF.cp) & 1 && !((r.sc >> TF.stamps) & 1) && !r.word) r.word = {k: 'cp', a: '', b: ''};
-    if ((r.sc >> TF.stamps) & 1 && artN < 2048 && artB < 64e6) { const a = stampArt(key, mso, wsh); if (a && a.json) { if (h >= S721_FROM) { r.s721 = s721Of(a.json); if (!r.word) r.word = s721Word(r.s721); } } else if (a) { r.art = a; artN++; artB += a.bytes.length; } }
-    if (mso && (r.sc >> TF.stamps) & 1 && h >= 793068) try { const D = rc4(key, catB(mso.flatMap(pk => pk.length < 2 ? [] : pk.slice(0, -1).map(k => k.subarray(1, k.length - 1))))), L = D[0] << 8 | D[1];   // SRC-20 in multisig outputs (the older way): a 2-byte length, then "stamp:" and its JSON
+    if ((r.sc >> TF.stamps) & 1) { const a = stampArt(key, mso, wsh);
+      if (a && a.s20) { if (a.free && h >= S20_CP && h < S20_CP_END) s20Set(r, a.s20); }   // (SRC-20's first weeks, on Counterparty)
+      else if (a && a.json) { if (h >= S721_FROM) { r.s721 = s721Of(a.json); if (!r.word) r.word = s721Word(r.s721); } }
+      else if (a && artN < 2048 && artB < 64e6) { r.art = a; artN++; artB += a.bytes.length; } }
+    if (mso && (r.sc >> TF.stamps) & 1 && h >= 793068 && stampBurnt(mso)) try { const D = rc4(key, catB(mso.flatMap(pk => pk.length < 2 ? [] : pk.slice(0, -1).map(k => k.subarray(1, k.length - 1))))), L = D[0] << 8 | D[1];   // SRC-20 in multisig outputs (the older way): a 2-byte length, then "stamp:" and its JSON
       if (L > 6 && L <= D.length - 2 && /^stamp:/i.test(L1D.decode(D.subarray(2, 8)))) { const o = JSON.parse(U8D.decode(D.subarray(8, 2 + L)));
-        if (String(o.p || '').toLowerCase() === 'src-20') { r.src20 = true; r.sc &= ~(1 << TF.stamps); const tk = String(o.tick || '').toUpperCase().slice(0, 16), op = String(o.op || '').toLowerCase(); r.tick = tk;
-          if (!r.word) r.word = {k: 'src20', a: tk, b: (op + (o.amt != null ? ' ' + String(o.amt).slice(0, 14) : o.max != null ? ' · max ' + String(o.max).slice(0, 12) : '')).trim()}; }
+        if (String(o.p || '').toLowerCase() === 'src-20') s20Set(r, o);
         else if (String(o.p || '').toLowerCase() === 'src-101' && h >= S101_FROM) { r.s101 = s101Of(o); if (!r.word || r.word.k === 's721') r.word = s101Word(r.s101); } }
     } catch (e) {}
-    if (wsh && h >= 865000) { const W = catB(wsh), L = W[0] << 8 | W[1];   // SRC-20 in P2WSH outputs: a 2-byte length, then "stamp:" and its JSON
+    if (wsd && h >= 865000) { const W = catB(wsd), L = W[0] << 8 | W[1];   // SRC-20 in P2WSH outputs: a 2-byte length, then "stamp:" and its JSON
       if (L > 6 && L <= W.length - 2 && /^stamp:/i.test(L1D.decode(W.subarray(2, 8)))) try {
         const o = JSON.parse(U8D.decode(W.subarray(8, 2 + L)));
-        if (String(o.p || '').toLowerCase() === 'src-20') { r.src20 = true; const tk = String(o.tick || '').toUpperCase().slice(0, 16), op = String(o.op || '').toLowerCase(); r.tick = tk;
-          if (!r.word) r.word = {k: 'src20', a: tk, b: (op + (o.amt != null ? ' ' + String(o.amt).slice(0, 14) : o.max != null ? ' · max ' + String(o.max).slice(0, 12) : '')).trim()}; }
+        if (String(o.p || '').toLowerCase() === 'src-20') s20Set(r, o);
         else if (String(o.p || '').toLowerCase() === 'src-101' && h >= S101_WSH && !r.s101) { r.s101 = s101Of(o); if (!r.word) r.word = s101Word(r.s101); }
       } catch (e) {}
     }
     r.e = p;
-    let tap = false, ei = 0;
+    let tap = false, ei = 0, stt = false;   // (stt: ord's "stutter", an envelope that starts with a false start)
     for (let i = 0; i < nin; i++) {
       const w = [];
       if (sw) { const ni = vi(); for (let k = 0; k < ni; k++) { const l = vi(); w.push([p, p + l]); p += l; } }
@@ -2105,25 +2128,30 @@ async function scanBytes(X, h) {
       if (w.length === 1 && (ll === 64 || ll === 65)) { tap = true; continue; }   // taproot key spend
       if (w.length >= 2 && ll >= 33 && (ll - 33) % 32 === 0 && (X[lw[0]] & 0xfe) === 0xc0) {   // taproot script spend: look for envelopes
         tap = true;
-        if (ll === 4129 && h >= 908072 && h <= 908196 && !r.art && artN < 2048 && artB < 64e6 && LAB_KEY.every((v, j) => X[lw[0] + 1 + j] === v)) { const b = X.slice(lw[0] + 33, lw[1]), ct = sniffImg(b); if (ct) { r.art = {ct, bytes: b}; r.labitbu = true; artN++; artB += b.length; } }   // (a Labitbu: its picture is the rest of the control block)
+        if (ll === 4129 && h >= 908072 && h <= 908196 && LAB_KEY.every((v, j) => X[lw[0] + 1 + j] === v) && (h < 908196 || labN++ < 160) && !r.art && artN < 2048 && artB < 64e6) { const b = X.slice(lw[0] + 33, lw[1]), ct = sniffImg(b); if (ct) { r.art = {ct, bytes: b}; r.labitbu = true; artN++; artB += b.length; } }   // (a Labitbu: its picture is the rest of the control block)
         const [sa, sb] = w[w.length - 2], P = pushes(X, sa, sb);
         if (X[lw[0] - 1] === 0xae) set(TF.msig);
+        stt = false;
         for (let k = 0; k + 2 < P.length; k++) {
-          if (P[k][0] !== 0 || P[k + 1][0] !== 0x63 || !P[k + 2][1]) continue;
-          const tag = L1D.decode(P[k + 2][1]);
+          if (P[k][0] !== 0) continue;
+          if (P[k + 1][0] !== 0x63) { stt = P[k + 1][0] === 0; continue; }
+          const tag = P[k + 2][1] ? L1D.decode(P[k + 2][1]) : '';
+          if (tag !== 'ord') stt = P[k + 2][0] === 0;
           if (tag === 'atom') {
             set(TF.atom);
             if (!r.art && artN < 2048 && artB < 64e6) { const parts = []; for (let j = k + 4; j < P.length && P[j][0] !== 0x68; j++) if (P[j][1]) parts.push(P[j][1]); const a = atomArt(catB(parts)); if (a) { r.art = a; artN++; artB += a.bytes.length; } }
             continue;
           }
           if (tag !== 'ord') continue;
-          let j = k + 3, ct = '', enc = false, par = false, del = false, dg = null, pn = false; const body = [];
+          let j = k + 3, ct = '', cts = false, enc = false, par = false, del = false, dg = null, odd = i > 0 || ei > 0 || stt; const body = [], seen = new Set();   // (odd: ord called it cursed before block 824,544, and marks it vindicated since: see ordOdd)
           let pr = null, prN = 0, pe = null;   // (9 Dec 2026) ord's properties (its title and traits): tag 17, in pieces joined in order; tag 19, how they are squashed
           while (j < P.length && P[j][0] !== 0x68) {
             const [op, d] = P[j];
-            if (op === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) if (P[j][1]) body.push(P[j][1]); break; }
-            const tg = d && d.length === 1 ? d[0] : op >= 0x51 && op <= 0x60 ? (pn = true, op - 0x50) : -1, v = P[j + 1] && P[j + 1][1];
-            if (tg === 1 && v) ct = U8D.decode(v).slice(0, 80); else if (tg === 3) par = true; else if (tg === 9) enc = true; else if (tg === 11) { del = true; dg = delId(v); }
+            if (op === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) { const x = P[j][1] || pnBytes(P[j][0]); if (x) body.push(x); if (!P[j][1]) odd = true; } break; }   // (ord counts OP_1NEGATE and OP_1..OP_16 as pushes too)
+            const tg = d && d.length === 1 ? d[0] : op >= 0x51 && op <= 0x60 ? op - 0x50 : -1, v = P[j + 1] && P[j + 1][1];
+            if (ordOdd(P, j, seen)) odd = true;
+            if (tg === 1) { if (!cts) { cts = true; if (v) ct = U8D.decode(v).slice(0, 80); } }   // (a file type, or the inscription a delegate shows, written twice: ord takes the first)
+            else if (tg === 3) par = true; else if (tg === 9) enc = true; else if (tg === 11) { if (!del) dg = delId(v); del = true; }
             else if ((tg === 17 || tg === 19) && j + 1 < P.length) {
               const w = v || pnBytes(P[j + 1][0]);   // (ord counts OP_1NEGATE and OP_1..OP_16 as pushes too)
               if (w && tg === 17) { prN += w.length; if (prN <= PROPS_MAX) (pr || (pr = [])).push(w); }
@@ -2133,7 +2161,7 @@ async function scanBytes(X, h) {
           }
           k = j;
           set(TF.insc); if (par) set(TF.child);
-          if (h < 824544 && (i > 0 || ei > 0 || pn)) set(TF.cursed);
+          if (h < 824544 && odd) set(TF.cursed);
           const ty = (ct.split(';')[0] || '').trim().toLowerCase();
           if (!(del && !ty)) set(/^image\//.test(ty) ? TF.img : /html/.test(ty) ? TF.html : /json/.test(ty) ? TF.json : /^text\//.test(ty) ? TF.txt : /^(audio|video)\//.test(ty) ? TF.media : /^model\//.test(ty) ? TF.model : TF.other);
           if (del) r.dele = true;
@@ -2160,10 +2188,10 @@ async function scanBytes(X, h) {
                 set(TF.brc420); r.b4 = String(o.op || '').toLowerCase() === 'deploy' ? 'deploy' : 'mint';
                 if (!r.wj) r.word = r.b4 === 'deploy' ? {k: 'b420', a: String(o.name || 'DEPLOY').slice(0, 24), b: 'deploy' + (o.max != null ? ' · max ' + String(o.max).slice(0, 12) : '')} : {k: 'b420', a: 'MINT?', b: 'not checked'};
               }
-              else if (pr === 'brc-20' && o.p === 'brc-20' && h >= 779832 && /^(text\/plain|application\/json)(;|$)/.test(ct) && i === 0 && ei === 1 && !pn) {   // (BRC-20's own rules, as its indexer reads them: a plain-text or JSON file, the transaction's first inscription, written the standard way, from block 779,832)
+              else if (pr === 'brc-20' && o.p === 'brc-20' && h >= 779832 && /^(deploy|mint|transfer)$/.test(o.op) && /^(text\/plain|application\/json)(;|$)/.test(ct) && !odd) {   // (BRC-20's own rules, as its indexer reads them: one of its three steps, in a plain-text or JSON file, the transaction's first inscription, written the standard way, from block 779,832)
                 set(TF.brc20); r.tick = String(o.tick || '').slice(0, 16); if (r.word && !r.wj) r.word = {k: 'brc20', a: r.tick, b: wb}; }
               // BRC2.0 (from block 912,690): programs (EVM smart contracts) written as inscriptions, under BRC-20's same rules
-              else if ((pr === 'brc20-prog' || (pr === 'brc20-module' && o.module === 'BRC20PROG')) && o.p === pr && h >= 912690 && /^(text\/plain|application\/json)(;|$)/.test(ct) && i === 0 && ei === 1 && !pn) {
+              else if ((pr === 'brc20-prog' || (pr === 'brc20-module' && o.module === 'BRC20PROG')) && o.p === pr && h >= 912690 && /^(text\/plain|application\/json)(;|$)/.test(ct) && !odd) {
                 set(TF.brc20); r.brc2 = true; const op = String(o.op || '').toLowerCase(), ow = {d: 'deploy', deploy: 'deploy', c: 'call', call: 'call', t: 'transact', transact: 'transact', withdraw: 'withdraw'}[op] || op.slice(0, 12);
                 if (r.word && !r.wj) r.word = {k: 'brc2', a: (ow || 'program').toUpperCase(), b: ow === 'deploy' ? 'a new smart contract' : ow === 'withdraw' ? 'tokens out of BRC2.0' : 'a smart contract step'}; }
               else if (pr === 'tap' && h >= 801993) {   // (TAP's own start block; DMT from 817,705)
@@ -2174,17 +2202,18 @@ async function scanBytes(X, h) {
                 if (isNat(r.tick) || items.some(x => x && isNat(x.tick))) r.nat = true;
                 const b2 = items.length ? (String(o.op || '') + (items.length > 1 ? ' ×' + items.length : ' ' + (items[0].amt != null ? items[0].amt : ''))).trim().slice(0, 40) : wb;
                 if (r.nat && /^dmt-mint$/i.test(String(o.op || '')) && h >= 885588) r.natOff = true;   // (from block 885,588 TAP ignores NAT mints: NAT comes from each block's reward)
+                if (h >= 954543 && /^token-trade$/i.test(String(o.op || ''))) r.tapOff = true;   // (from block 954,543 TAP takes no more trades: new, filled or cancelled)
                 const dmtB = r.natOff ? 'not counted since 885,588' : h >= 817705 && /^dmt-/i.test(String(o.op || '')) && /^\d{1,8}$/.test(String(o.blk || '')) ? 'block ' + Number(o.blk).toLocaleString('en-US') : '';   // a DMT mint is made from a block: which one
-                if (r.word && !r.wj) r.word = r.nat ? {k: 'nat', a: 'NAT', b: dmtB || b2, dmt: !!dmtB} : {k: 'tap', a: r.tick, b: dmtB || b2, dmt: !!dmtB};
+                if (r.word && !r.wj) r.word = r.tapOff ? {k: 'tap', a: r.tick, b: 'not counted since 954,543'} : r.nat ? {k: 'nat', a: 'NAT', b: dmtB || b2, dmt: !!dmtB} : {k: 'tap', a: r.tick, b: dmtB || b2, dmt: !!dmtB};
               }
               else if (pr && r.word && !r.wj) r.word = {k: 'json', a: String(o.tick || o.name || o.p).slice(0, 24), b: (pr !== String(o.tick || o.name || o.p).toLowerCase() ? pr + ' ' : '') + wb};
             } catch (e) {}
             if (r.word && r.word.k !== 'text') r.wj = true;   // (a transaction with many inscriptions: its tile tells of the first, the same one its tablet reads out)
           }
           if (/^image\//.test(ty) && !enc && !del && bl > 0 && bl <= 400000 && !r.art && artN < 2048 && artB < 64e6) { r.art = {ct, bytes: catB(body)}; artN++; artB += bl; }
-          else if (MDL_RE.test(ty) && !enc && !del && bl > 0 && bl <= 1500000 && !r.art && !r.mdl && artN < 2048 && artB < 64e6) { r.mdl = catB(body); r.mdlI = ei - 1; artN++; artB += bl; }
-          else if (SPL_RE.test(ty) && !enc && !del && bl > 16 && bl <= 4200000 && !r.art && !r.mdl && !r.spl && artN < 2048 && artB < 64e6 && body[0] && body[0].length >= 4 && (body[0][0] === 0x4e && body[0][1] === 0x47 && body[0][2] === 0x53 && body[0][3] === 0x50 || body[0][0] === 0x1f && body[0][1] === 0x8b && body[0][2] === 8)) { r.spl = catB(body); r.splI = ei - 1; artN++; artB += bl; }   // (8 Dec 2026: perhaps a 3D splat, an SPZ file, by its first bytes: checked after, see splBlock)   // (a 3D model: drawn into a picture after)
-          else if ((OCT_RE.test(ty) || /vox/i.test(ty)) && !enc && !del && bl >= 20 && bl <= 1500000 && !r.art && !r.mdl && !r.spl && artN < 2048 && artB < 64e6 && body[0] && VOX.sig(body[0].length >= 20 ? body[0] : catB(body))) { r.mdl = catB(body); r.mdlI = ei - 1; r.vox = 1; artN++; artB += bl; }   // (8 Dec 2026: a voxel model, see VOX: known by its first bytes)
+          else if (MDL_RE.test(ty) && !enc && !del && bl > 0 && bl <= 1500000 && !r.art && !r.mdl && mdlN < 2048 && artB < 64e6) { r.mdl = catB(body); r.mdlI = ei - 1; mdlN++; artB += bl; }
+          else if (SPL_RE.test(ty) && !enc && !del && bl > 16 && bl <= 4200000 && !r.art && !r.mdl && !r.spl && mdlN < 2048 && artB < 64e6 && body[0] && body[0].length >= 4 && (body[0][0] === 0x4e && body[0][1] === 0x47 && body[0][2] === 0x53 && body[0][3] === 0x50 || body[0][0] === 0x1f && body[0][1] === 0x8b && body[0][2] === 8)) { r.spl = catB(body); r.splI = ei - 1; mdlN++; artB += bl; }   // (8 Dec 2026: perhaps a 3D splat, an SPZ file, by its first bytes: checked after, see splBlock)   // (a 3D model: drawn into a picture after)
+          else if ((OCT_RE.test(ty) || /vox/i.test(ty)) && !enc && !del && bl >= 20 && bl <= 1500000 && !r.art && !r.mdl && !r.spl && mdlN < 2048 && artB < 64e6 && body[0] && VOX.sig(body[0].length >= 20 ? body[0] : catB(body))) { r.mdl = catB(body); r.mdlI = ei - 1; r.vox = 1; mdlN++; artB += bl; }   // (8 Dec 2026: a voxel model, see VOX: known by its first bytes)
         }
         continue;
       }
@@ -2199,7 +2228,7 @@ async function scanBytes(X, h) {
     else {
       set(tap ? TF.taproot : sw ? TF.segwit : TF.legacy);
       if (nin >= 3 && nout === 1) set(TF.consol);
-      if (pay - (mso ? mso.length : 0) - (((r.sc >> TF.stamps) & 1 || r.src20) && wsh ? wsh.length : 0) >= 10) set(TF.batch);   // data-only outputs are not payouts
+      if (pay - (mso ? mso.length : 0) - ((r.sc >> TF.stamps) & 1 && wsh ? wsh.length : r.src20 && wsd ? wsd.length : 0) >= 10) set(TF.batch);   // data-only outputs are not payouts
     }
     if (r.msg && !r.word) r.word = {k: 'msg', a: r.msg.slice(0, 140), b: '', m: r.msgAll || r.msg};   // (words written into the transaction: a sheet of paper with all of them on it)
     if (r.rx && r.word && r.word.k !== 'rune' && r.word.k !== 'alk') r.word.x = r.rx;   // (a token and a rune message in one transaction: its tile tells of both)
@@ -6138,6 +6167,7 @@ function select(t) {
     if (t.bmN != null && (t.bmReal || t.bmNo)) rows.push([t.bmReal ? 'bitmap' : 'not a bitmap', bmSay(t)]);
     if (has(TF.brc20)) rows.push(['BRC-20 rules', 'checked here: its file type, that it is its transaction’s first inscription, written the standard way, and made from block 779,832. Checked when you pick it up: whether ord marks it cursed or a re-inscription (BRC-20 does not count those). The token’s own limits are the BRC-20 ledger’s to say']);
     if (t.natOff) rows.push(['NAT', 'a NAT mint: from block 885,588 TAP does not count these (NAT comes from each block’s reward)']);
+    if (t.tapOff) rows.push(['TAP', 'a trade note: from block 954,543 TAP does not count these']);
     if (has(TF.rune)) {
       const ra = [has(TF.etch) && (t.rnUnsure ? 'tries to etch' + (t.rn ? ' ' + t.rn : '') + ' (whether it made the rune is not known right now: ordinals.com did not answer)' : 'etched' + (t.rn ? ' ' + t.rn : '')), has(TF.rmint) && 'minted' + (t.mint ? ' ' + runeNm(t.mint) : ''), has(TF.rmove) && 'moved' + (t.rmv && t.rmv.length ? ' ' + t.rmv.slice(0, 3).map(runeNm).join(', ') + (t.rmv.length > 3 ? ' and ' + (t.rmv.length - 3) + ' more' : '') : '')].filter(Boolean).join(' · ');
       if (ra || !has(TF.alkanes)) rows.push(Object.assign(['rune', ra || runePlain(t), t.rbad ? '#ff5a7a' : undefined], ra ? {} : {ui: true}));   // (22 Dec 2026: no rune named in it: the card's own words)
@@ -6598,8 +6628,8 @@ function head(msg) {
   if (lens === 'ord') {
     const g = cur.tags || {};
     if (g.loading) $st.textContent = 'reading ordinal tags from ordpool.space…';
-    else if (g.ok) ordHead(cur.txs, 'tags from ordpool.space');
-    else if (cur.fees) ordHead(cur.txs, cur.scan && cur.scan.ok ? 'ordpool.space not reachable · read from the block itself (CAT-21, Labitbu and OpenTimestamps not shown: only ordpool.space tags them)' : cur.scan && cur.scan.loading ? 'ordpool.space not reachable · reading the block itself…' : 'ordpool.space not reachable · inscriptions only (mempool.space tag)');
+    else if (g.ok) ordHead(cur.txs, cur.scan && cur.scan.ok ? 'read from the block itself · OpenTimestamps from ordpool.space' : 'tags from ordpool.space');
+    else if (cur.fees) ordHead(cur.txs, cur.scan && cur.scan.ok ? 'ordpool.space not reachable · read from the block itself (OpenTimestamps not shown: only ordpool.space tags it)' : cur.scan && cur.scan.loading ? 'ordpool.space not reachable · reading the block itself…' : 'ordpool.space not reachable · inscriptions only (mempool.space tag)');
     else $st.textContent = 'ordinal data is not available here';
     return;
   }
@@ -15644,7 +15674,7 @@ function galWordOf(txt) {
     if (txt[0] === '{') try {
       const o = JSON.parse(txt), pr = String(o.p || '').toLowerCase(), wb = [o.op, o.amt != null ? o.amt : o.max].filter(x => x != null && x !== '').map(String).join(' ').slice(0, 40);
       if (pr === 'brc-420') return String(o.op || '').toLowerCase() === 'deploy' ? {k: 'b420', a: String(o.name || 'DEPLOY').slice(0, 24), b: 'deploy' + (o.max != null ? ' · max ' + String(o.max).slice(0, 12) : '')} : {k: 'b420', a: 'MINT?', b: 'not checked'};
-      if (pr === 'brc-20' && o.p === 'brc-20') return {k: 'brc20', a: String(o.tick || '').slice(0, 16), b: wb};
+      if (pr === 'brc-20' && o.p === 'brc-20' && /^(deploy|mint|transfer)$/.test(o.op)) return {k: 'brc20', a: String(o.tick || '').slice(0, 16), b: wb};
       if (pr === 'tap') {
         const items = Array.isArray(o.items) ? o.items : [], isNat = x => /^(dmt-)?nat$/i.test(String(x || ''));
         const tick = String(o.tick || (items[0] && items[0].tick) || '').slice(0, 16);
@@ -25662,7 +25692,7 @@ function ciData(tab) {
     ['titles and traits (ord)', 'since ord 0.24 an inscription can carry its own title and traits (like background: blue) inside it. Here: on its tablet and in the feed\'s facts, read from its own bytes as ord reads them and checked with ordinals.com; squashed ones (Brotli) are opened first, as ord opens them. The words are the inscriber\'s own, tidied by the Family Guard. Not yet: a gallery\'s list (ord galleries)'],
     ['BRC-20', 'tokens written as small text notes (deploy, mint, transfer). Here: each note, read by BRC-20’s own rules. Missing: whether a step is within the token’s limits, which needs the whole BRC-20 ledger (more than a page can hold)'],
     ['BRC2.0', 'programs (smart contracts) on BRC-20, from block 912,690. Here: which step it is (deploy, call, transact, withdraw). Missing: what the program does when it runs, which needs the BRC2.0 engine'],
-    ['TAP, DMT and NAT', 'tokens as text notes; a DMT mint is made from a block’s own data. Here: each note, from TAP’s start block; NAT mints from block 885,588 are marked not counted (NAT now comes from each block’s reward)'],
+    ['TAP, DMT and NAT', 'tokens as text notes; a DMT mint is made from a block’s own data. Here: each note, from TAP’s start block; NAT mints from block 885,588 are marked not counted (NAT now comes from each block’s reward), and so are trades from block 954,543 (TAP takes no more of them)'],
     ['BRC-420', 'a mint is a link to an existing inscription. Here: deploys, and mints marked "not checked": whether a mint was paid for needs the BRC-420 indexer'],
     ['bitmap', 'claims a whole block as "N.bitmap". Here: only the real, first claim (bop’s index with ord agreeing; the Bitmap Record from 942,000)'],
     ['runes', 'tokens made, minted and moved by a rune message. Here: every message, read exactly as ord (the runes reference) reads it, broken ones included'],
@@ -26995,13 +27025,14 @@ window.AgentKit = window.AgentKit || (() => {
     if (t.word && (t.word.k === 'anim' || t.word.k === 'noshape')) o.shows = 'its 3D file, which has no shape of its own to show: ' + (t.word.k === 'anim' ? 'movements only (' + t.word.a.toLowerCase() + (/VRM/.test(t.word.b) ? ', a VRM animation' : '') + ')' : 'nothing in it to draw') + ', so its box says so in words (3D ' + (t.word.k === 'anim' ? 'ANIMATION' : 'FILE') + ')';   // (6 Dec 2026)
     { const K = (t.ordIds || []).map(mdlKindOf).find(x => x && (x.ptr || x.empty)); if (K) o.shows = K.empty ? 'its 3D file: ' + mdlEmptyWords(K) + (K.mix && !K.vrm && K.moves ? '; held, in VIEW BIG and in the block feed its moves are shown as a RECONSTRUCTION DEMO: our model, doing them (the file has no body)' : '') : 'its 3D model file only points to inscription ' + K.ptr.id + ': that model is shown on your tablet and in viewBig()'; }
     if (t.ins && t.ins.length) o.inscriptions = t.ins.map(x => x.ct);
-    o.kindsReadFrom = typeof t.op === 'bigint' ? 'ordpool.space' : t.sc != null ? (t.live ? 'the transaction itself' : 'the block itself') : 'mempool.space tags';   // (where its kinds were read, as its card says)
+    o.kindsReadFrom = t.sc != null ? (t.live ? 'the transaction itself' : 'the block itself') + (typeof t.op === 'bigint' ? ' (OpenTimestamps: ordpool.space)' : '') : typeof t.op === 'bigint' ? 'ordpool.space' : 'mempool.space tags';   // (where its kinds were read, as its card says)
     if (t.rnUnsure && ((t.sc >> TF.etch) & 1)) o.etching = 'an attempt: whether it made its rune is not known right now (ordinals.com, which confirms etchings, did not answer: health() says more)';
     if (o.types.includes('runes') && !o.types.some(k => /^runes (etched|minted|moved)$/.test(k)))   // a runestone that made, minted and moved nothing: what it is, as its card says
       o.runestone = t.rnLost ? 'it tried to make a new rune, which never came into being (ordinals.com): the name it tried for is untrusted.runeTried' : runePlain(t);
     if (t.bmN != null && (t.bmReal || t.bmNo)) o.bitmap = bmSay(t);
     if (t.sc != null && (t.sc >> TF.brc20) & 1) o.brc20Rules = 'checked: file type, first inscription of its transaction, standard writing, from block 779,832. Checked when held (hold() shows it): whether ord marks it cursed or a re-inscription, which BRC-20 does not count. The token’s own limits are the BRC-20 ledger’s to say';
     if (t.natOff) o.nat = 'a NAT mint that TAP does not count (from block 885,588 NAT comes from each block’s reward)';
+    if (t.tapOff) o.tap = 'a trade note that TAP does not count (from block 954,543 TAP takes no more trades)';
     const u = {}; if (t.tick) u.token = t.tick; if (t.rn) u.rune = t.rn; if (t.rnLost) u.runeTried = t.rnLost;
     if (typeof t.op === 'string' && t.op) u.tokenOp = t.op;   // (a CRC-20 token's own word: deploy, mint…)
     const tw = tileWord(t), lab = tw ? [tw.a, tw.f, tw.b, tw.x].filter(Boolean).join(' · ') : ''; if (lab) u.label = lab;   // (the words painted on its box; a molecule token's formula with them)
