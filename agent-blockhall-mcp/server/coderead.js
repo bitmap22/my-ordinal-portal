@@ -16,7 +16,7 @@
   else root.CodeRead = make(root.RecursionMap);
 })(typeof self !== 'undefined' ? self : this, function (RM) {
   'use strict';
-  const VERSION = '1.3.0';   // (1.1.0: follows what it loads the Recursion Map's way: paths, IDs in the code, children, delegates)
+  const VERSION = '1.4.0';   // (1.1.0: follows what it loads the Recursion Map's way: paths, IDs in the code, children, delegates)
   // (1.3.0, 5 Dec 2026: more wallets, a ready-made transaction (PSBT) kept in the code, the signature type that lets someone else choose
   // where the coins go, addresses set by code, messages to the page around it, picture requests that carry data, reading what you copied)
   // (1.2.0, 21 Nov 2026: an inscription with no file of its own shows its delegate's, so the delegate's code is the one read; a type with
