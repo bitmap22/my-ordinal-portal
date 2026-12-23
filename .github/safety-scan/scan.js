@@ -308,7 +308,8 @@ function unpack(buf, name) {
 
 /* ---------- another inscription's file: a delegate's, or one the code loads ----------
    From this block's own bytes when it is in this block; else from the scan's memory of files it has read before (2.1.0); else
-   asked of ordinals.com (/content/<id>), each one once a run, and no more than ASK_BLOCK for a block and ASK_RUN for a run. What
+   read from Bitcoin itself (the transaction that made it, its bytes checked against its id: 3.0.0), else asked of ordinals.com
+   (/content/<id>), each one once a run, and no more than ASK_BLOCK for a block and ASK_RUN for a run. What
    it finds there is kept for the run, so a file used by a thousand inscriptions is read once.
    The memory (others.json, beside the index): an inscription's file never changes, so what was found in one is kept (the newest
    MEMORY_MAX files) and it is not asked for again while the scan and the reader stay the same version. */
@@ -330,6 +331,21 @@ function saveMemory(dir) {
     about: 'Other inscriptions\' files that scanned inscriptions show (delegates) or load, and what was found in each: [id, findings or 0, why part was not read or 0, 1 if a picture or film, the files it loads or 0]. An inscription\'s file never changes, so it is not asked for again while the scan and reader stay this version. The newest ' + MEMORY_MAX + ' are kept.',
     files: keep.map(([id, o]) => [id, o.finds.length ? o.finds : 0, o.part || 0, o.isPicture ? 1 : 0, o.loads.length ? o.loads : 0]), licence: LICENCE}));
 }
+// (3.0.0) a file read from Bitcoin itself: the transaction that made the inscription, its bytes checked against its id, opened with the same
+// reader as a block. ordinals.com often says no to GitHub's computers (http 403), and most files the scan could not look at were lost that way
+async function chainFile(id, here, deep) {
+  const [, txid, n] = /^([0-9a-f]{64})i(\d+)$/.exec(id), at = askedRun % MIRRORS.length; let X = null, unknown = 0;
+  for (const m of MIRRORS.slice(at).concat(MIRRORS.slice(0, at))) { try { X = await bytesOf(await fetchT(m + '/api/tx/' + txid + '/raw', 30000)); break; } catch (e) { if (/http 404/.test(String(e && e.message)) && ++unknown === 2) return {none: true}; } }   // (two sites that know no such transaction: a made-up id)
+  if (!X) throw new Error('no site answered');
+  const F = new Uint8Array(81 + 2 * X.length); F[80] = 2; F.set(X, 81); F.set(X, 81 + X.length);   // (the reader takes a block, and passes over its first transaction: so it is given this one twice)
+  let b = null; const scan = BM.scanBlock(F, 0, {onBody: (t, index, ty, pieces, enc, more) => { if (index === +n) b = {ty, pieces, enc, more: more || {}}; }});
+  if (!scan.txs[1] || scan.txs[1].txid !== txid) throw new Error('the bytes don\'t match the id');
+  if (!b) return {none: true};   // (nothing is inscribed there, or an inscription with no file)
+  if (b.more.delegateOf) { if (deep || b.more.delegateOf === id) return {none: true}; const h = here && here.get(b.more.delegateOf); return h ? {ty: h.ty, buf: h.buf, full: h.full} : chainFile(b.more.delegateOf, here, true); }
+  let buf = Buffer.concat(b.pieces.map(p => Buffer.from(p.buffer, p.byteOffset, p.length))); if (!buf.length) return {none: true};
+  if (b.enc) { const u = unpack(buf, b.more.encoding || ''); if (u.bomb) return {bomb: true}; if (!u.buf) throw new Error('packed'); buf = u.buf; }
+  return {ty: b.ty || '', buf, full: b.more.type || b.ty || ''};
+}
 async function otherFile(id, here, B) {
   if (other.has(id)) return other.get(id);
   if (memory.has(id) && !here.has(id)) { const m = Promise.resolve(memory.get(id)); other.set(id, m); B.remembered++; return m; }
@@ -339,7 +355,11 @@ async function otherFile(id, here, B) {
     else {
       if (B.asked >= ASK_BLOCK || askedRun >= ASK_RUN) return null; B.asked++; askedRun++;
       // (3.0.0: asked up to 3 times, with a rest between. One failed answer used to be kept for the whole run, so every inscription that loads that file counted as not looked at)
-      for (let k = 0; k < 3 && !buf; k++) { if (k) await sleep(k * 4000); try { const r = await fetchT(ORD_R[0] + '/content/' + id, 30000); full = r.headers.get('content-type') || ''; ty = full.split(';')[0].trim().toLowerCase(); buf = Buffer.from(await bytesOf(r)); } catch (e) { if (/too big|http 4(0[0-7]|1\d)/.test(String(e && e.message))) break; } }
+      for (let k = 0; k < 3 && !buf; k++) {
+        if (k) await sleep(k * 4000);
+        try { const c = await chainFile(id, here); if (c.none || c.bomb) { const res = {finds: c.bomb ? [{kind: 'miner', what: 'a packed file that grows past 8 MB when opened: it can freeze a device'}] : [], part: null, isPicture: false, loads: []}; memory.set(id, res); memoryNew++; return res; } ty = c.ty; full = c.full; buf = c.buf; break; } catch (e) {}
+        try { const r = await fetchT(ORD_R[0] + '/content/' + id, 30000); full = r.headers.get('content-type') || ''; ty = full.split(';')[0].trim().toLowerCase(); buf = Buffer.from(await bytesOf(r)); } catch (e) {}
+      }
       if (!buf) { B.failed = (B.failed || 0) + 1; return null; }
     }
     if (!buf || !buf.length) return null;
@@ -565,4 +585,4 @@ async function main() {
   log('done:', done, 'read,', failed, 'not read,', keep.length, 'kept,', older, 'still from an older scan,', Math.round((Date.now() - t0) / 1000) + 's');
 }
 if (require.main === module) main().catch(e => { console.log('stopped:', e && e.stack || e); process.exit(1); });
-else module.exports = {checkOne, unpack, unzip, readPdf, stats, slim, lookPicture, wordsIn, checker, btcBlock, loadMemory, saveMemory, memory, stop: stopOcr, VERSION};
+else module.exports = {checkOne, unpack, unzip, readPdf, stats, slim, lookPicture, wordsIn, checker, btcBlock, chainFile, loadMemory, saveMemory, memory, stop: stopOcr, VERSION};
