@@ -9,15 +9,19 @@ const fs = require('fs'), path = require('path');
 const BM = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'manifest.js'));
 const SP = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'space.js'));   // (Blockspace Share: each block's bytes by kind)
 const FEES = require(path.join(__dirname, '..', 'shelves', 'fees.js'));   // (a block's fee rates to the decimal)
-const VERSION = '1.0.0', UA = 'agent-blockhall-mcp/daily-' + VERSION + ' (+https://ordportal.com/daily.html)';
+const VERSION = '1.1.0', UA = 'agent-blockhall-mcp/daily-' + VERSION + ' (+https://ordportal.com/daily.html)';
 const PORTAL = 'https://ordportal.com/', RAW = 'https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (' + 'https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE' + '). Bitcoin’s own data is public.';
 
 /* ---------- being gentle with the sites: at most 30 at once, then 6 a second per site; rest any site that asks ---------- */
 const MIRRORS = ['https://mempool.space', 'https://ordpool.space', 'https://mempool.fra.mempool.space', 'https://blockstream.info'];
 const MIRROR_V1 = 3;
+// (24 Dec 2026: ordpool.space has no page for these, so it is not asked them. Its "no such page" used to end the asking, so when
+// mempool.space said "slow down" no back-up was tried and blocks went unread)
+const NO_ORDPOOL = /^\/api\/(?:blocks\/tip\/height$|block\/[0-9a-f]{64}\/(?:raw$|txs)|tx\/[0-9a-f]{64}\/(?:outspends$|merkle-proof$)|mempool\/recent$)/;
 const ORD_R = ['https://ordinals.com'];
 const ORD_LIST = 'https://ordinals.com';
+const HASH_TOO = 'https://blockstream.info';
 const PACE = {rate: 6, burst: 30, rest: 30}, sites = new Map();
 const site = h => { let b = sites.get(h); if (!b) sites.set(h, b = {tok: PACE.burst, t: Date.now(), restUntil: 0}); return b; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -30,8 +34,11 @@ async function fetchT(url, ms) {
   let r;
   try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA}}); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
   if (r.status === 429 || r.status === 503) { b.restUntil = Date.now() + (+r.headers.get('retry-after') || PACE.rest) * 1000; throw new Error('http ' + r.status + ' from ' + host); }
+  if (r.status === 403) {   // (24 Dec 2026: ordinals.com's guard now and then asks GitHub's computers to show they are a person. On some nights it lets about half the pages by (the same ones each time: asking again brought nothing, tried on 24 Dec 2026), on others none. This job says who it is, never tries to pass or get past the guard, and once 40 asks in a row are refused with none ever answered it leaves the site alone)
+    b.no = (b.no || 0) + 1; if (r.headers.get('cf-mitigated') === 'challenge') b.robot = (b.robot || 0) + 1; if (b.no >= 40 && !b.yes) b.restUntil = Date.now() + 36e5;
+    throw new Error('http 403 from ' + host); }
   if (!r.ok) throw new Error('http ' + r.status + ' from ' + host);
-  return r;
+  b.no = 0; b.yes = (b.yes || 0) + 1; return r;
 }
 let mpAt = 0;
 async function mpFetch(p, ms) {
@@ -39,7 +46,9 @@ async function mpFetch(p, ms) {
   for (let i = 0; i < n; i++) if (!order.includes(i)) order.push(i);
   let err = null;
   for (let round = 0; round < 3; round++) {
-    for (const i of order) { if (i >= n) continue; try { const r = await fetchT(MIRRORS[i] + p, ms); mpAt = i; return {r, site: MIRRORS[i]}; } catch (e) { err = e; if (/http 404/.test(String(e))) throw e; } }
+    let none = null, busy = false;   // (a site that has no such thing: the others are still asked, and it is believed when every one that answers says the same)
+    for (const i of order) { if (i >= n || (MIRRORS[i] === 'https://ordpool.space' && NO_ORDPOOL.test(p))) continue; try { const r = await fetchT(MIRRORS[i] + p, ms); mpAt = i; return {r, site: MIRRORS[i]}; } catch (e) { err = e; if (/http 404/.test(String(e))) none = e; else busy = true; } }
+    if (none && (!busy || round === 2)) throw none;
     await sleep(20000);   // (every site was busy: wait and try them all again)
   }
   throw err || new Error('no site answered');
@@ -73,13 +82,15 @@ function spaceOfBlock(scan, bytes, hash, summary, height) {
 }
 // a block's fee list (each transaction's id and fee) from mempool.space or a copy
 async function summaryOf(hash) { const x = await mpFetch('/api/v1/block/' + hash + '/summary', 120000); return BM.readSummary(await x.r.text()); }
+// every inscription ordinals.com lists for a block
+async function blockIds(h) { const S = new Set(); for (let p = 0; p < 400; p++) { const {r} = await ordFetch('/inscriptions/block/' + h + (p ? '/' + p : ''), 30000, [ORD_LIST]); const html = await r.text(); for (const m of html.matchAll(/\/inscription\/([0-9a-f]{64}i\d+)/g)) S.add(m[1]); if (!html.includes('/inscriptions/block/' + h + '/' + (p + 1))) break; } return [...S]; }
 async function readBlock(h, hash) {
   const rawBlock = () => rawBlockOf(h, hash);
-  const ids = async () => { const S = new Set(); for (let p = 0; p < 400; p++) { const {r} = await ordFetch('/inscriptions/block/' + h + (p ? '/' + p : ''), 30000, [ORD_LIST]); const html = await r.text(); for (const m of html.matchAll(/\/inscription\/([0-9a-f]{64}i\d+)/g)) S.add(m[1]); if (!html.includes('/inscriptions/block/' + h + '/' + (p + 1))) break; } return [...S]; };
   const [raw, sum, tags, second, list] = await Promise.allSettled([rawBlock(),
     mpFetch('/api/v1/block/' + hash + '/summary', 120000).then(async x => ({list: BM.readSummary(await x.r.text()), site: x.site})),
     fetchT('https://ordpool.space/api/v1/block/' + hash + '/summary', 120000).then(async r => BM.readSummary(await r.text())),
-    ordFetch('/r/blockhash/' + h, 20000).then(async x => ({hash: (await x.r.text()).trim().replace(/^"|"$/g, ''), site: x.site})), ids()]);
+    ordFetch('/r/blockhash/' + h, 20000).then(async x => ({hash: (await x.r.text()).trim().replace(/^"|"$/g, ''), site: x.site}))
+      .catch(() => fetchT(HASH_TOO + '/api/block-height/' + h, 20000).then(async r => ({hash: (await r.text()).trim(), site: HASH_TOO}))), blockIds(h)]);   // (24 Dec 2026: blockstream.info runs its own software and node, so it is a second word on the hash when ordinals.com gives none)
   if (raw.status !== 'fulfilled') throw new Error('its bytes could not be had: ' + (raw.reason && raw.reason.message));
   if (sum.status !== 'fulfilled') throw new Error('its transaction list could not be had: ' + (sum.reason && sum.reason.message));
   const scan = BM.scanBlock(raw.value.bytes, h);
@@ -148,7 +159,7 @@ async function main() {
     // (where a site did not answer, that check was not made: counted, so a reader never takes it for "0 of 0")
     if (!rec.checked.secondSite) K.secondSiteNotAsked++;
     if (!rec.checked.kinds) K.kindsNotChecked++;
-    if (!rec.checked.inscriptions && (rec.counts.inscriptions || 0) > 0) K.inscriptionsNotChecked++;
+    if (!rec.checked.inscriptions && (rec.counts.inscriptions || 0) > 0) { K.inscriptionsNotChecked++; if (rec.checked.kinds) K.inscriptionsCheckedByOrdpoolOnly = (K.inscriptionsCheckedByOrdpoolOnly || 0) + 1; }
     if (rec.checked.runesEtched && rec.checked.runesEtched[0] == null) K.runesEtchedNotChecked++;
     console.log('  ' + b.height + ': ' + rec.transactions + ' txs, ids ' + rec.checked.ids.join('/') + ', kinds ' + (rec.checked.kinds || ['-']).join('/') + ', inscriptions ' + (rec.checked.inscriptions || ['-']).slice(0, 2).join('/') + ', differences ' + rec.checked.differences);
   }
@@ -157,7 +168,10 @@ async function main() {
   if (K.notRead) notes.push(K.notRead + ' block' + (K.notRead === 1 ? ' was' : 's were') + ' not read at all (no site gave its bytes or transaction list): see notRead on each.');
   if (K.secondSiteNotAsked) notes.push('For ' + K.secondSiteNotAsked + ' block' + (K.secondSiteNotAsked === 1 ? '' : 's') + ', no second site answered, so the hash was only checked against its own bytes.');
   if (K.kindsNotChecked) notes.push('For ' + K.kindsNotChecked + ' block' + (K.kindsNotChecked === 1 ? '' : 's') + ', ordpool.space did not answer, so their kinds were read once and not checked (null on those blocks).');
-  if (K.inscriptionsNotChecked) notes.push('For ' + K.inscriptionsNotChecked + ' block' + (K.inscriptionsNotChecked === 1 ? '' : 's') + ' with inscriptions, ordinals.com did not answer, so their inscriptions were not checked (null on those blocks). It was not a disagreement.');
+  const poolOnly = K.inscriptionsCheckedByOrdpoolOnly || 0, by0 = K.inscriptionsNotChecked - poolOnly;   // (24 Dec 2026: said as it is: ordpool.space's tags say which transactions hold an inscription, so these were checked, by one site and not two)
+  if (poolOnly) notes.push('For ' + poolOnly + ' block' + (poolOnly === 1 ? '' : 's') + ' with inscriptions, ordinals.com gave no list, so their inscriptions were checked against ordpool.space only (null on those blocks).');
+  if (by0) notes.push('For ' + by0 + ' block' + (by0 === 1 ? '' : 's') + ' with inscriptions, ordinals.com did not answer, so their inscriptions were not checked (null on those blocks). It was not a disagreement.');
+  if ((poolOnly || by0 || K.runesEtchedNotChecked) && site(new URL(ORD_LIST).host).robot) notes.push('ordinals.com asked GitHub\'s computer to show it is a person, which this job does not try to do.');
   if (K.runesEtchedNotChecked) notes.push('For ' + K.runesEtchedNotChecked + ' block' + (K.runesEtchedNotChecked === 1 ? '' : 's') + ', ordinals.com did not say which runes were made, so etchings were not checked.');
   if (K.feesMissing) notes.push('Fees: ' + K.feesMissing + ' block' + (K.feesMissing === 1 ? ' has' : 's have') + ' no fee figure (see feesNote on each), so the day\'s fee total leaves ' + (K.feesMissing === 1 ? 'it' : 'them') + ' out and is lower than the real total.');
   if (K.feesNotProven) notes.push('Fees: for ' + K.feesNotProven + ' block' + (K.feesNotProven === 1 ? '' : 's') + ', the fee total could not be proven against what the coinbase pays out (a miner may take less than it could): those totals are mempool.space\'s.');
