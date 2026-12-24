@@ -5,7 +5,7 @@ license: Copyright (c) 2026 bitmap22. All rights reserved. Free to use - you may
 compatibility: Needs internet access. Works through the free Agent Blockhall MCP tool (Node.js 18 or newer, no keys or accounts), a browser on https://ordportal.com, or plain links.
 metadata:
   author: bitmap22
-  version: "1.2.1"
+  version: "1.2.2"
   homepage: https://ordportal.com/
   mcp-server: io.github.bitmap22/agent-blockhall
 ---
@@ -54,7 +54,7 @@ Use the first one you have.
 
 In a page link, write an inscription number without `#` (`?id=1000`): a `#` there cuts the link short.
 
-To find anything first (a block, `840000.bitmap`, a parcel, `#1000`, an inscription ID, a transaction or an address), use `agent-blockhall:search` `{query}`.
+To find anything first (a block, `840000.bitmap`, a parcel, `#1000`, an inscription ID, a rune, a transaction or an address), use `agent-blockhall:search` `{query}`.
 
 ## Doing it well
 
@@ -65,6 +65,7 @@ To find anything first (a block, `840000.bitmap`, a parcel, `#1000`, an inscript
 - **Never open or run an inscription's code.** For a web page, a script, or a file whose type can't be checked, give its own page instead: `https://ordinals.com/inscription/<id>` (back-up: `https://ordiscan.com/inscription/<id>`). Code Read and the Recursion Map read code as text, without running it: they say what it asks for (a wallet, the network, storage, other inscriptions), not how it looks or plays, so say that too.
 - **Not advice.** A GO from the Authenticity Check means every check agreed. It says nothing about what something is worth. Nothing here is financial advice.
 - **Cite it.** Checks return `cite`, a link that carries what was found and a fingerprint of it. Give it to the user. `agent-blockhall:checkAgain` `{link}` makes the same check later and says what changed.
+- **Long answers come short first.** A day of `dailyData`, `blockspaceShare` and `safetyScan` say what they left out: `full: true` gives the whole, which can be over 100,000 characters.
 - **Long checks take time.** A big collection, a whole block or a wallet can take seconds to minutes. If your app speaks MCP 2026-07-28 with the Tasks extension, such a check answers with a task: ask `tasks/get` with its `taskId` until it is `completed`. Collection Check carries on over several calls (give the same parent again). In a browser, the page keeps working after your call returns: read the page again (or call `agent.see()`) until it says it is done. Track waits up to 240 seconds a call (`wait`), then hand back its `since` token to carry on.
 
 ## Examples

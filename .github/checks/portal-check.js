@@ -16,7 +16,7 @@
       other types (a page's own data) are left alone.
    And since 6 December 2026, one more, so that the portal stays easy for AI agents as it keeps changing:
    5. A page an agent can no longer find or use. Every page (and its test copy) keeps its agent kit (window.agent), its
-      ai-agents note in the head and its link to llms.txt; every live page is in sitemap.xml and llms.txt; and the free Agent
+      ai-agents note in the head and its link to llms.txt; every live page is in sitemap.xml, llms.txt and llms-full.txt; and the free Agent
       Blockhall MCP tool's tools are the same in its code, its manifest.json, its README and llms.txt. Pages that only send you
       on (a redirect) or prove the site to a search engine are left out. What a page lacked on 6 Dec 2026 is noted in
       AGENT_OK below, so the check starts from how things are and only fails on something new going missing.
@@ -90,7 +90,7 @@ for (const [f, n] of Object.entries(base.isTrusted)) {
 }
 // 5. agent-friendly: every page an agent can find and use (6 Dec 2026)
 const AGENT_OK = {'legal.html': ['hidden note', 'page description']};   // (what a page lacked when this check began, on purpose: the terms are words, not a tool)
-const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), llms = read('llms.txt'), sitemap = read('sitemap.xml');
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), llms = read('llms.txt'), llmsFull = read('llms-full.txt'), sitemap = read('sitemap.xml');
 const plain = f => { const s = read(f); return /http-equiv=["']refresh["']/i.test(s) || /^google[0-9a-f]+\.html$/.test(path.basename(f)) || s.length < 2000; };   // (a redirect, or a search engine's proof file)
 const ok = (f, what) => (AGENT_OK[f.replace(/^test\//, '')] || []).includes(what);
 for (const f of pages.filter(f => !f.startsWith('agent-blockhall-mcp/') && !plain(f) && (!f.startsWith('test/') || fs.existsSync(path.join(ROOT, f.slice(5)))))) {   // (a test-only page, such as a design board, has no live page to keep in step with)
@@ -102,13 +102,14 @@ for (const f of pages.filter(f => !f.startsWith('agent-blockhall-mcp/') && !plai
   if (!/<script\b[^>]*type=["']application\/ld\+json["']/.test(s) && !ok(f, 'page description')) bad.push(f + ': no page description for search engines and agents (application/ld+json)');
   if (live && !sitemap.includes('<loc>' + url + '</loc>')) bad.push(f + ': not in sitemap.xml, so search engines and agents reading it miss this page');
   if (live && f !== 'index.html' && !llms.includes(url)) bad.push(f + ': not in llms.txt, the guide for AI agents');
+  if (live && f !== 'index.html' && !llmsFull.includes(url)) bad.push(f + ': not in llms-full.txt, the whole guide for AI agents');
 }
 { // the free MCP tool: the same tools in its code, its manifest, its README and the guide
   const code = read('agent-blockhall-mcp/server/index.js'), i = code.indexOf('const TOOLS = ['), j = code.indexOf('\n];', i);
   const tools = i >= 0 ? [...code.slice(i, j).matchAll(/\{name: '([A-Za-z]+)', title: /g)].map(m => m[1]) : [];
   if (!tools.length) bad.push('agent-blockhall-mcp/server/index.js: its list of tools (const TOOLS = [...]) could not be read');
   const man = JSON.parse(read('agent-blockhall-mcp/manifest.json')).tools.map(t => t.name), readme = read('agent-blockhall-mcp/README.md');
-  for (const t of tools) { if (!man.includes(t)) bad.push('agent-blockhall-mcp/manifest.json: no ' + t + ' (the tool has it)'); if (!new RegExp('`' + t + '`').test(readme)) bad.push('agent-blockhall-mcp/README.md: ' + t + ' is not named'); if (!new RegExp('\\b' + t + '\\b').test(llms)) bad.push('llms.txt: the MCP tool\'s ' + t + ' is not named'); }
+  for (const t of tools) { if (!man.includes(t)) bad.push('agent-blockhall-mcp/manifest.json: no ' + t + ' (the tool has it)'); if (!new RegExp('`' + t + '`').test(readme)) bad.push('agent-blockhall-mcp/README.md: ' + t + ' is not named'); if (!new RegExp('\\b' + t + '\\b').test(llms)) bad.push('llms.txt: the MCP tool\'s ' + t + ' is not named'); if (!new RegExp('\\b' + t + '\\b').test(llmsFull)) bad.push('llms-full.txt: the MCP tool\'s ' + t + ' is not named'); }
   for (const t of man) if (!tools.includes(t)) bad.push('agent-blockhall-mcp/manifest.json: ' + t + ' is listed, but the tool has no such tool');
   count.tools = tools.length;
 }

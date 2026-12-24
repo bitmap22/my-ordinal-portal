@@ -21,7 +21,7 @@ const call = async (name, args) => { const t0 = Date.now(); const m = await ask(
   const init = await ask('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'live-test', version: '1'}});
   results.initialize = init.result;
   server.stdin.write(JSON.stringify({jsonrpc: '2.0', method: 'notifications/initialized'}) + '\n');
-  results.tools = (await ask('tools/list')).result.tools.map(t => t.name);
+  const listed = (await ask('tools/list')).result.tools; results.tools = listed.map(t => t.name);
   const calls = [];
   calls.push(await call('about', {}));
   calls.push(await call('chain', {}));
@@ -148,6 +148,14 @@ const call = async (name, args) => { const t0 = Date.now(); const m = await ask(
   console.log('Earned Traits:\n' + results.traits.join('\n'));
   console.log('Citable checks:\n' + results.cite.join('\n'));
   server.kill();
+  // (24 Dec 2026) every answer against the shape its tool declares (outputSchema): an app that checks them refuses an answer that does not fit, so
+  // a wrong one stops the release here. What is not declared is listed, not refused.
+  const typeOf = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v, wrong = new Set(), more = new Set();
+  const fits = (v, S, p) => { const t = typeOf(v), T = S.type ? [].concat(S.type) : null; if (T && !T.includes(t)) wrong.add(p + ' is ' + t + ', not ' + T.join(' or '));
+    if (t === 'object') for (const [k, x] of Object.entries(v)) { if (S.properties && S.properties[k]) fits(x, S.properties[k], p + '.' + k); else if (!p.includes('.')) more.add(p + '.' + k); }
+    if (t === 'array' && S.items) v.forEach(x => fits(x, S.items, p + '[]')); };
+  for (const c of calls) { const t = listed.find(t => t.name === (c.name === 'tradeCheck' ? 'authenticityCheck' : c.name)); if (!t || !t.outputSchema) wrong.add(c.name + ' declares no answer format'); else if (!c.isError && !c.error && c.out && typeof c.out === 'object') fits(c.out, t.outputSchema, c.name); }
+  console.log('Answer formats: ' + (wrong.size ? 'WRONG: ' + [...wrong].join('; ') : 'every answer fits what its tool declares') + (more.size ? '. Given but not declared: ' + [...more].join(', ') : ''));
   // The newest MCP (2026-07-28) on live data, as a client that knows Tasks and MCP Apps: no handshake, server/discover,
   // the view, and a long check (a whole block's manifest) that answers with a task, asked about until its answer comes
   const s2 = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], {stdio: ['pipe', 'pipe', 'inherit']});
@@ -176,5 +184,5 @@ const call = async (name, args) => { const t0 = Date.now(); const m = await ask(
   s2.kill();
   fs.writeFileSync(path.join(__dirname, 'results.json'), JSON.stringify(results, null, 1));
   console.log('The newest MCP (2026-07-28), Tasks and the view:\n' + results.modern.join('\n'));
-  process.exit(0);
+  process.exit(wrong.size ? 1 : 0);
 })().catch(e => { console.error(e); server.kill(); process.exit(1); });
