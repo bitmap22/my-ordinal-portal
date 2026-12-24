@@ -32,7 +32,7 @@ async function fetchT(url, ms) {
   try { r = await fetch(url, {signal: ctl.signal, headers: {'User-Agent': UA}}); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('no answer from ' + host); } finally { clearTimeout(timer); }
   if (r.status === 429 || r.status === 503) { b.restUntil = Date.now() + (+r.headers.get('retry-after') || PACE.rest) * 1000; throw new Error('http ' + r.status + ' from ' + host); }
   if (r.status === 403) {   // (24 Dec 2026: a site that says no is left alone, longer each time. ordinals.com's guard now and then asks GitHub's computers to show they are a person: this job says who it is, and never tries to pass or get past that)
-    b.no = (b.no || 0) + 1; b.restUntil = Date.now() + Math.min(300, 15 * 2 ** (b.no - 1)) * 1000; if (r.headers.get('cf-mitigated') === 'challenge') b.robot = (b.robot || 0) + 1;
+    b.no = (b.no || 0) + 1; b.restUntil = Date.now() + Math.min(60, 15 * 2 ** (b.no - 1)) * 1000; if (r.headers.get('cf-mitigated') === 'challenge') b.robot = (b.robot || 0) + 1;
     throw new Error('http 403 from ' + host); }
   if (!r.ok) throw new Error('http ' + r.status + ' from ' + host);
   b.no = 0; return r;
@@ -122,20 +122,21 @@ async function blocksOfDay(t0, t1) {
 }
 
 /* ---------- what ordinals.com did not give the first time, asked once more at the end (24 Dec 2026) ----------
-   One ask every second and a half, and three noes in a row end it: the rest stays "not checked", as before. */
+   One ask every second and a half, and two noes in a row end it (tried on 24 Dec 2026: a computer the guard stops is stopped for the
+   whole run, so knocking longer brings nothing). The rest stays "not checked", as before. */
 async function askLate(recs) {
   const b = site(new URL(ORD_LIST).host), left = recs.filter(r => r.late), quiet = async () => { await sleep(Math.max(1500, b.restUntil - Date.now() + 500)); }; let noes = 0, got = 0;
   for (const {rec, late} of left) {
-    if (noes >= 3) break;
+    if (noes >= 2) break;
     let some = false;
     if (late.ins) { await quiet(); try { const ids = await blockIds(rec.height), by = new Map(), mine = new Map(late.ins); for (const i of ids) by.set(i.slice(0, 64), (by.get(i.slice(0, 64)) || 0) + 1);
       let both = 0, agree = 0; for (const t of new Set([...mine.keys(), ...by.keys()])) { both++; if ((mine.get(t) || 0) === (by.get(t) || 0)) agree++; }
       rec.checked.inscriptions = [agree, both, ids.length]; rec.checked.differences += both - agree; rec.sources.inscriptions = ORD_LIST; some = true; noes = 0; } catch (e) { noes++; } }
-    if (late.etched && noes < 3) { await quiet(); try { const html = await (await ordFetch('/block/' + rec.height, 45000, [ORD_LIST])).r.text(); if (!html.includes('<h1>Block ' + rec.height + '</h1>')) throw new Error('not that block');
+    if (late.etched && noes < 2) { await quiet(); try { const html = await (await ordFetch('/block/' + rec.height, 45000, [ORD_LIST])).r.text(); if (!html.includes('<h1>Block ' + rec.height + '</h1>')) throw new Error('not that block');
       const made = BM.runesMade(html), n = late.etched.filter(x => made.has(x)).length; rec.checked.runesEtched = [n, late.etched.length]; if (n) rec.counts['runes etched'] = n; else delete rec.counts['runes etched']; some = true; noes = 0; } catch (e) { noes++; } }
     if (some) got++;
   }
-  if (left.length) console.log('Asked ordinals.com again for ' + left.length + ' blocks: ' + got + ' answered' + (noes >= 3 ? ', then it said no three times in a row, so it was left alone' : ''));
+  if (left.length) console.log('Asked ordinals.com again for ' + left.length + ' blocks: ' + got + ' answered' + (noes >= 2 ? ', then it said no twice in a row, so it was left alone' : ''));
 }
 
 /* ---------- the day ---------- */
@@ -235,4 +236,4 @@ async function main() {
   console.log('Notes: ' + notes.join(' | '));
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });
-module.exports = {readBlock, mpJson, sleep, BM, SP, blocksOfDay, rawBlockOf, spaceOfBlock, summaryOf};   // (the corridor's shelves read their blocks the same way: .github/shelves/build-shelves.js)
+module.exports = {askLate, readBlock, mpJson, sleep, BM, SP, blocksOfDay, rawBlockOf, spaceOfBlock, summaryOf};   // (the corridor's shelves read their blocks the same way: .github/shelves/build-shelves.js)
