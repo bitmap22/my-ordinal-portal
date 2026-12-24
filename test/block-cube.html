@@ -4952,6 +4952,14 @@ $xr.onclick = () => { xray = !xray; xrUser[lens] = xray; $xr.classList.toggle('o
 const T0 = performance.now() / 1000, now = () => performance.now() / 1000 - T0;
 let shown = [], leaving = [], inst = [], nInst = 0, sel = null;
 function anim(t, mode, t0, from) { t.m = mode; t.t0 = t0; t.f = from || null; }
+// (24 Dec 2026, bitmap22: "some sit high until the rest drop in the cube") while the cube is filling, what the live feed changes joins
+// the fall: nothing shows in its place before what is under it
+let fillEnd = -1;   // when the last box of the cube on screen has landed
+const toDrop = (t, tn) => (t.m === 1 || t.m === 3) && tn < t.t0, toLand = (t, tn) => (t.m === 1 || t.m === 3) && tn - t.t0 < .9;   // not in sight yet; not in its place yet
+function dropAt(t, among, tn) {   // when a new box may start to drop: never before what it rests on
+  let at = tn; if (tn < fillEnd) for (const u of among) if (u.t0 > at && u !== t && (u.m === 1 || u.m === 3) && u.y + u.h === t.y && u.x < t.x + t.a && t.x < u.x + u.a && u.z < t.z + t.c && t.z < u.z + u.c) at = u.t0;
+  return at;
+}
 // X-RAY: in ORDINALS view ordinary transactions turn to glass so the tagged ones show from inside the cube;
 // in FEES view every box turns to glass so the fee layers show all the way through
 const XGK = [1000, .14, .62];   // (23 Dec 2026: how many see-through boxes there can be before each one's glass is made fainter, the faintest it gets, and how fast)
@@ -4992,7 +5000,8 @@ let purge = 0;
 // swap what is on screen: old boxes leave, new ones drop in from the bottom layer up
 function showSet(txs) {
   const tn = now(), n = txs.length, spread = Math.min(flipping ? 1.6 : 6, 1.2 + n * 0.0008), keep = new Set(txs);
-  for (const t of shown) if (!keep.has(t)) { anim(t, 2, tn); leaving.push(t); }
+  for (const t of shown) if (!keep.has(t) && !toDrop(t, tn)) { anim(t, 2, tn); leaving.push(t); }   // (one that had not dropped in yet was never there to leave)
+  fillEnd = tn + .15 + spread + .9;
   txs.slice().sort((u, v) => u.y - v.y || u.z - v.z || u.x - v.x).forEach((t, k) => anim(t, 3, tn + 0.15 + (n > 1 ? k / (n - 1) : 0) * spread));
   shown = txs; if (!room) select(null); rebuild();
 }
@@ -5050,16 +5059,16 @@ async function liveDeltaNow(dl) {
   const tn = now(), out = [], M = liveMap;
   for (const id of dl.removed || []) {
     const t = liveMap.get(id); if (!t) continue;
-    liveG.remove(t); liveMap.delete(id); anim(t, 2, tn); out.push(t);
+    liveG.remove(t); liveMap.delete(id); if (toDrop(t, tn)) continue; anim(t, 2, tn); out.push(t);
   }
   for (const c of dl.changed || []) { const t = liveMap.get(c[0]); if (t) { t.rate = c[1]; if (c[2] != null) { t.insc = tagged(c[2]); if (t.insc) lrRead(t); } } }
   // boxes above the gaps drop down, like mempool.space's gravity
-  for (const [t, oy] of liveG.settle([...liveMap.values()])) { const c = centerOf(t); anim(t, 0, tn, [c[0], c[1] + (oy - t.y) / R * S, c[2]]); }
+  for (const [t, oy] of liveG.settle([...liveMap.values()])) { if (toLand(t, tn)) continue; const c = centerOf(t); anim(t, 0, tn, [c[0], c[1] + (oy - t.y) / R * S, c[2]]); }   // (one still on its way just lands lower)
   // new ones go in at a height that keeps the fee order: not below anything that pays less
   let t0 = performance.now();
   for (const t of (dl.added || []).map(liveTx).sort((u, v) => v.rate - u.rate)) {
     if (performance.now() - t0 > 4) { await yieldNow(); if (!liveG || liveMap !== M) return; t0 = performance.now(); }   // (the feed closed, or a whole new list came: this update is old news)
-    placeLive(liveG, t, liveMap.values()); liveMap.set(t.id, t); anim(t, 1, tn);
+    placeLive(liveG, t, liveMap.values()); liveMap.set(t.id, t); anim(t, 1, dropAt(t, liveMap.values(), tn));
     if (t.insc) lrRead(t, () => feedTx(t)); else feedTx(t);   // (a tagged one is named once it is read)
     if (mode === 'live') tick(t.rate);
   }
@@ -5081,6 +5090,8 @@ let packing = false, packAgain = false;
 async function repack() {
   if (packing) { packAgain = true; return; }
   packing = true;
+  while (now() < fillEnd) await new Promise(r => setTimeout(r, 100));   // (the cube is still filling: sorted again once it has landed)
+  if (!liveG) { packing = false; return; }
   const G0 = liveG, ps = [...liveMap.values()].map(t => ({vsize: t.vsize, rate: t.rate, idx: t.idx, src: t}));
   const r = await layoutAll(ps, () => liveG === G0);
   packing = false;
@@ -5095,7 +5106,7 @@ async function repack() {
   for (const t of [...liveMap.values()].filter(t => !done.has(t)).sort((u, v) => v.rate - u.rate)) { old.set(t, centerOf(t)); placeLive(g, t, placed); placed.push(t); }
   liveG = g;
   for (const [t, o] of old) {
-    if (t.m === 1 && tn - t.t0 < 0.9) continue;   // still dropping in: it just lands in its new place
+    if (toLand(t, tn)) continue;   // still dropping in: it just lands in its new place
     const c = centerOf(t);
     if (o[0] !== c[0] || o[1] !== c[1] || o[2] !== c[2]) anim(t, 0, tn, o);
   }
@@ -5128,7 +5139,7 @@ function mined(b) {
   minedMsg = {h: b.height, n: b.tx_count, until: now() + 6};
   liveG = null; wsSeq = -1; wsSend({'track-mempool-block': liveIdx});   // fresh list after a block is found
   const sealing = mode === 'live' && liveIdx === 0 && shown.length > 0 && sealUntil < 0;
-  if (mode === 'live') { const tn = now(); if (sealing) seal(tn, isHalving(b.height)); else for (const t of shown) { anim(t, 2, tn); leaving.push(t); } shown = []; if (!room) select(null); rebuild(); head(); }
+  if (mode === 'live') { const tn = now(); if (sealing) seal(tn, isHalving(b.height)); else for (const t of shown) { if (toDrop(t, tn)) continue; anim(t, 2, tn); leaving.push(t); } shown = []; if (!room) select(null); rebuild(); head(); }
   setTimeout(chime, sealing ? 900 : 0);
 }
 
