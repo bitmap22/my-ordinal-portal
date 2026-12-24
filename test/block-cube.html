@@ -2314,14 +2314,19 @@ function bmMark(B) {
   }
   const shown = () => { if (cur === B && !room) { rebuild(); head(); } else if (room) { room.dirty = true; for (const R of room.rooms) if (R && R.B === B) rmReplanSoon(R); } if (sel && sel.bmN != null) try { select(sel); } catch (e) {} if (window.__feedOn) try { FEED.restock(B); } catch (e) {} };   // (27 Nov 2026: the block feed too: a claim answered while it is up moves to BITMAPS, as in the hall)
   const ok = t => { t.bmReal = true; t.bmNo = null; t.sc |= 1 << TF.bitmap; t._k = null; if (!t.word || t.word.k === 'text') t.word = {k: 'bitmap', a: String(t.bmN), b: '.bitmap'}; };
+  // (24 Dec 2026) your own bitmaps are asked first: in a hall with a thousand of them, yours waited its turn behind the rest
+  try { if (own.ids.size) small.sort((a, b) => own.ids.has(b.id + 'i' + b.bmI) - own.ids.has(a.id + 'i' + a.bmI)); } catch (e) {}
   const one = async t => {
+    if (t.bmReal || t.bmNo === 'copy') return;   // (answered already: it was asked when it was picked up)
     const id0 = t.id + 'i' + t.bmI, kept = bmStore.get(t.bmN);
     if (kept && kept.id) { if (kept.id === id0) ok(t); else t.bmNo = 'copy'; return; }
-    if (t.bmN < BM.OCI_LIMIT) {   // bop's index names the claim, and ord itself must agree (the body exactly "N.bitmap", made in block N or later)
+    if (t.bmN < BM.OCI_LIMIT) {   // bop's index names the claim's sat, and ord which inscription is on it
       const id = await BM.ociFirst(t.bmN); if (!id) throw new Error('no answer');
       if (id !== id0) { t.bmNo = 'copy'; return; }
-      const c = await BM.check(id, t.bmN); if (!c || !c.ok) throw new Error('not confirmed');
-      bmStore.set(t.bmN, {id, h: c.h, num: c.num}); ok(t); return;
+      // (24 Dec 2026: that is all there is to ask. bop's list names the sat, ord says which inscription sits there, and the block's own
+      // bytes, read here, show that it is exactly "N.bitmap", neither packed nor pointing elsewhere, made in block N or later. It
+      // used to ask ord for the last part too: three asks a claim, so a hall with a thousand took ten minutes)
+      bmStore.set(t.bmN, {id, h: H}); ok(t); return;
     }
     const rec = await bmRecord();   // 942,000 and up: the Bitmap Record (every claim from 942,000 on, kept by a GitHub job), when it reaches this far
     if (rec && rec.upTo >= H - 1) { if ((rec.claims[t.bmN] || []).some(c => c.block < H)) t.bmNo = 'copy'; else ok(t); return; }
@@ -2334,6 +2339,7 @@ function bmMark(B) {
   };
   let nDone = 0; const nAll = small.length + big.length, note = () => { if (nAll) hallNote = 'CHECKING BITMAPS ' + nDone + ' OF ' + nAll; };
   const tryHard = async t => { for (let a = 0; ; a++) { try { note(); await one(t); nDone++; note(); shown(); return; } catch (e) { await bmWait(Math.min(60000, 2000 * 2 ** a)); } } };
+  B.bmAsk = t => { if (t && t.bmNo === 'checking' && !t.bmAsked) { t.bmAsked = true; one(t).then(shown, () => { t.bmAsked = false; }); } };   // (24 Dec 2026: the one in your hands is asked at once, whatever its place in the queue)
   let k = 0;
   const work = async () => { while (k < small.length) await tryHard(small[k++]); };
   (async () => { for (const t of big) await tryHard(t); })();   // (block reads, one at a time, a second apart: answered in the background)
@@ -2370,7 +2376,7 @@ function bwCheck(h, ntx) {
     try {
       let id = null, num = null, made = null;
       const kept = bmStore.get(h);
-      if (kept && kept.id) { id = kept.id; num = kept.num; made = kept.h; }
+      if (kept && kept.id && kept.num != null) { id = kept.id; num = kept.num; made = kept.h; }
       else {
         if (h < BM.OCI_LIMIT) id = await BM.ociFirst(h);
         else { const rec = await bmRecord(); const f = rec && rec.claims && rec.claims[h] && rec.claims[h][0]; if (f) id = f.id; else if (!(rec && rec.upTo >= tipH)) throw new Error('the Bitmap Record has not reached the newest block yet'); }
@@ -14037,6 +14043,7 @@ function rmHold(it) {
   const v = room.view, e = v.eye, f = v.dir, hand = [e[0] + f[0] * .55, e[1] + f[1] * .55 - .16, e[2] + f[2] * .55];
   it.f = it.w; it.c = hand; it.m = palmK(it) < 1 ? -palmK(it) : 0; it.t0 = now(); room.dirty = true;
   room.held = {it};
+  try { if (it.t.bmNo === 'checking' && room.at.B && room.at.B.bmAsk) room.at.B.bmAsk(it.t); } catch (e) {}
   if (document.pointerLockElement) document.exitPointerLock();
   setTimeout(() => { if (!room || !room.held || room.held.it !== it || room.held.back) return; it.gone = true; room.dirty = true; select(it.t); document.body.classList.add('holding'); tckShow(it.t); { const hp = heldInfo(it.t), mp = vwMarks(it.t, hp); if (!it.t._heldAll) it.t._heldAll = Promise.all([hp, mp]).catch(() => {}); }   /* (_heldAll: done when all of its card has come back) */ galCheck(it.t); if (folOn(it)) it.t._folId = fol.id; document.body.classList.toggle('folok', folIds(it.t).length > 0); document.body.classList.toggle('untok', folOn(it)); }, 480);
 }
@@ -15323,7 +15330,7 @@ async function srBitmap(n, live) {
   const show = () => { if (live()) srShow(rows); };
   const found = f => { rows[0] = {t: L, s: 'the bitmap: inscription #' + srNum(f.num) + ' · made in block ' + srNum(f.h), go: {h: f.h, id: f.id.slice(0, 64), label: L}}; show(); };
   show();
-  const kept = bmStore.get(n); if (kept && kept.id) return found(kept);
+  const kept = bmStore.get(n); if (kept && kept.id && kept.num != null) return found(kept);
   if (n < BM.OCI_LIMIT) {   // bop's on-chain index, then ord checks its answer
     try {
       const id = await BM.ociFirst(n);
@@ -15334,7 +15341,12 @@ async function srBitmap(n, live) {
       const f = {id, h: c.h, num: c.num}; bmStore.set(n, f); return found(f);
     } catch (e) { rows[0] = {t: L, s: 'the on-chain index could not be read right now: try again in a moment'}; return show(); }
   }
-  // 942,000 and up: read the blocks from N onward, a few at a time
+  // 942,000 and up: the Bitmap Record, kept by a GitHub job (24 Dec 2026: it was read by the halls and not here)
+  const rec = await bmRecord(); if (!live()) return;
+  const r0 = rec && rec.claims && rec.claims[n] && rec.claims[n][0];
+  if (r0) { let num = null; try { num = (await (await ordFetch('/r/inscription/' + r0.id, 15000)).json()).number; } catch (e) {} const f = {id: r0.id, h: r0.block, num: num == null ? '?' : num}; if (num != null) bmStore.set(n, f); return found(f); }
+  if (rec && rec.upTo >= n && !bmWalked.has(n)) bmWalked.set(n, rec.upTo);   // (no claim in any block it has read)
+  // past the record: read the blocks from there onward, a few at a time
   const STEP = 12;
   const walk = async () => {
     const from = (bmWalked.get(n) || n - 1) + 1, to = Math.min(tipH >= 0 ? tipH : from + STEP - 1, from + STEP - 1);
@@ -22562,7 +22574,8 @@ async function gdReal(id, n) {
       const c = await BM.check(id, n);   // its body is exactly "N.bitmap" (no delegate), made in block N or later
       if (c.ok) {
         if (n < BM.OCI_LIMIT) { const f = await BM.ociFirst(n); ok = f === id; if (ok) bmStore.set(n, {id, h: c.h, num: c.num}); }
-        else {   // from 942,000: no earlier proper claim in the blocks from N up to the one it was made in
+        else if (await bmRecord().then(r => r && r.upTo >= c.h)) { const r0 = ((await bmRecord()).claims[n] || [])[0]; ok = !!r0 && r0.id === id; if (ok) bmStore.set(n, {id, h: c.h, num: c.num}); }   // (24 Dec 2026: from 942,000, the Bitmap Record: the first claim, in Bitcoin order)
+        else {   // (made past the record: no earlier proper claim in the blocks from N up to the one it was made in)
           ok = c.h - n <= 40;
           for (let h = n; ok && h <= c.h; h++) { let got = bmBlk.get(h); if (!got) { const w = bmLastDl + 1000 - performance.now(); if (w > 0) await new Promise(r => setTimeout(r, w)); const b = await BM.bytes(h); bmLastDl = performance.now(); got = await BM.allClaims(b); bmBlk.set(h, got); } if (got[n] && got[n] !== id) ok = false; else if (got[n] === id) break; }
           if (ok) bmStore.set(n, {id, h: c.h, num: c.num});
@@ -29640,6 +29653,7 @@ window.AgentKit = window.AgentKit || (() => {
       if (sel) L.push('Lit up and open: parcel ' + sel.idx + '.');
     } else {
       const r = roomInfo(); L.push('You are ' + (r.sitting ? 'sitting ' : '') + 'in ' + r.in + (r.area ? ' (' + r.area + ')' : '') + ', facing ' + r.facing + '°, looking ' + (r.pitch > 8 ? 'up' : r.pitch < -8 ? 'down' : 'straight ahead') + '.');
+      if (!roomReady()) L.push('It is still being built, so nothing shows yet' + ($rf.dataset.say ? ': ' + $rf.dataset.say.toLowerCase() : '') + '. look() again in a moment.');
       if (room.at.gal) { const G = room.at.gal; L.push('It is the collection room of inscription #' + fmtN(G.num) + ': the parent on its pedestal and ' + fmtN(G.n) + ' ' + (G.n === 1 ? 'child' : 'children') + ' on the stands (contents() lists every piece; hold({n}) picks one up).'); }
       if (r.inFront) L.push('In front of you: ' + r.inFront + '.');
       if (inCommon()) {
@@ -30067,12 +30081,15 @@ window.AgentKit = window.AgentKit || (() => {
         // which of your inscriptions is n.bitmap, and the block it was made in (its parcel is on that block's shelves)
         let id = null, made = -1;
         if (n < BM.OCI_LIMIT) { const f = await BM.ociFirst(n); if (f && own.ids.has(f)) { const c = await BM.check(f, n); if (c && c.ok) { id = f; made = c.h; } } if (!id) return {ok: false, error: 'your wallet does not hold the real claim of block ' + n + ' (the first proper "' + n + '.bitmap")'}; }
-        else { for (const x of [...own.ids].slice(0, 300)) { const c = await BM.check(x, n); if (c && c.ok) { id = x; made = c.h; break; } } if (!id) return {ok: false, error: 'no "' + n + '.bitmap" among the inscriptions in your wallet'}; }
-        const w = await walkIn(made); if (w && w.ok === false) return w; await until(() => roomReady() && curRoom() && curRoom().h === made, 60000);
-        const R = curRoom(); if (!R) return {ok: false, error: 'block ' + made + ' did not open'}; await until(() => R.plan.items.some(i => i.t && !i.cp && ownIdsOf(i.t).includes(id)), 30000);
+        else { const rec = await bmRecord(), r0 = rec && rec.claims && rec.claims[n] && rec.claims[n][0]; if (r0 && own.ids.has(r0.id)) { id = r0.id; made = r0.block; } else if (r0) return {ok: false, error: 'your wallet does not hold the real claim of block ' + n + ' (the first proper "' + n + '.bitmap")'};
+          if (!id) for (const x of [...own.ids].slice(0, 300)) { const c = await BM.check(x, n); if (c && c.ok) { id = x; made = c.h; break; } } if (!id) return {ok: false, error: 'no "' + n + '.bitmap" among the inscriptions in your wallet'}; }
+        const w = await walkIn(made); if (w && w.ok === false) return w; await until(() => roomReady() && curRoom() && curRoom().h === made, 120000);
+        const R = curRoom(); if (!R) return {ok: false, error: 'block ' + made + ' is still being read (it has a lot in it): bitmapGarden() again in a minute'}; await until(() => R.plan.items.some(i => i.t && !i.cp && ownIdsOf(i.t).includes(id)), 30000);
         const it = R.plan.items.find(i => i.t && !i.cp && ownIdsOf(i.t).includes(id)); if (!it) return {ok: false, error: 'your ' + n + '.bitmap did not show on the shelves of block ' + made};
         const h = await holdParcel({txid: it.t.id}); if (h && h.ok === false) return h;
-        await until(() => document.body.classList.contains('gdok'), 25000); if (!document.body.classList.contains('gdok')) return {ok: false, error: 'the chain does not show this as the real claim of block ' + n + ', so the garden stays shut', you: roomInfo()};
+        await until(() => document.body.classList.contains('gdok') || it.t.bmNo === 'copy' || gd.chk.get(id + '|' + n) === false, 60000);
+        if (!document.body.classList.contains('gdok') && it.t.bmNo !== 'copy' && gd.chk.get(id + '|' + n) !== false) return {ok: false, error: 'your ' + n + '.bitmap is in your hands but the chain has not answered yet whether it is the real claim: keep holding it, and call bitmapGarden() again in a minute', you: roomInfo()};
+        if (!document.body.classList.contains('gdok')) return {ok: false, error: 'the chain does not show this as the real claim of block ' + n + ', so the garden stays shut', you: roomInfo()};
         $cbg.click(); await until(() => room && room.at && room.at.gd && room.at.ready, 30000); await wait(800); return {ok: !!(room && room.at && room.at.gd), garden: gdAgentInfo()}; }},
     {name: 'garden', ro: true, untrusted: true, does: 'In the bitmap garden: your bitmap, where you are and what you hold, its places (for goTo), the chess board, the ping-pong and cornhole scores, the bags, the pool (in the water: pool.climbOut says where to swim and what to face to climb out), and how to play each. Gives back the garden\'s state, with room{…} (or {ok: false, error} if it could not).', run: () => { const G = gdAgentInfo(); return G ? Object.assign(G, {room: roomInfo()}) : {ok: false, error: 'you are not in the bitmap garden: bitmapGarden({bitmap}) goes in'}; }},
     {name: 'askToPlay', untrusted: true, does: 'In the bitmap garden or a club: ask one crewmate (in the same place) to play one of its games (garden: chess, ping-pong, cornhole; club: darts, draughts, four in a row), as a player does by looking at them. They answer yes or no; you get the answer here (waiting up to 60 seconds) and in events(). Manners, kept by the game for everyone: one ask at a time; 60 seconds to answer; after a no, or no answer, you can ask that crewmate again only after 2 minutes. A no is a no: play someone else, or play a bot (Spin plays you at ping-pong when nobody is at the other end; in a club the Baron plays draughts and Pixel plays four in a row). Gives back {ok, here, asked, game, answer, said, then} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"here":{},"asked":{},"game":{},"answer":{},"said":{},"then":{},"error":{"type":"string"}}}, args: [{name: 'crewmate', does: 'their name, as people() gives it', req: true}, {name: 'game', enum: ['chess', 'ping-pong', 'cornhole', 'darts', 'draughts', 'four in a row'], does: 'the game (in the garden: chess, ping-pong, cornhole; in a club: darts, draughts, four in a row)', req: true}, {name: 'wait', type: 'boolean', does: 'wait here for the answer (the default); false: ask and come back, the answer arrives in events()'}],
