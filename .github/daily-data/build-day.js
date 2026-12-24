@@ -16,6 +16,9 @@ const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use
 /* ---------- being gentle with the sites: at most 30 at once, then 6 a second per site; rest any site that asks ---------- */
 const MIRRORS = ['https://mempool.space', 'https://ordpool.space', 'https://mempool.fra.mempool.space', 'https://blockstream.info'];
 const MIRROR_V1 = 3;
+// (24 Dec 2026: ordpool.space has no page for these, so it is not asked them. Its "no such page" used to end the asking, so when
+// mempool.space said "slow down" no back-up was tried and blocks went unread)
+const NO_ORDPOOL = /^\/api\/(?:blocks\/tip\/height$|block\/[0-9a-f]{64}\/(?:raw$|txs)|tx\/[0-9a-f]{64}\/(?:outspends$|merkle-proof$)|mempool\/recent$)/;
 const ORD_R = ['https://ordinals.com'];
 const ORD_LIST = 'https://ordinals.com';
 const HASH_TOO = 'https://blockstream.info';
@@ -43,7 +46,9 @@ async function mpFetch(p, ms) {
   for (let i = 0; i < n; i++) if (!order.includes(i)) order.push(i);
   let err = null;
   for (let round = 0; round < 3; round++) {
-    for (const i of order) { if (i >= n) continue; try { const r = await fetchT(MIRRORS[i] + p, ms); mpAt = i; return {r, site: MIRRORS[i]}; } catch (e) { err = e; if (/http 404/.test(String(e))) throw e; } }
+    let none = null;   // (a site that has no such thing: the others are still asked, and it is believed when none of them has it either)
+    for (const i of order) { if (i >= n || (MIRRORS[i] === 'https://ordpool.space' && NO_ORDPOOL.test(p))) continue; try { const r = await fetchT(MIRRORS[i] + p, ms); mpAt = i; return {r, site: MIRRORS[i]}; } catch (e) { err = e; if (/http 404/.test(String(e))) none = e; } }
+    if (none) throw none;
     await sleep(20000);   // (every site was busy: wait and try them all again)
   }
   throw err || new Error('no site answered');
