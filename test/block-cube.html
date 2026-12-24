@@ -5012,14 +5012,15 @@ function showSet(txs) {
 let ws = null, wsSeq = -1, wsLive = false, feedDown = false, liveG = null, liveMap = new Map(), liveIdx = 0;   // liveIdx: 0 = next block, 1 = the one after, ...
 const liveTx = a => ({id: a[0], fee: a[1], vsize: a[2], value: a[3] || 0, rate: a[4] || (a[2] ? a[1] / a[2] : 0), insc: tagged(a[5]), fl: a[5] || 0, seen: a[6] || 0, live: true});
 function wsSend(o) { try { ws.send(JSON.stringify(o)); } catch (e) {} }
-let wsAt = 0, wsOpened = false;   // which live feed (LIVE_FEEDS), and whether it connected
+let wsAt = 0, wsOpened = false, wsMiss = 0, offRow = null;   // (24 Dec 2026: "can't be reached" is said once every one of them has failed, not after the first; and the line goes once one runs)
+   // which live feed (LIVE_FEEDS), and whether it connected
 function wsConnect() {
   wsOpened = false;
   try { ws = new WebSocket(LIVE_FEEDS[wsAt % LIVE_FEEDS.length]); } catch (e) { wsAt++; setTimeout(wsConnect, 1500); return; }
-  ws.onopen = () => { wsOpened = true; hl('feed', true, LIVE_FEEDS[wsAt % LIVE_FEEDS.length]); if (dropNoted) { dropNoted = false; feedRow('blk', `${chip('#f7931a')}live feed back`); } everLive = true; wsLive = true; feedDown = false;
+  ws.onopen = () => { wsOpened = true; hl('feed', true, LIVE_FEEDS[wsAt % LIVE_FEEDS.length]); if (dropNoted) { dropNoted = false; feedRow('blk', `${chip('#f7931a')}live feed back`); } everLive = true; wsLive = true; feedDown = false; wsMiss = 0; if (offRow) { offRow.remove(); offRow = null; }
     if (fellBack) { fellBack = false; if (mode === 'block' && !flipping && cur && cur.height === tipH && !sel) setTimeout(goLive, 0); } $feed.classList.remove('down'); wsSend({action: 'want', data: ['blocks', 'mempool-blocks']}); wsSend({'track-mempool-block': liveIdx}); };
   ws.onmessage = e => { let d; try { d = JSON.parse(e.data); } catch (x) { return; } onFeed(d); };
-  ws.onclose = () => { if (!wsOpened || !navigator.onLine) hl('feed', false); const was = wsLive; wsLive = false; wsSeq = -1; liveG = null; fullJob++; fullQ = null; if (!feedDown) { feedDown = true; feedOff(); if (mode === 'live' && tipH >= 0) { fellBack = everLive; showBlock(tipH); } } if (was) head(); if (!wsOpened) wsAt++; setTimeout(wsConnect, wsOpened ? 5000 : wsAt % LIVE_FEEDS.length ? 1500 : 8000); };
+  ws.onclose = () => { if (!wsOpened || !navigator.onLine) hl('feed', false); const was = wsLive; wsLive = false; wsSeq = -1; liveG = null; fullJob++; fullQ = null; if (!wsOpened) wsMiss++; if (!feedDown && (everLive || wsMiss >= LIVE_FEEDS.length)) { feedDown = true; feedOff(); if (mode === 'live' && tipH >= 0) { fellBack = everLive; showBlock(tipH); } } if (was) head(); if (!wsOpened) wsAt++; setTimeout(wsConnect, wsOpened ? 5000 : wsAt % LIVE_FEEDS.length ? 1500 : 8000); };
   ws.onerror = () => {};
 }
 function onFeed(d) {
@@ -5410,12 +5411,13 @@ function feedRow(kind, html, time, txid, sty) {
   const box = kind === 'tx' ? $ft : $fl;
   box.prepend(d);
   while (box.children.length > (kind === 'tx' ? 10 : 60)) box.lastChild.remove();
+  return d;
 }
 let offNoted = false, everLive = false, dropNoted = false, fellBack = false;
 function feedOff() {   // the live feed can't be reached from here (for example inside an inscription)
   $feed.classList.add('down');
-  if (everLive) { if (!dropNoted) { dropNoted = true; feedRow('blk', `${chip('#7a6853')}live feed dropped for a moment · reconnecting…`); } return; }
-  if (!offNoted) { offNoted = true; feedRow('blk', `${chip('#7a6853')}mempool.space's live feed can't be reached from here, so there is nothing live to show.<br>Open Agent Blockhall on your portal or in a browser to see it.`); }
+  if (everLive || /(^|\.)ordportal\.com$|\.github\.io$/.test(location.hostname)) { if (!dropNoted) { dropNoted = true; feedRow('blk', `${chip('#7a6853')}live feed dropped for a moment · reconnecting…`); } return; }
+  if (!offNoted) { offNoted = true; offRow = feedRow('blk', `${chip('#7a6853')}mempool.space's live feed can't be reached from here, so there is nothing live to show.<br>Open Agent Blockhall on your portal or in a browser to see it.`); }
 }
 function findTx(id) {
   const pickIt = () => { const t = liveMap.get(id); if (t) select(t); };
@@ -9570,7 +9572,7 @@ function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
   // the reflection, then the heat floor over it (as shiny as its season makes it)
   gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
   gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.frontFace(gl.CW);
-  const cmIn = !!mhR || !!(cmOn(room.at) && room.at.ready && CRM.all && !CRM.bad && room.at[room.at.door].o < .002 && cmL(room.at, eye[0], eye[2] - room.at.z0)[1] > 0);   // (23 Dec 2026: in the common room, its door shut: nothing of the halls, their floor or the life in it can be seen)
+  const cmIn = !!mhR || !!(cmOn(room.at) && room.at.ready && CRM.all && !CRM.bad && room.at[room.at.door].o < .002 && cmL(room.at, eye[0], eye[2])[1] > 0);   // (23 Dec 2026: in the common room, its door shut: nothing of the halls, their floor or the life in it can be seen)
   const gal = cmIn || !!(room.at && room.at.gal && !room.rooms[0] && !room.rooms[2]);   // (22 Dec 2026: a collection's red carpet covers the whole floor: nothing under it is drawn)
   if (!SET.calm && !see && !gal) all(1);   // (a carpet shows no reflection, so the mirrored hall is not drawn under it; in AR, your own floor)
   gl.frontFace(gl.CCW); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
@@ -10780,7 +10782,7 @@ CM_BLOCK.push([24.6, 41.5, 22.0, 22.78], [24.6, 41.5, 47.22, 48], [41.22, 42, 22
 CM_BLOCK.push([-28.2, -25.3, 22, 23.1]);   // the mining racks
 for (const s of [-1, 1]) CM_BLOCK.push([s * 5.3 - .6, s * 5.3 + .6, 16.9, 17.95]);   // the door guards
 for (const s of [-1, 1]) CM_BLOCK.push([s > 0 ? 10.3 : -11.1, s > 0 ? 11.1 : -10.3, 25.4, 28.6], [s * 9.6 - .4, s * 9.6 + .4, 22.2, 23.0], [s * 9.6 - .4, s * 9.6 + .4, 42.4, 43.2]);   // the hall's benches, its big vases
-CM_BLOCK.push([12.6, 14.9, 9.2, 10.9], [4.2, 5.4, 9.5, 10.9]);   // crates and paint by the warehouse door
+CM_BLOCK.push([12.6, 14.9, 9.2, 10.9], [4.34, 5.26, 9.5, 10.66]);   // crates and paint by the warehouse door
 CM_BLOCK.push([14.05, 15.6, 6, 10]);   // (15 Nov 2026) the warehouse shutter: shut, so it stops you like a wall
 
 const CM_GAMES = [], CM_INSART = [];   // (the arcade machines and the live inscriptions are gone: they slowed everything down)
@@ -10791,7 +10793,7 @@ const CM_PRINTS = [];
 const CM_PICS = [['mascot', -3.8, 2.9, 2.35, 1.5, 1.5, 1, 0, 'gilt'], ['woman', 3.8, 2.9, 2.35, 1.5, 1.5, -1, 0, 'gilt'],
   ['btc', -3.8, 13.1, 2.3, 2.1, 1.409, 1, 0, 'gilt'], ['lion', 3.8, 13.1, 2.4, 1.44, 1.8, -1, 0, 'gilt'],
   ['bull', -15.8, 44.05, 3.2, 2.0, 2.5, 1, 0, 'gilt'], ['reaper', -13, 2.15, 2.15, 3.2, 1.8, 0, 1, 'gilt'],
-  ['pills', -33.5, 22.2, 3.35, 2.8, 1.75, 0, 1, 'black'], ['matrix', -24.2, 43.7, 3.6, 2.6, 1.36, -1, 0, 'black'], ['bitmap', -24.2, 25.6, 3.4, 1.3, 1.179, -1, 0, 'black'],
+  ['pills', -33.5, 22.2, 4.42, 2.8, 1.75, 0, 1, 'black'], ['matrix', -24.2, 43.7, 4.22, 2.6, 1.36, -1, 0, 'black'], ['bitmap', -24.2, 25.6, 4.22, 1.3, 1.179, -1, 0, 'black'],
   ['paint1', 9.5, 5.2, 2.5, 3.6, 2.416, 0, 1, 'canvas'],
   ['giants', 0, 16.2, 9.65, 14, 3.836, 0, 1, 'gilt']];
 // and three of them as lit glass high in the hall's windows: which one, the bottom corner (layout), along, up
@@ -10801,7 +10803,6 @@ for (const s of [-1, 1]) CM_BLOCK.push([s * 12.4 - 1.3, s * 12.4 + 1.3, 42.8, 45
 CM_BLOCK.push([-9.0, -8.2, 10.0, 12.0], [-5.75, -4.85, 2.35, 3.25], [-15.6, -15.0, 8.3, 8.9], [-33.1, -29.9, 30.1, 31.9], [25.35, 25.85, 34.15, 34.65], [25.35, 25.85, 38.35, 38.85],
   [29.4, 36.6, 42.2, 45.8], [24.3, 25.1, 28.1, 28.9], [24.3, 25.1, 42.6, 43.4], [4.5, 6.2, 5.2, 6.5], [13.1, 14.5, 5.3, 6.7], [7.3, 7.7, 6.0, 6.4], [11.8, 12.2, 5.6, 6.0], [5.7, 6.3, 10.6, 10.9]);
 for (const [x, d] of [[-35, 39.5], [-28.5, 41.5], [-27, 30]]) CM_BLOCK.push([x - .45, x + .45, d - .45, d + .45]);
-CM_BLOCK.push([3.6, 4.4, 17.05, 17.75]);   // the map of the rooms, on its stand
 for (const x of [-9, 9]) CM_UPB.push([x - 1.15, x + 1.15, 18.55, 19.25]);   // benches on the balcony
 // places to sit: [x, depth, floor, facing x, facing depth, how much higher the seat is, where you stand up to (x, depth), how near you must be]
 const CM_SEATS = [];
@@ -11254,7 +11255,7 @@ const CMS = (() => {
     lathe(v, [[0, 0], [.047, 0], [.061, .152]], 14, () => C(0xd9901c), 0, TR([1, 1, 1], [0, 0, 0], [0, .008, 0]));
     lathe(v, [[.061, .16], [.0635, .183], [0, .185]], 14, () => C(0xfbf3dc), .3);
   });
-  make('cmStream', v => lathe(v, [[.006, -.3], [.006, 0]], 6, () => C(0xe0a020), 0));
+  make('cmStream', v => lathe(v, [[.006, -.3], [.006, 0]], 6, () => C(0xf0b02a), .62));
   // a bar stool: a round red seat on a chrome post, a ring for your feet
   make('cmStool', v => {
     lathe(v, [[.2, 0], [.2, .02], [.05, .05], [0, .05]], 14, () => DCHROME, 0);
@@ -11656,7 +11657,7 @@ function cmProps(R) {
   for (const g of CM_GAMES) put('cmPad', g[2] + g[4] * .5, g[6] + 1.03, g[3] + g[5] * .5, F(g[4], g[5]), 1, 0);
   cmPropsMore(R, put, rnd, F, H, VC);
   // (23 Dec 2026: kept apart by where they stand: e the entrance and its two side rooms, h the Grand Hall and the ways off it, b the bar, k the garden; what cannot be seen from where you are is not drawn)
-  const part = q => { const [x, d] = cmL(R, q[0], q[2] - R.z0); return d < 16.1 ? 'e' : x < -24.05 ? 'b' : x > 24.05 ? 'k' : 'h'; };
+  const part = q => { const [x, d] = cmL(R, q[0], q[2]); return d < 16.1 ? 'e' : x < -24.05 ? 'b' : x > 24.05 ? 'k' : 'h'; };
   R.pinst = P; R.pg = Object.entries(P).flatMap(([m, l]) => { const g = {}; for (const q of l) { const k = part(q); (g[k] || (g[k] = [])).push(q); } return Object.entries(g).map(([k, v]) => Object.assign(cmGrp(m, v), {sp: CM_SP[m] || 0, pass: CM_PASS[m] || 0, part: k, at: v.length === 1 ? v[0] : null})); });
   R.pc = [pcx, R.z0 + pcz];
 }
@@ -12068,7 +12069,8 @@ let LCM = [1e9, -1e9];   // (the stretch of the hall the common room fills: the 
 
 function cmDraw(VP, eye, tn) {
   const R = room.rooms.find(q => q && q.ready && q.common); if (!R || !R.pg) return;
-  const [ex, ed] = cmL(R, eye[0], eye[2] - R.z0); if (ed < -.1 && R[R.door] && !(R[R.door].o > 0)) return;   // (from the hall next door, its doors shut)
+  const [ex, ed] = cmL(R, eye[0], eye[2]);   // (24 Dec 2026, bitmap22: "some things take a time to load in the common room and vanish and reappear": R.z0 was taken off here twice, so after walking in through the door the jukebox, the cat, the pool balls and more were only drawn near the entrance)
+  if (ed < -.1 && R[R.door] && !(R[R.door].o > 0)) return;   // (from the hall next door, its doors shut)
   LROOM = [2, 0, 0, 0]; lifeUniforms(VP, eye, tn); gl.uniform1f(lifeP.u.uW, 1); gl.uniform1f(lifeP.u.uGl, 0); cmLU(lifeP, tn, true);
   const far = g => { const [x, y, z, , k] = g.at, r = 2.4 * k; for (const [a, q] of [[0, 1], [0, -1], [1, 1], [1, -1]]) { const n = [0, 1, 2, 3].map(i => VP[i * 4 + 3] + q * VP[i * 4 + a]); if (n[0] * x + n[1] * y + n[2] * z + n[3] < -r * Math.hypot(n[0], n[1], n[2])) return true; } return false; };   // (the bull, the bear, the cat: out of sight?)
   const seen = ed < 15.9 ? 'eh' : ex < -16 || ex > 16 ? 'hbk' : 'ehbk';   // (from the entrance: it and the hall; from the bar or the garden: all but the entrance)
@@ -12164,6 +12166,8 @@ function cmGlassArt(theme, w, h) {
   return cv;
 }
 // neon writing: glowing tubes on nothing
+// the name of the jukebox's song, as its desk shows it
+function cmJukeCard() { const [c, x] = cmCv(1024, 94); x.fillStyle = '#07050a'; x.fillRect(0, 0, 1024, 94); x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '700 62px ui-monospace, Menlo, Consolas, monospace'; let t = CM_TUNES[0].n; while (x.measureText(t).width > 960 && t.length > 8) t = t.slice(0, -1); x.shadowColor = '#ff8a1e'; x.shadowBlur = 14; x.fillStyle = '#ffc069'; x.fillText(t, 512, 50); return c; }
 function cmNeon(text, colour, w, h) {
   const [cv, c] = cmCv(w, h); let z = h * .62; c.font = `600 ${z}px ui-monospace,Menlo,Consolas,monospace`; while (c.measureText(text).width > w * .86) { z -= 2; c.font = `600 ${z}px ui-monospace,Menlo,Consolas,monospace`; }
   c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
@@ -12366,10 +12370,12 @@ function cmQuads(R) {
   const ft = cmFireTex || (cmFireTex = cmTex(null)); for (const [x, d0, w, h] of [[-17.6, 6.95, 2.1, 1.08], [-17.47, 7.08, 1.84, .96], [-17.34, 7.3, 1.4, .76]]) q.push(Q([x, -.43, d0], [0, 0, w], [0, h, 0], 8, 1, ft));
   // neon in the bar (its new walls stand a little further out: nz)
   const nz = crOn() ? .09 : 0;
-  q.push(Q([-31, 5.3, 22.17 + nz], [-5, 0, 0], [0, 1.25, 0], 2, 1, TX(() => cmNeon('HODL', '#ff4fd8', 1024, 256))));
+  q.push(Q([-31, 5.48, 22.17 + nz], [-5, 0, 0], [0, 1.25, 0], 2, 1, TX(() => cmNeon('HODL', '#ff4fd8', 1024, 256))));
   q.push(Q([-38, 4.25, 47.83 - nz], [12, 0, 0], [0, 1.0, 0], 2, 1, TX(() => cmNeon("DON'T TRUST · VERIFY", '#27e1ff', 2048, 172))));
   q.push(Q([-24.17 - nz, 4.1, 30.2], [0, 0, -2.2], [0, 1.4, 0], 2, 1, TX(() => cmNeon('GM', '#7dff4a', 512, 320))));
   q.push(Q([-41.15, 7.35, 30.5], [0, 0, 9], [0, .8, 0], 2, 1, TX(() => cmNeon('21,000,000', '#f7931a', 2048, 184))));
+  // the jukebox's song, in lights on its desk
+  if (crOn()) q.push(Q([CM.JB[0] + .292, 2.6678, 22.7907], [-.584, 0, 0], [0, .0358, -.0377], 1, 1.25, TX(() => cmJukeCard())));
   // the way to the warehouse: a sprayed wall, the stencilled shutter
   if (!crOn()) q.push(Q([14.75, .05, 5.17], [-10.5, 0, 0], [0, 4.85, 0], 5, .62, TX(() => cmGraffiti(1024, 474))));
   if (!crOn()) q.push(Q([14.58, .15, 9.9], [0, 0, -3.8], [0, 3.95, 0], 5, .7, TX(() => cmShutter(512, 532))));
@@ -12561,7 +12567,7 @@ function cmDo(A) {
     p.seatOut = s.length > 6 ? [s[6], s[7]] : [s[0] + s[3] * .8, s[1] + s[4] * .8]; return;
   }
   if (A.a === 'sip') { cmSip(); return; }
-  if (A.a === 'pour') { cm.pour = {t0: performance.now() + 1100}; cmBt[0] = now(); setTimeout(() => { if (cm.pour) cmNoise(1.6, 900, .05); }, 1100); setTimeout(() => { cm.pour = null; cm.pint = {fill: 1, sipT: 0}; crew.last = ''; }, 2900); return; }
+  if (A.a === 'pour') { const T = crOn() ? CR_PT : {t: 1.1, f: 1.6, e: 2.9}; cm.pour = {t0: performance.now() + T.t * 1000, f: T.f * 1000}; cmBt[0] = now(); setTimeout(() => { if (cm.pour) cmNoise(T.f, 900, .05); }, T.t * 1000); setTimeout(() => { cm.pour = null; cm.pint = {fill: 1, sipT: 0}; crew.last = ''; }, T.e * 1000); return; }
   if (A.a === 'screen') { if (cm.sc) cmUse(true); else cmAsk('screen'); return; }
   if (A.a === 'music') { cmAsk('music'); return; }
   if (A.a === 'trade') { tradeAsk(A.k); return; }
@@ -12587,9 +12593,9 @@ function cmSip() {
 function cmPints(R, B, G, S, tn) {
   const add = (x, y, z, yaw, fill, tilt) => { B.push([x, y, z, yaw, 1, 0, fill, tilt, 1, 1, 1]); G.push([x, y, z, yaw, 1, 0, fill, tilt, 1, 1, 1]); };
   if (cm.pour && cmOn(R)) {
-    const k0 = (performance.now() - cm.pour.t0) / 1600, k = Math.max(0, Math.min(1, k0)), [wx, wz] = cmW(R, CM.TAP[0] + .06, CM.TAP[1]), x = wx, z = R.z0 + wz;
-    add(x, 2.985, z, 0, Math.max(.02, k), 0);
-    if (k0 > 0 && k < 1) S.push([x, 3.31, z, 0, 1, 0, 1, 0, 1, 1, 1]);
+    const k0 = (performance.now() - cm.pour.t0) / cm.pour.f, k = Math.max(0, Math.min(1, k0)), bot = crOn() && CRM.all, at = q => { const [wx, wz] = cmW(R, q[0], -q[2]); return [wx, q[1], R.z0 + wz]; };
+    if (bot) { if (crBt.gl) { const [x, y, z] = at(crBt.gl); add(x, y, z, 0, k0 < 0 ? 0 : Math.max(.02, k), 0); } if (k0 > 0 && k < 1) { const [x, y, z] = at(crBt.sp); S.push([x, y, z, 0, 1, 0, 1, 0, 1, 1, 1]); } }   // (in the barman's hand, under the spout: see crBotBar)
+    else { const [x, , z] = at([CM.TAP[0] + .06, 0, -CM.TAP[1]]); add(x, 2.985, z, 0, Math.max(.02, k), 0); if (k0 > 0 && k < 1) S.push([x, 3.31, z, 0, 1, 0, 1, 0, 1, 1, 1]); }
   }
   if (cm.pint && room.view) {
     const v = room.view, e = v.eye, f = v.dir, yaw = room.p.yaw, rt = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]];
@@ -26613,7 +26619,7 @@ const CR_FN = {
 };
 function crFrag(o) {
   const has = m => o.mats.includes(m), tang = has('button') || has('beads');
-  return V + `in vec3 vP;in vec3 vN;in vec3 vC;in float vM;in vec2 vT;uniform vec3 uE;uniform float uNow,uLo,uGl;uniform sampler2D uCa,uNz;out vec4 o;vec3 PX,PY;vec2 TX,TY;   // (how fast place and picture change from dot to dot: worked out once, first, so that a spot's own stuff is all that is worked out after)
+  return V + `in vec3 vP;in vec3 vN;in vec3 vC;in float vM;in vec2 vT;uniform vec3 uE;uniform float uNow,uLo,uGl;uniform vec2 uBt;uniform sampler2D uCa,uNz;out vec4 o;vec3 PX,PY;vec2 TX,TY;   // (uBt: how far the music is on, and how far into its beat it is) (how fast place and picture change from dot to dot: worked out once, first, so that a spot's own stuff is all that is worked out after)
 const vec3 WARM=vec3(1.,.84,.62),GO=vec3(1.,.63,.21);
 float gn(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(uNz,(i+f+.5)/256.,0.).r;}
 float hs(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
@@ -27058,8 +27064,8 @@ function* crBuildH() {
 /* ---- THE MEMPOOL: a cocktail bar in black lacquer, brass and neon: bottles on glass shelves in front of lit onyx, a polished black floor laid with
    lines of light, deep buttoned booths; and every light in it is a real one: the tubes, the signs and the shelves colour what stands near them ---- */
 const CR_BAR = {
-  mats: ['bfloor', 'glaze', 'gold', 'marble', 'onyx', 'bottle', 'button', 'leather', 'velvet', 'walnut', 'paint', 'beads', 'mball', 'frost', 'iron', 'satin', 'chrome', 'cast', 'rubber'],
-  fn: `const vec3 PNK=vec3(1.,.13,.60),CYA=vec3(.10,.78,1.),AMB=vec3(1.,.56,.20),GRN=vec3(.36,1.,.20),ORG=vec3(1.,.48,.07),VIO=vec3(.50,.20,1.);
+  mats: ['bfloor', 'glaze', 'gold', 'marble', 'onyx', 'bottle', 'button', 'leather', 'velvet', 'walnut', 'paint', 'beads', 'mball', 'frost', 'iron', 'satin', 'chrome', 'cast', 'rubber', 'jtube', 'jeq', 'vinyl', 'jback'],
+  fn: `const vec3 JC=vec3(-37.6,3.06,22.66),PNK=vec3(1.,.13,.60),CYA=vec3(.10,.78,1.),AMB=vec3(1.,.56,.20),GRN=vec3(.36,1.,.20),ORG=vec3(1.,.48,.07),VIO=vec3(.50,.20,1.);
 // the tubes across the ceiling, as seen at x: their light, w wide
 vec3 tub(float x,float w){float i=clamp(floor((x+40.)/3.+.5),0.,5.),d=abs(x+40.-3.*i);vec3 c=mod(i,2.)<.5?CYA:PNK;return c*(2.6*smoothstep(w,w*.35,d)*min(1.,.06/w)+.22*exp(-d*1.9));}
 // a light as long as you like (L: the nearest point of it)
@@ -27075,7 +27081,7 @@ vec3 shelf(float a,float y,float ro){return vec3(.016,.010,.020)+pic(vec2((a-25.
  if(p.x<-36.){for(int i=0;i<3;i++)lamp(p,n,v,sh,vec3(-39.6,4.74,29.+6.*float(i)),WARM*5.2,.45,vec3(0.,-1.,0.),.42,li,sp);}
  if(abs(p.x+31.5)<4.&&abs(p.z-31.)<3.4)lamp(p,n,v,sh,vec3(clamp(p.x,-32.3,-30.7),3.74,31.),vec3(1.,.90,.74)*4.6,.35,vec3(0.,-1.,0.),.45,li,sp);
  if(p.z>43.4){float x=p.x<-33.5?-36.:p.x<-28.75?-31.:-26.5;lamp(p,n,v,sh,vec3(x,2.80,46.3),vec3(1.,.70,.38)*1.15,.10,vec3(0.),0.,li,sp);}
- bar(p,n,vec3(clamp(p.x,-35.,-32.),5.9,22.5),PNK*1.9,.5,li);bar(p,n,vec3(clamp(p.x,-37.,-27.),4.75,47.4),CYA*2.0,.5,li);bar(p,n,vec3(-24.5,4.8,29.1),GRN*1.3,.45,li);bar(p,n,vec3(-40.9,7.7,clamp(p.z,31.,39.)),ORG*1.5,.5,li);if(p.z<27.)bar(p,n,vec3(clamp(p.x,-41.,-25.),7.17,22.6),AMB*.9,.4,li);
+ bar(p,n,vec3(clamp(p.x,-35.,-32.),6.08,22.5),PNK*1.9,.5,li);bar(p,n,vec3(clamp(p.x,-37.,-27.),4.75,47.4),CYA*2.0,.5,li);bar(p,n,vec3(-24.5,4.8,29.1),GRN*1.3,.45,li);bar(p,n,vec3(-40.9,7.7,clamp(p.z,31.,39.)),ORG*1.5,.5,li);if(p.z<27.)bar(p,n,vec3(clamp(p.x,-41.,-25.),7.17,22.6),AMB*.9,.4,li);
  if(p.x<-34.&&p.z<27.)lamp(p,n,v,sh,vec3(-37.6,3.1,23.5),AMB*1.5,.4,vec3(0.),0.,li,sp);
  {float dw=min(min(p.x+41.84,-24.16-p.x),min(p.z-22.16,47.84-p.z));float y=max(7.66-p.y,0.);if(p.y<7.7)li+=VIO*(.34/(.22+y)+.03)*smoothstep(.9,.03,dw)*(.35+.65*(1.-abs(n.y)));else li+=VIO*(.40/(dw+.22))*max(-n.y,.2);
  li+=vec3(.60,.12,.46)*.10*(.6-.4*n.y)*exp(-max(fl,0.)*.45);li+=vec3(1.,.82,.58)*.9*exp(-length(vec2(max(p.x*-1.-24.3,0.),max(abs(p.z-36.5)-2.6,0.)))*.8)*max(n.x*.7+.3,0.)*step(p.y,7.);
@@ -27083,7 +27089,7 @@ vec3 shelf(float a,float y,float ro){return vec3(.016,.010,.020)+pic(vec2((a-25.
   env: `vec3 c;float tx=((r.x<0.?-41.7:-24.2)-p.x)/(abs(r.x)<1e-3?(r.x<0.?-1e-3:1e-3):r.x),ty=((r.y<0.?1.82:8.18)-p.y)/(abs(r.y)<1e-3?(r.y<0.?-1e-3:1e-3):r.y),tz=((r.z<0.?22.2:47.8)-p.z)/(abs(r.z)<1e-3?(r.z<0.?-1e-3:1e-3):r.z);tx=max(tx,0.);ty=max(ty,0.);tz=max(tz,0.);float t=min(tx,min(ty,tz));vec3 q=p+r*t;
  if(t==ty){if(r.y>0.)c=vec3(.010,.008,.014)+tub(q.x,.055+ro*.35)*step(abs(q.z-35.),12.7);else{vec2 g=abs(fract((q.xz-vec2(-33.,35.))*.5+.5)-.5)*2.;c=vec3(.008)+PNK*.5*smoothstep(.05+ro*.2,.0,min(g.x,g.y))+PNK*.03;}}
  else if(t==tx){if(r.x<0.)c=shelf(q.z,q.y,ro);else{c=vec3(.018,.011,.024);float d=q.y<4.6?abs(q.z-36.5):length(vec2(q.z-36.5,q.y-4.6));c=mix(c,vec3(.62,.46,.30)*(.09+.12*smoothstep(1.8,7.,q.y)),smoothstep(3.05+ro,2.9-ro*.5,d));c+=pic(vec2((30.2-q.z)/2.2,(5.5-q.y)/1.4),vec4(.27,.62,.125,.157),ro)*1.6;}}
- else{c=vec3(.018,.011,.024);if(r.z<0.){c+=pic(vec2((-31.-q.x)/5.,(6.55-q.y)/1.25),vec4(0.,.62,.25,.125),ro)*1.6;c+=AMB*.42*smoothstep(.22,.04,abs(q.y-7.17));}else{c+=pic(vec2((q.x+38.)/12.,(5.25-q.y)/1.),vec4(0.,.52,.5,.084),ro)*1.6;c=mix(c,vec3(.06,.008,.022),smoothstep(3.25,3.1,q.y)*.8);}}
+ else{c=vec3(.018,.011,.024);if(r.z<0.){c+=pic(vec2((-31.-q.x)/5.,(6.73-q.y)/1.25),vec4(0.,.62,.25,.125),ro)*1.6;c+=AMB*.42*smoothstep(.22,.04,abs(q.y-7.17));}else{c+=pic(vec2((q.x+38.)/12.,(5.25-q.y)/1.),vec4(0.,.52,.5,.084),ro)*1.6;c=mix(c,vec3(.06,.008,.022),smoothstep(3.25,3.1,q.y)*.8);}}
  c+=VIO*.9*smoothstep(.10+ro*.3,.0,abs(q.y-7.72))*step(.5,1.-float(t==ty));
  {float h=hitb(p,r,vec3(-40.4,1.8,25.7),vec3(-38.85,2.96,44.3));if(h<t){vec3 g=p+r*h;t=h;c=vec3(.014,.010,.018)+(g.y>2.95?AMB*.18:PNK*1.5*smoothstep(.10+ro*.2,.0,abs(g.y-1.89))+CYA*1.5*smoothstep(.06+ro*.2,.0,abs(g.y-2.86))+PNK*.10*exp(-(g.y-1.8)*2.));}}
  {float h=hitb(p,r,vec3(-32.9,2.42,30.2),vec3(-30.1,2.7,31.8));if(h<t)c=vec3(.05,.022,.010);}
@@ -27103,8 +27109,80 @@ Object.assign(CR_MAT, {
   bottle: [33, `float e=1.-nv,co=smoothstep(.30,.95,nv),y=vT.y;vec3 bk=vec3(1.,.66,.34)*(.55+.45*gn(vec2(p.z*9.,p.y*5.)));vec3 c1=vC*bk*(.16+1.25*co)+vC*vC*.55*smoothstep(.16,.0,abs(nv-.42));c1*=1.-.75*smoothstep(.62,.86,e)*(1.-smoothstep(.90,1.,e));c1+=vec3(1.,.74,.46)*.55*smoothstep(.90,1.,e);
    vec3 rf=reflect(-v,n);c1+=tub(p.x+rf.x*(8.15-p.y)/max(rf.y,.04),.35)*.30*smoothstep(.02,.2,rf.y);c1+=vec3(1.,.93,.86)*(.75*smoothstep(.965,.99,dot(rf,normalize(vec3(.80,.42,.42))))+.45*smoothstep(.975,.995,dot(rf,normalize(vec3(.86,.30,-.40)))));o=fin(c1,.05);return;`],
   // the mirror ball: a hundred little glasses, each showing a different bit of the room as it turns
-  mball: [34, `float a=atan(n.x,n.z)+uNow*.22,el=asin(clamp(n.y,-1.,1.));float rw=floor(el*7.),m=max(4.,floor(24.*cos((rw+.5)/7.)));vec2 g=vec2(a*m/6.28318,el*7.),id=vec2(mod(floor(g.x),m),rw),f=fract(g);float am=(floor(g.x)+.5)*6.28318/m-uNow*.22,ee=(rw+.5)/7.;vec3 fn2=vec3(sin(am)*cos(ee),sin(ee),cos(am)*cos(ee));fn2=normalize(fn2+(vec3(hs(id),hs(id+7.),hs(id+13.))-.5)*.10);vec3 rf=reflect(-v,fn2);float ed=smoothstep(.0,.07,min(min(f.x,1.-f.x),min(f.y,1.-f.y)));vec3 c1=env(p,rf,.12)*1.15+vec3(.03);c1+=pow(max(dot(rf,normalize(vec3(-7.6,-2.3,0.))),0.),40.)*WARM*3.;o=fin(c1*(.25+.75*ed),.12);return;`]
+  mball: [34, `float a=atan(n.x,n.z)+uNow*.22,el=asin(clamp(n.y,-1.,1.));float rw=floor(el*7.),m=max(4.,floor(24.*cos((rw+.5)/7.)));vec2 g=vec2(a*m/6.28318,el*7.),id=vec2(mod(floor(g.x),m),rw),f=fract(g);float am=(floor(g.x)+.5)*6.28318/m-uNow*.22,ee=(rw+.5)/7.;vec3 fn2=vec3(sin(am)*cos(ee),sin(ee),cos(am)*cos(ee));fn2=normalize(fn2+(vec3(hs(id),hs(id+7.),hs(id+13.))-.5)*.10);vec3 rf=reflect(-v,fn2);float ed=smoothstep(.0,.07,min(min(f.x,1.-f.x),min(f.y,1.-f.y)));vec3 c1=env(p,rf,.12)*1.15+vec3(.03);c1+=pow(max(dot(rf,normalize(vec3(-7.6,-2.3,0.))),0.),40.)*WARM*3.;o=fin(c1*(.25+.75*ed),.12);return;`],
+  // the jukebox: light running up a glass tube, with bubbles in it (vT: how far up from its foot, how far round)
+  jtube: [61, `float s=vT.x,h=fract(s*.36+vC.r-uNow*(.045+.10*uBt.x)),bt=uBt.x*exp(-uBt.y*4.);vec3 c1=mix(PNK,VIO*1.3,smoothstep(0.,.30,h));c1=mix(c1,CYA,smoothstep(.30,.55,h));c1=mix(c1,AMB*1.15,smoothstep(.55,.78,h));c1=mix(c1,PNK,smoothstep(.78,1.,h));
+   float k2=floor(vT.y*7.),y=(s-uNow*(.07+.10*uBt.x))*27.+hs(vec2(k2,1.))*9.;vec2 id=vec2(k2,floor(y)),f=vec2(fract(vT.y*7.),fract(y))-.5;f+=(vec2(hs(id+5.),hs(id+9.))-.5)*.4;float rr=.14+.20*hs(id),d=length(f),fd=clamp(1.5-wA*60.,0.,1.),bb=step(.42,hs(id+3.))*fd*smoothstep(rr,rr-.07,d)*(.25+.75*smoothstep(rr-.20,rr-.03,d));
+   vec3 c2=c1*(.40+.62*nv*nv)*(1.-.22*uBt.x+.42*bt)*(.88+.14*sin(s*7.-uNow*2.));c2+=mix(c1,vec3(1.),.6)*bb*.8*nv;vec3 r3=reflect(-v,n);c2+=vec3(.9)*smoothstep(.93,.985,dot(r3,normalize(vec3(.25,.75,.62))))*.7;o=fin(c2*1.15,.22+.10*bt);return;`],
+  // its dancing lights: twenty-one columns of little blocks, the same either side of the middle; low and slow until the music is on, then in time with it
+  jeq: [62, `float i=abs(floor(vT.x)-10.),x=abs(fract(vT.x)-.5),y=vT.y*8.,r=floor(y),f=abs(fract(y)-.5),t=uNow,bt=exp(-uBt.y*3.6),h=.20+.09*sin(t*1.1+i*.55)+.06*sin(t*.7-i*.9),m=.24+.20*sin(t*5.3+i*1.3)*sin(t*3.1-i*.7)+.52*bt*(1.-i*.075)+.26*gn(vec2(i*3.1,t*5.));h=mix(h,m,uBt.x);float fw=clamp(1.3-wA*70.,0.,1.),w=mix(.8,smoothstep(.45,.38,x)*smoothstep(.40,.30,f),fw),a=smoothstep(r-.05,r+.05,h*8.-.35);vec3 c1=mix(CYA,VIO*1.4,smoothstep(0.,4.,r));c1=mix(c1,PNK,smoothstep(3.,6.5,r));o=fin(vec3(.005,.004,.009)+c1*w*(a*1.7+.045),.30*a*w);return;`],
+  // a record: black, its grooves catching each light in two bright fans (vT.x: how far out)
+  vinyl: [63, `vec3 T1=normalize(cross(n,p-JC)+1e-5);float g=vT.x,gr=.72+.28*gn(vec2(g*260.,3.)),bd=1.-.75*(smoothstep(.012,.004,abs(g-.55))+smoothstep(.012,.004,abs(g-.70))+smoothstep(.012,.004,abs(g-.84)));vec3 c1=vec3(.006,.005,.008);for(int i=0;i<4;i++){vec3 l=normalize(i==0?vec3(.55,.75,.6):i==1?vec3(-.55,.75,.6):i==2?vec3(0.,1.,.35):vec3(0.,-1.,.15)),h=normalize(l+v);float a=dot(T1,h);c1+=(i==0?PNK:i==1?PNK:i==2?AMB:CYA)*(i==3?.30:.62)*pow(max(1.-a*a,0.),90.)*gr*bd;}o=fin(c1+vec3(.05,.03,.05)*pow(1.-nv,3.),.04);return;`],
+  // the wall behind it: rays of light from the record's middle, swelling on each beat
+  jback: [64, `vec2 e=p.xy-JC.xy;float r=length(e),a=atan(abs(e.x),e.y),ry=pow(.5+.5*cos(a*24.),1.6),bt=uBt.x*exp(-uBt.y*3.2);vec3 c1=mix(AMB*1.1,PNK,smoothstep(.16,.36,r));c1=mix(c1,VIO*.8,smoothstep(.34,.52,r));o=fin(c1*(.16+.62*ry)*(.55+.60*bt+.10*sin(uNow*1.3))*exp(-r*1.5),.10*ry);return;`]
 });
+/* ---- BLOCK BEATS, the jukebox (24 Dec 2026, bitmap22: "the common room bar jukebox is missing - design a good new one"): this site's own design.
+   Black lacquer and brass, stepped like a tower either side; two arches of glass with light and bubbles running up them; in its window a record
+   standing up to face you, a sun of waiting records turning behind it and an arm that comes down from the top when the music starts; under it a
+   desk of keys, columns of light that keep the song's own time, a brass sunburst over plum velvet, and a gold bitcoin at its crown. Each side is
+   the other's mirror. ---- */
+const CR_JK = {Y: 1.24, Z: .40, B: .10};   // (its window's middle: how high over the floor, how far out from its back; how far its back stands off the wall, for the brass rail)
+function crBuildJ() {
+  const lo = coarse ? .6 : 1, N = n => Math.max(3, Math.round(n * lo)), KT = crKit(16), {K, face, frame, turn, tube} = KT, {surf, rbox} = GDX, TAU = 6.28319, GO = CR_GO, LAC = [.012, .007, .014], NERO = [.012, .011, .013], PLUM = [.085, .010, .070], VEL = [.050, .008, .060], PNK = [1., .16, .62], CYA = [.14, .82, 1.], IV = [.86, .80, .68], JX = CM.JB[0], FY = 1.82, {Y: AY, Z: AZ, B: BK} = CR_JK, V = v => gdVAO(v);
+  const J = p => [JX - p[0], FY + p[1], -(22.16 + BK + p[2])], v = [], rb = (x, y, z, sx, sy, sz, r, col, m, T = J) => rbox(v, T, x, y, z, sx, sy, sz, r, col, m, 0, coarse ? 1 : 2), o0 = J([0, 0, 0]), dir = n => { const q = J(n); return [q[0] - o0[0], q[1] - o0[1], q[2] - o0[2]]; };
+  const quad = (a, b, y0, y1, z, col, m, uv) => face(v, J([a, y0, z]), J([b, y0, z]), J([b, y1, z]), J([a, y1, z]), dir([0, 0, 1]), col, m, uv);
+  // ---- its foot: marble and lacquer in steps, a line of pink light let in between ----
+  rb(0, .045, .33, 1.40, .09, .70, .012, NERO, 1); rb(0, .094, .33, 1.385, .012, .685, .004, GO, 2); rb(0, .110, .325, 1.355, .022, .655, .003, PNK, 4); rb(0, .127, .33, 1.385, .012, .675, .004, GO, 2); rb(0, .148, .32, 1.36, .032, .64, .010, LAC, 11);
+  // ---- the arches: one outline, carried up one side, over and down the other ----
+  const na = N(40), ny = N(9), path = r0 => { const P = []; for (let i = 0; i < ny; i++) P.push([-1, 0, .16 + (AY - .16) * i / ny]); for (let i = 0; i <= na; i++) { const a = Math.PI * (1 - i / na); P.push([Math.cos(a), Math.sin(a), AY]); } for (let i = ny - 1; i >= 0; i--) P.push([1, 0, .16 + (AY - .16) * i / ny]); return P; }, PA = path();
+  const sweep = pr => { for (let k = 0; k + 1 < pr.length; k++) { const [r0, z0] = pr[k], [r1, z1, m, col] = pr[k + 1], l = Math.hypot(r1 - r0, z1 - z0) || 1, nr = -(z1 - z0) / l, nz = (r1 - r0) / l; for (let i = 0; i + 1 < PA.length; i++) { const A = PA[i], B = PA[i + 1], at = (q, r, z) => J([q[0] * r, q[2] + q[1] * r, z]), nn = q => dir([q[0] * nr, q[1] * nr, nz]), X = [at(A, r0, z0), at(B, r0, z0), at(B, r1, z1), at(A, r1, z1)], M = [nn(A), nn(B), nn(B), nn(A)]; const c = crs(sub(X[1], X[0]), sub(X[2], X[0])), f = dot(c, M[0]) + dot(c, M[1]) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]; for (const z of f) GDM.put(v, X[z], M[z], col || GO, 0, m, 0, 0); } } };
+  sweep([[.376, .19], [.376, .495, 11, LAC], [.376, .512, 2], [.384, .522, 2], [.394, .518, 2], [.398, .500, 2], [.399, .455, 11, LAC], [.447, .455, 11, LAC], [.448, .500, 11, LAC], [.452, .522, 2], [.460, .530, 2], [.468, .522, 2], [.472, .500, 2], [.473, .440, 11, LAC], [.533, .440, 11, LAC], [.534, .492, 11, LAC], [.538, .510, 2], [.546, .516, 2], [.554, .508, 2], [.558, .492, 2], [.574, .488, 11, LAC], [.590, .474, 11, LAC], [.598, .452, 11, LAC], [.600, .425, 11, LAC], [.600, .400, 11, LAC], [.606, .394, 2], [.606, .372, 2], [.600, .366, 2], [.600, 0, 11, LAC]]);
+  // the glass: how far up from its foot is the same on both sides, so the light meets at the top
+  const glass = (R, z, r, hue) => { const n = N(76), sg = N(14), len = (AY - .17) + Math.PI / 2 * R, at = t => { const s = Math.abs(t * 2 - 1), u = (1 - s) * len, sd = t < .5 ? -1 : 1; if (u < AY - .17) return [sd * R, .17 + u, sd, 0, u]; const a = (u - (AY - .17)) / R; return [sd * Math.cos(a) * R, AY + Math.sin(a) * R, sd * Math.cos(a), Math.sin(a), u]; }, pt = (i, k) => { const [x, y, nx, ny2, u] = at(i / (2 * n)), a = k / sg * TAU, c = Math.cos(a), s = Math.sin(a); return [J([x + nx * c * r, y + ny2 * c * r, z + s * r]), dir([nx * c, ny2 * c, s]), u, k / sg]; };
+    for (let i = 0; i < 2 * n; i++) for (let k = 0; k < sg; k++) { const Q = [pt(i, k), pt(i + 1, k), pt(i + 1, k + 1), pt(i, k + 1)], c = crs(sub(Q[1][0], Q[0][0]), sub(Q[2][0], Q[0][0])); for (const q of dot(c, Q[0][1]) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) GDM.put(v, Q[q][0], Q[q][1], [hue, 0, 0], 0, 61, Q[q][2], Q[q][3]); }
+    // held in brass: at its feet, and in rings along it
+    const ring = (x, y, nx, ny2, w) => { const U = p => J([x + nx * p[0] - ny2 * p[1], y + ny2 * p[0] + nx * p[1], z + p[2]]); turn(v, [[r + .001, -w], [r + .006, -w, 2], [r + .008, -w * .5, 2], [r + .008, w * .5, 2], [r + .006, w, 2], [r + .001, w, 2]], N(18), U); };
+    for (const s of [-1, 1]) { ring(s * R, .185, s, 0, .022); ring(s * R, .70, s, 0, .007); ring(s * R, AY, s, 0, .009); ring(s * Math.cos(.7854) * R, AY + Math.sin(.7854) * R, s * Math.cos(.7854), Math.sin(.7854), .007); } };
+  glass(.423, .490, .0205, .0); glass(.503, .484, .0265, .42);
+  // its shoulders: two steps of lacquer either side, capped in brass, a line of light up each
+  for (const s of [-1, 1]) { for (const [x, w, h, z] of [[.634, .066, 1.10, .40], [.682, .032, .80, .32]]) { rb(s * x, .16 + (h - .16) / 2, z / 2, w, h - .16, z, .006, LAC, 11); rb(s * x, h + .008, z / 2, w + .008, .016, z + .010, .004, GO, 2); rb(s * x, h + .022, z / 2, w - .012, .014, z - .012, .004, LAC, 11); rb(s * x, h + .033, z / 2, w - .010, .008, z - .010, .003, GO, 2); rb(s * x, .172, z / 2, w + .006, .018, z + .008, .004, GO, 2); }
+    tube(v, [[s * .634, .20, .404], [s * .634, .64, .404], [s * .634, 1.08, .404]], .0085, N(8), CYA, 4, J); for (const e of [-1, 1]) rb(s * .634 + e * .021, .64, .402, .006, .88, .008, .002, GO, 2); rb(s * .682, .48, .322, .006, .60, .008, .002, GO, 2);
+    for (let i = 0; i < 5; i++) rb(s * .601, .30 + i * .17, .20, .012, .008, .30, .002, GO, 2); }
+  // ---- its crown: rays of brass and light, a stepped keystone, a gold coin ----
+  for (const s of [-1, 1]) for (const [a, h, c, m] of [[.36, .150, GO, 2], [.45, .125, PNK, 4], [.54, .100, GO, 2], [.63, .078, PNK, 4], [.72, .056, GO, 2], [.81, .038, PNK, 4]]) { const x = Math.sin(a) * s, y = Math.cos(a), U = p => J([x * (.598 + p[1]) + y * p[0], AY + y * (.598 + p[1]) - x * p[0], .30 + p[2]]); rbox(v, U, 0, h / 2, 0, .020, h, .13, .005, c, m, 0, 1); }
+  rb(0, 1.895, .27, .36, .15, .40, .014, LAC, 11); rb(0, 1.976, .27, .372, .012, .412, .004, GO, 2); rb(0, 1.998, .27, .25, .034, .34, .010, LAC, 11); rb(0, 2.019, .27, .262, .010, .352, .004, GO, 2); rb(0, 2.038, .27, .14, .030, .26, .010, LAC, 11); rb(0, 2.057, .27, .150, .010, .270, .004, GO, 2); K.ball(v, ...J([0, 2.078, .27]), .020, .020, .020, 0xffcb73, 2, 2);
+  for (const s of [-1, 1]) for (const x of [.125, .152]) rb(s * x, 1.90, .472, .008, .125, .008, .002, GO, 2);
+  const coin = (x, y, z, R, T = J, fld = [.010, .008, .012], ink = GO, im = 2) => { const U = p => T([x + p[0], y - p[2], z + p[1]]); turn(v, [[R * 1.18, -.02], [R * 1.18, .006, 11, LAC], [R * 1.12, .014, 2], [R * 1.05, .010, 2]], N(44), U); turn(v, [[R * 1.05, .010], [R * 1.045, .016, 4, PNK], [R * 1.01, .016, 4, PNK], [R, .010, 4, PNK]], N(44), U); turn(v, [[R, .008], [R, .020, 2], [R * .96, .026, 2], [R * .88, .026, 2], [R * .85, .019, 2]], N(44), U); turn(v, [[R * .86, .0192], [0, .0192, 11, fld]], N(44), U); for (let i = 0; i < N(36); i++) { const a = i / N(36) * TAU; K.ball(v, ...U([Math.cos(a) * R * .92, .026, Math.sin(a) * R * .92]), R * .022, R * .022, R * .022, 0xffcb73, 2, 1); }
+    const W = R * 1.12, G = p => T([x + p[0] * W, y + p[1] * W, z + .022 + p[2] * W * .7]), t = .062, B = (cx, cy, r) => Array.from({length: 9}, (_, i) => { const a = 1.5708 - i / 8 * 3.14159; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0]; });
+    for (const P of [[[-.20, -.38, 0], [-.20, 0, 0], [-.20, .38, 0]], [[-.34, .38, 0], [-.14, .38, 0], ...B(.06, .195, .185), [-.10, .01, 0], [-.20, .01, 0]], [[-.20, .01, 0], [-.02, .01, 0], ...B(.10, -.185, .195), [-.14, -.38, 0], [-.34, -.38, 0]], [[-.10, .38, 0], [-.10, .46, 0], [-.10, .54, 0]], [[.05, .38, 0], [.05, .46, 0], [.05, .54, 0]], [[-.10, -.38, 0], [-.10, -.46, 0], [-.10, -.54, 0]], [[.05, -.38, 0], [.05, -.46, 0], [.05, -.54, 0]]]) { tube.k = 2; tube(v, P, t, N(8), ink, im, G); tube.k = 4; } };
+  coin(0, 1.895, .474, .076);
+  // ---- its window: rays of light on the wall behind, a brass sill ----
+  { const Z = .20, n = N(30), R = .378; for (let i = 0; i < n; i++) { const a = Math.PI * i / n, b = Math.PI * (i + 1) / n; for (const q of [[0, 0], [Math.cos(a) * R, Math.sin(a) * R], [Math.cos(b) * R, Math.sin(b) * R]]) GDM.put(v, J([q[0], AY + q[1], Z]), dir([0, 0, 1]), [1, 1, 1], 0, 64); } quad(-R, R, .84, AY, Z, [1, 1, 1], 64); }
+  rb(0, .903, .345, .752, .018, .29, .005, LAC, 11); rb(0, .9125, .478, .752, .006, .012, .002, GO, 2); rb(0, .9125, .215, .752, .006, .012, .002, GO, 2);
+  turn(v, [[.030, .20 - AZ], [.030, -.05, 2], [.045, -.045, 2], [.045, -.020, 2], [.020, -.015, 55, [.88, .89, .92]], [.020, -.006, 55, [.88, .89, .92]]], N(24), p => J([p[0], AY - p[2], AZ + p[1]]));
+  // ---- the desk: the song's name under glass, a row of keys ----
+  { const y0 = .765, z0 = .612, y1 = .900, z1 = .470, L = Math.hypot(y1 - y0, z0 - z1), cy = (y1 - y0) / L, cz = (z0 - z1) / L, D = p => J([p[0], y0 + p[1] * cy + p[2] * cz, z0 - p[1] * cz + p[2] * cy]), X = .374; face(v, D([-X, 0, 0]), D([X, 0, 0]), D([X, L, 0]), D([-X, L, 0]), dir([0, cz, cy]), LAC, 11);
+    for (const s of [-1, 1]) face(v, J([s * X, .715, .45]), J([s * X, .735, z0]), J([s * X, y0, z0]), J([s * X, y1, z1]), dir([s, 0, 0]), LAC, 11); face(v, J([-X, .735, z0]), J([X, .735, z0]), J([X, y0, z0]), J([-X, y0, z0]), dir([0, 0, 1]), LAC, 11); face(v, J([-X, .735, z0]), J([X, .735, z0]), J([X, .715, .45]), J([-X, .715, .45]), dir([0, -1, 0]), LAC, 11); rb(0, y0 - .004, z0, X * 2 + .012, .016, .016, .005, GO, 2); rb(0, .737, z0 - .001, X * 2 + .010, .008, .012, .003, GO, 2); 
+    frame(v, D, -.300, .300, .112, .172, [[0, .001, 2], [0, .008, 2], [.006, .012, 2], [.013, .008, 2], [.016, 0, 2]]); face(v, D([-.300, .112, .001]), D([.300, .112, .001]), D([.300, .172, .001]), D([-.300, .172, .001]), dir([0, cz, cy]), [.006, .005, .008], 11);
+    for (let i = 0; i < 21; i++) { const x = (i - 10) * .0335, c = i === 10 ? [1, .52, .08] : i % 2 ? IV : PNK, m = i === 10 || i % 2 === 0 ? 4 : 9; rbox(v, D, x, .054, .008, .0265, .062, .020, .005, c.map(q => q * (m === 4 ? .8 : 1)), m, 0, 1); rbox(v, D, x, .054, .002, .0305, .068, .008, .002, GO, 2, 0, 1); }
+    for (const s of [-1, 1]) K.ball(v, ...D([s * .340, .142, .004]), .013, .013, .013, 0xffcb73, 2, 2); }
+  // ---- its front: the dancing lights, then the brass sunburst ----
+  quad(-.376, .376, .16, .90, .452, LAC, 11);
+  rb(0, .645, .50, .752, .150, .150, .010, LAC, 11); rb(0, .570, .50, .758, .010, .156, .004, GO, 2); quad(-.350, .350, .592, .698, .5765, [1, 1, 1], 62, [[0, 0], [21, 0], [21, 1], [0, 1]]); frame(v, J, -.350, .350, .592, .698, [[0, .5755, 2], [0, .582, 2], [.005, .586, 2], [.011, .582, 2], [.014, .5745, 2]]);
+  { const X = .352, Y0 = .180, Y1 = .545, cy = (Y0 + Y1) / 2, H = (Y1 - Y0) / 2; quad(-X, X, Y0, Y1, .458, PLUM, 17); frame(v, J, -X, X, Y0, Y1, [[0, .456, 2], [0, .482, 2], [.006, .490, 2], [.013, .482, 2], [.017, .454, 2]]);
+    const n = 44; for (let i = 0; i < n; i++) { const a = (i + .5) / n * TAU, c = Math.cos(a), s = Math.sin(a), k = Math.min(X / Math.max(Math.abs(c), 1e-4), H / Math.max(Math.abs(s), 1e-4)) - .002, r0 = .105, U = p => J([c * (r0 + p[1]) - s * p[0], cy + s * (r0 + p[1]) + c * p[0], .468 + p[2]]); if (k > r0) rbox(v, U, 0, (k - r0) / 2, 0, i % 2 ? .0065 : .010, k - r0, .012, .002, GO, 2, 0, 1); }
+    for (const r of [.150, .186]) K.torus(v, r, .0045, N(48), 5, 0xffcb73, 2, p => J([p[0], cy - p[2], .474 + p[1]])); coin(0, cy, .470, .092); }
+  // ---- what moves: the record, the sun of records behind it, the arm ----
+  const box = [JX - .75, 1.8, 22.1, JX + .75, 4.0, 23.1], yc = FY + AY, zc = -(22.16 + BK + AZ), R0 = (z = 0) => mT(JX, yc, zc - z), rec = [], sun = [], arm = [], F = p => [-p[0], p[1], -p[2]];   // (each about its own middle, facing the room)
+  const disc = (o, R, th, T, lab, sg, big) => { const U = s => p => T([p[0], s * p[2], s * p[1]]), n = N(sg); for (const s of big ? [1] : [-1, 1]) { const W = U(s); for (let i = 0; i < n; i++) { const a = i / n * TAU, b = (i + 1) / n * TAU, P = (r, t) => W([Math.cos(t) * r, th / 2, Math.sin(t) * r]), nn = (() => { const q = W([0, 1, 0]), z = W([0, 0, 0]); return [q[0] - z[0], q[1] - z[1], q[2] - z[2]]; })(); const q4 = [P(R * .34, a), P(R, a), P(R, b), P(R * .34, b)], u4 = [.34, 1, 1, .34], c = crs(sub(q4[1], q4[0]), sub(q4[2], q4[0])); for (const z of dot(c, nn) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) GDM.put(o, q4[z], nn, [1, 1, 1], 0, big ? 63 : 11, u4[z], 0); }
+      if (!big) for (let i = o.length - n * 6 * 13; i < o.length; i += 13) { o[i + 6] = .008; o[i + 7] = .007; o[i + 8] = .010; } turn(o, [[R * .34, th / 2], [R * .34, th / 2 + .001, lab[1], lab[0]], [0, th / 2 + .001, lab[1], lab[0]]], n, W); } turn(o, [[R, -th / 2], [R, th / 2, 11, [.012, .010, .014]]], n, U(1)); };
+  disc(rec, .212, .006, F, [GO, 2], 56, true); { const v0 = v.length; coin(0, 0, .002, .060, p => p, [.92, .30, .012], [.96, .90, .78], 11); const part = v.splice(v0); for (let i = 0; i < part.length; i += 13) { part[i] *= -1; part[i + 2] *= -1; part[i + 3] *= -1; part[i + 5] *= -1; } for (const x of part) rec.push(x); }
+  { const C = [[1., .36, .04], [.9, .05, .38], [.05, .55, .85], [1., .36, .04], [.42, .10, .85]], n = 40; for (let i = 0; i < n; i++) { const a = i / n * TAU, c = Math.cos(a), s = Math.sin(a), j = i % 20, k = Math.min(j, 20 - j); disc(sun, .060, .0045, F2(c, s, .296), [C[k % 5], 9], 18, false); } function F2(c, s, r) { return p => F([c * (r + p[0]) - s * p[2], s * (r + p[0]) + c * p[2], p[1]]); }
+    for (const r of [.228, .364]) K.torus(sun, r, .0045, N(56), 6, 0xffcb73, 2, p => F([p[0], -p[2], p[1]])); }
+  { const A = p => F(p); tube(arm, [[0, .372, .02], [0, .335, .035], [0, .26, .034], [0, .165, .022]], .0065, N(8), [.88, .89, .92], 55, A); rbox(arm, A, 0, .150, .017, .030, .046, .018, .005, LAC, 11, 0, 2); rbox(arm, A, 0, .150, .027, .022, .036, .004, .002, GO, 2, 0, 1); rbox(arm, A, 0, .128, .010, .004, .010, .012, .001, GO, 2, 0, 1); turn(arm, [[.022, -.03], [.024, -.02, 2], [.024, .02, 2], [.016, .028, 2], [0, .030, 2]], N(18), p => A([p[0], .350 - p[2], .02 + p[1]])); }
+  const sm = x => x * x * (3 - 2 * x);
+  return {pad: (d => d)([JX, 22.60, .80, .46]), items: [[V(v), box], [V(sun), box, t => mM(R0(-.10), mZ(-(cmBt[2] * .5 + t * TAU / 180)))], [V(rec), box, () => mM(R0(), mZ(cmBt[2] * 8))], [V(arm), box, () => mM(R0(), mT(0, .055 * (1 - sm(crCl(cmBt[1], 0, 1))), 0), mX(.10 * (1 - sm(crCl(cmBt[1], 0, 1)))))]]};
+}
 function* crBuildB() {
   const lo = coarse ? .62 : 1, N = n => Math.max(3, Math.round(n * lo)), KT = crKit(16), {K, S, face, mould, frame, sq, turn, tube, acan, rose} = KT, {rb} = S, {surf, rbox} = GDX, TAU = 6.28319, GO = CR_GO, W = CR_W, NERO = [.012, .011, .013], LAC = [.012, .007, .014], PLUM = [.040, .008, .034], VEL = [.050, .008, .060], OX = [.20, .012, .050], WN = [.115, .046, .018], STEEL = [.62, .66, .74], FY = 1.82, HC = 8.22, PNK = [1., .16, .62], CYA = [.14, .82, 1.], VIO = [.56, .26, 1.];
   const X0 = -41.84, X1 = -24.16, D0 = 22.16, D1 = 47.84, wa = [], bk = [], fu = [], gl2 = [], dk = []; let v = wa;
@@ -27159,7 +27237,8 @@ function* crBuildB() {
     // the taps: a brass tower, three handles in the colours they always had
     { const T = p => [CM.TAP[0] + p[2], 2.966 + p[1], -CM.TAP[1] - p[0]], TB2 = (x, y, z, sx, sy, sz, r2, col, m) => { const q = T([x, y, z]); rb(v, q[0], q[1], q[2], sz, sy, sx, r2, col, m); }; TB2(0, .012, .04, .58, .024, .22, .008, GO, 2); TB2(0, .026, .06, .50, .006, .14, .002, [.05, .05, .055], 20); for (let i = 0; i < 9; i++) TB2(-.22 + i * .055, .031, .06, .012, .004, .13, .001, GO, 2);
       turn(v, [[.075, .02], [.078, .035, 2], [.055, .05, 2], [.042, .08, 2], [.050, .16, 2], [.040, .24, 2], [.034, .34, 2], [.046, .39, 2], [.052, .42, 2]], N(24), T); { const s0 = v.length; surf(v, (u, t) => { const a = -u * TAU, x = (t - .5) * .54, e = Math.abs(x) > .25 ? .8 : 1; return T([x, .455 + Math.cos(a) * .042 * e, Math.sin(a) * .042 * e]); }, N(18), 8, GO, 2); } for (const s of [-1, 1]) K.ball(v, ...T([s * .275, .455, 0]), .038, .038, .038, 0xffcb73, 2, 2);
-      for (const [x, c] of [[-.18, [.95, .26, .015]], [0, [.95, .55, .06]], [.18, [.62, .02, .04]]]) { tube(v, [T([x, .455, .03]), T([x, .45, .075]), T([x, .41, .085]), T([x, .36, .085])], .013, 8, GO, 2); turn(v, [[.022, .49], [.024, .50, 2], [.016, .515, 2]], N(14), p => T([x + p[0], p[1], .01 + p[2]])); K.vase(v, [[.016, 0], [.020, .02], [.027, .10], [.029, .16], [.022, .20], [.004, .215]], N(16), N(14), c, 11, p => T([x + p[0], .515 + p[1], .01 + p[2]])); K.torus(v, .0285, .003, N(16), 4, 0xffcb73, 2, p => T([x + p[0], .515 + .155 + p[1], .01 + p[2]])); } }
+      for (const [x, c] of [[-.18, [.95, .26, .015]], [0, [.95, .55, .06]], [.18, [.62, .02, .04]]]) { tube(v, [T([x, .455, .03]), T([x, .45, .075]), T([x, .41, .085]), T([x, .36, .085])], .013, 8, GO, 2); turn(v, [[.022, .49], [.024, .50, 2], [.016, .515, 2]], N(14), p => T([x + p[0], p[1], .01 + p[2]])); if (!x) continue;   // (the middle one's handle moves: the barman pulls it, see crBotBar)
+        K.vase(v, [[.016, 0], [.020, .02], [.027, .10], [.029, .16], [.022, .20], [.004, .215]], N(16), N(14), c, 11, p => T([x + p[0], .515 + p[1], .01 + p[2]])); K.torus(v, .0285, .003, N(16), 4, 0xffcb73, 2, p => T([x + p[0], .515 + .155 + p[1], .01 + p[2]])); } }
     // the lamps over it: brass domes, white inside
     for (const d of [29, 35, 41]) { const T = p => [-39.6 + p[0], 4.76 + p[1], -d + p[2]]; tube(v, [T([0, .34, 0]), T([0, 1.6, 0]), T([0, HC - 4.76, 0])], .009, 6, GO, 2); turn(v, [[.0, .36], [.035, .355, 2], [.04, .30, 2], [.06, .27, 2], [.16, .20, 2], [.225, .10, 2], [.245, .0, 2], [.235, -.012, 2], [.225, .0, 9, [.9, .84, .7]], [.15, .16, 9, [.9, .84, .7]], [.0, .22, 9, [.9, .84, .7]]], N(32), T); K.ball(v, ...T([0, .07, 0]), .075, .075, .075, 0xfff0d2, 4, 2); turn(v, [[.03, HC - 4.76 - .06], [.07, HC - 4.76 - .03, 2], [.08, HC - 4.76, 2]], N(18), T); }
     for (let d = 27; d <= 43; d += 2) { const T = p => [-38.35 + p[0], FY - .02 + p[1], -d + p[2]]; turn(v, [[.225, .02], [.225, .035, 2], [.20, .048, 2], [.06, .075, 2], [.035, .12, 2], [.028, .20, 2], [.028, .60, 2], [.045, .66, 2], [.10, .69, 2], [.17, .70, 2]], N(24), T); K.torus(v, .15, .012, N(24), 6, 0xffcb73, 2, p => T([p[0], .33 + p[1], p[2]])); for (let i = 0; i < 3; i++) { const a = i * 2.0944; tube(v, [T([0, .33, 0]), T([Math.cos(a) * .15, .33, Math.sin(a) * .15])], .008, 5, GO, 2); } turn(v, [[.185, .695], [.205, .705, 2], [.205, .722, 2], [.195, .73, 2]], N(26), T); { const s0 = v.length; surf(v, (u, t) => { const a = -u * TAU, e = t * 1.5708, rr = .200 * Math.max(0, Math.cos(e)) ** .55; return T([Math.cos(a) * rr, .728 + Math.sin(e) * .078, Math.sin(a) * rr]); }, N(26), N(7), OX, 16); for (let i = s0; i < v.length; i += 13) { v[i + 11] = (v[i] + 38.35) * 1.0 + 20 * .215; v[i + 12] = (v[i + 2] + d) * 1.0 + 10 * .20; } } K.ball(v, ...T([0, .802, 0]), .014, .007, .014, 0xffcb73, 2, 1); } }
@@ -27191,9 +27270,10 @@ function* crBuildB() {
   for (const [k, x, dd, y, w, h, fx, fd] of CM_PICS) { if (CR_PIC[k] !== 4) continue; const T = p => fd ? [x + p[0], y + p[1], -(dd + fd * (p[2] + .02))] : [x + fx * (p[2] + .02), y + p[1], -(dd + p[0])], X = w / 2, Y = h / 2; frame(v, T, -X, X, -Y, Y, [[-.004, .004, 2], [-.004, .022, 2], [.006, .028, 2], [.014, .022, 2], [.018, .030, 11, LAC], [.075, .045, 11, LAC], [.080, .050, 2], [.092, .054, 2], [.102, .046, 2], [.106, -.05, 2]]); const lw = Math.min(.6, w * .3), ty = Y + .20; for (const s of [-1, 1]) tube(v, [[s * lw * .6, Y + .09, .03], [s * lw * .6, Y + .16, .08], [s * lw * .6, ty + .02, .18], [s * lw * .6, ty + .012, .24]], .007, 6, GO, 2, T); surf(v, (u, t) => { const q = -.35 + u * 3.7; return T([-lw + 2 * lw * t, ty + Math.sin(q) * .026, .25 + Math.cos(q) * .026]); }, 10, 1, GO, 2); face(v, ...[[-lw, .23], [lw, .23], [lw, .27], [-lw, .27]].map(p => T([p[0], ty - .006, p[1]])), [0, -1, 0], [1., .86, .62], 4); }
   // the jukebox's name plate in its frame
   frame(v, p => wN(CM.JB[0] + p[0], 4.35 + p[1], p[2]), -.86, .86, -.225, .225, [[0, .01, 2], [0, .035, 2], [.012, .042, 2], [.026, .035, 2], [.032, .01, 2]]);
-  { const pad = (x, d, hx, hd, k, p = 8) => { const n = 24, y = FY + .004, F = t => { const a = t / n * TAU, c = Math.cos(a), s = Math.sin(a), q = Math.pow(Math.pow(Math.abs(c), p) + Math.pow(Math.abs(s), p), -1 / p); return [x + c * q * hx, y, -(d + s * q * hd)]; }; for (let i = 0; i < n; i++) { GDM.put(dk, [x, y, -d], [0, 1, 0], [k, 0, 0], 0, 10); GDM.put(dk, F(i + 1), [0, 1, 0], [0, 0, 0], 0, 10); GDM.put(dk, F(i), [0, 1, 0], [0, 0, 0], 0, 10); } }; pad(-31.5, 31, 1.7, 1.1, .8); for (let d = 27; d <= 43; d += 2) pad(-38.35, d, .34, .34, .9, 2); for (const [x, d] of [[-35, 39.5], [-28.5, 41.5], [-27, 30]]) pad(x, d, .42, .42, .9, 2); for (const x of [-36, -31, -26.5]) pad(x, 46.3, .5, .5, .9, 2); for (const x of [-27.5, -26]) pad(x, 22.7, .9, .6, .9); }
-  yield; const V = v => gdVAO(v), it = [[V(fu), [X0, 1.8, 22.1, X1, 8.3, D1]]]; yield; it.push([V(bk), [X0, 1.8, 25.3, -40.7, 7.4, 44.7]]); yield; it.push([V(wa), [-42, 1.8, 22, -23.8, 8.3, 48], null, true]);
-  return {t: {}, dk: V(dk), items: it};
+  { const pad = (x, d, hx, hd, k, p = 8) => { const n = 24, y = FY + .004, F = t => { const a = t / n * TAU, c = Math.cos(a), s = Math.sin(a), q = Math.pow(Math.pow(Math.abs(c), p) + Math.pow(Math.abs(s), p), -1 / p); return [x + c * q * hx, y, -(d + s * q * hd)]; }; for (let i = 0; i < n; i++) { GDM.put(dk, [x, y, -d], [0, 1, 0], [k, 0, 0], 0, 10); GDM.put(dk, F(i + 1), [0, 1, 0], [0, 0, 0], 0, 10); GDM.put(dk, F(i), [0, 1, 0], [0, 0, 0], 0, 10); } }; pad(-31.5, 31, 1.7, 1.1, .8); for (let d = 27; d <= 43; d += 2) pad(-38.35, d, .34, .34, .9, 2); for (const [x, d] of [[-35, 39.5], [-28.5, 41.5], [-27, 30]]) pad(x, d, .42, .42, .9, 2); for (const x of [-36, -31, -26.5]) pad(x, 46.3, .5, .5, .9, 2); for (const x of [-27.5, -26]) pad(x, 22.7, .9, .6, .9); pad(CM.JB[0], 22.58, .95, .60, .9); }
+  yield; const JK = crBuildJ();
+  yield; const V = v => gdVAO(v), it = [[V(fu), [X0, 1.8, 22.1, X1, 8.3, D1]], ...JK.items]; yield; it.push([V(bk), [X0, 1.8, 25.3, -40.7, 7.4, 44.7]]); yield; it.push([V(wa), [-42, 1.8, 22, -23.8, 8.3, 48], null, true]);
+  return {t: {}, dk: V(dk), items: it, bk: it.find(q => q[1][3] === -40.7)[0]};
 }
 // the picture the bar's polished floor, counter and ceiling show: the wall of bottles, drawn once from straight in front with the bar's own light, and its signs beside it
 function crBarPic(o) {
@@ -27533,7 +27613,10 @@ function crBK() {
 }
 const crBt = {el: [0, 0, 0], tn: 0, bk: true, z0: 0};   // (this picture's eye, in the rooms' own frame; its moment; which way the rooms lie)
 const crSm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, crMx = (a, b, f) => a + (b - a) * f, crCl = (x, a, b) => Math.max(a, Math.min(b, x));
-/* ---- the BARKEEP: glides along its rail, wipes, shakes, watches you; pulls the tap when a pint is poured ---- */
+/* ---- the BARKEEP: glides along its rail, wipes, shakes, watches you. When you ask for a pint (24 Dec 2026, bitmap22: "and the bar man doesnt pour
+   the pint") it glides to the tap, leaves its cloth on the counter, swaps the shaker for a glass from under the bar, leans in and holds the glass
+   under the spout, pulls the handle while the beer runs, then lifts the glass over to you and goes back to what it was doing ---- */
+const CR_PT = {t: 1.56, f: 1.34, e: 3.5};   // (its pour, in seconds from your asking: the beer starts, how long it runs, the glass is yours)
 function* crBotBar() {
   const B = crBK(), {AX, SX, tn, rb, tb, ring, ball, body, surf, N, TAU, cs, sn} = B, {CHR, STL, BRS, DBR, COP, RUB, LAQ, WHT, RED, PNK, CYN, GLD} = CRX, PLM = [.115, .016, .090], it = [], V = v => gdVAO(v);
   const v0 = B.v = [];
@@ -27543,6 +27626,7 @@ function* crBotBar() {
   tn([[.130, .245], [.130, .262, 2], [.100, .272, 2], [.084, .30, 2], [.072, .32, 55, CHR], [.070, .46, 55, CHR]], 28); { const pr = [[.070, .46]]; for (let i = 1; i <= 56; i++) pr.push([.084 + .013 * cs(i / 56 * TAU * 7), .46 + i / 56 * .34, 57, RUB]); tn(pr, 26); } tn([[.070, .80], [.070, .90, 55, CHR], [.090, .92, 2], [.100, .935, 2]], 26);
   tn([[0, .93], [.130, .932, 55, CHR], [.160, .945, 55, CHR], [.205, .965, 11, LAQ], [.240, .990, 11, LAQ], [.250, 1.005, 2], [.256, 1.012, 2], [.252, 1.020, 2]], 40); ring(.250, .011, PNK, 4, p => [p[0], p[1] + 1.032, p[2]], 48, 8); tn([[.252, 1.044], [.256, 1.052, 2], [.246, 1.060, 2], [.205, 1.085, 11, LAQ], [.170, 1.095, 11, LAQ]], 40);
   // its body: lacquer, a quilted plum waistcoat over a white shirt, piped in light
+  const v0b = B.v = [];
   const T = body([[1.07, .165, .128], [1.14, .188, .140], [1.28, .232, .160], [1.42, .288, .180], [1.55, .318, .188], [1.65, .312, .176], [1.705, .262, .148], [1.74, .165, .112], [1.755, .085, .078]], 2.7), F = 1.5708, inn = y => .055 + .60 * Math.pow(Math.max(0, (y - 1.37) / .35), 1.15), Yt = 1.715;
   T.all(56, 26, LAQ, 11); T.patch(F - .72, F + .72, 1.30, Yt + .015, .0055, 34, coarse ? 44 : 22, WHT, 35); for (const s of [-1, 1]) { const y = t => 1.085 + (Yt - 1.085) * t; T.patch(t => F + s * inn(y(t)), F + s * 1.18, 1.085, Yt, .009, 14, 26, PLM, 16, undefined, p => [p[0] * 1.9 + 8.6, p[1] * 1.9]);
     tb(Array.from({length: 12}, (_, i) => { const q = 1.36 + i / 11 * (Yt - 1.36); return T.P(F + s * inn(q), q, .013); }), .0062, 7, PNK, 4); tb([1.085, 1.18, 1.27, 1.36].map(q => T.P(F + s * inn(q), q, .011)), .0034, 6, BRS, 2); tb(Array.from({length: 10}, (_, i) => { const q = 1.085 + i / 9 * (Yt - 1.085); return T.P(F + s * 1.18, q, .010); }), .0045, 6, BRS, 2);
@@ -27574,21 +27658,50 @@ function* crBotBar() {
   // ---- an arm: from the shoulder, along x ----
   const v2 = B.v = []; { const A = SX(0, 0, 0); ball(0, 0, 0, .058, CHR, 55); tn([[.032, .03], [.032, .066, 55, CHR], [.052, .078, 2], [.058, .092, 2], [.0615, .105, 11, LAQ], [.068, .16, 11, LAQ], [.067, .26, 11, LAQ], [.057, .38, 11, LAQ], [.050, .435, 11, LAQ], [.055, .445, 2], [.055, .458, 2], [.044, .466, 2], [.036, .47, 55, CHR], [.034, .56, 55, CHR]], 28, A); ring(.0355, .0085, PNK, 4, p => A([p[0], p[1] + .505, p[2]]), 26, 7); for (const x of [.13, .30]) ring(x < .2 ? .0665 : .0655, .003, BRS, 2, p => A([p[0], p[1] + x, p[2]]), 30, 5); ball(.6, 0, 0, .050, CHR, 55); tn([[0, -.056], [.032, -.056, 2], [.043, -.048, 2], [.045, -.040, 2], [.045, .040, 11, LAQ], [.043, .048, 2], [.032, .056, 2], [0, .056, 2]], 24, AX(.6, 0, 0)); }
   const fore = () => { const A = SX(0, 0, 0); tn([[.030, .035], [.030, .060, 55, CHR], [.048, .072, 2], [.054, .086, 2], [.058, .10, 11, LAQ], [.060, .16, 11, LAQ], [.053, .27, 11, LAQ], [.048, .325, 11, LAQ]], 26, A); tn([[.047, .320], [.060, .326, 35, WHT], [.063, .345, 35, WHT], [.063, .392, 35, WHT], [.058, .398, 35, WHT], [.036, .396, 35, WHT]], 26, A); ball(.362, 0, .063, .009, BRS, 2, undefined, 10); tn([[.030, .39], [.030, .455, 55, CHR]], 20, A); ring(.0315, .0075, CYN, 4, p => A([p[0], p[1] + .425, p[2]]), 24, 7); ball(.468, 0, 0, .037, CHR, 55); };
-  const v3 = B.v = []; { fore(); const A = SX(0, 0, 0); tn([[.030, .485], [.047, .497, 11, LAQ], [.052, .515, 11, LAQ], [.050, .535, 2], [.044, .542, 2]], 24, A); for (const a of [-1.15, -.40, .40, 1.15, 3.1416]) { const c = cs(a), s = sn(a), t = a > 3; tb([[.515, .040], [.545, .070], [.60, .074], [.645, .068], [t ? .66 : .685, .0575]].map(([x, r]) => [x, s * r, c * r]), q => .0135 - .003 * q, 9, CHR, 55); ball(t ? .662 : .688, s * .0565, c * .0565, .0105, RUB, 57, undefined, 10); ball(.548, s * .070, c * .070, .0155, BRS, 2, undefined, 10); }
+  const vF = B.v = []; fore();
+  const v3 = B.v = []; { const A = SX(0, 0, 0); tn([[.030, .485], [.047, .497, 11, LAQ], [.052, .515, 11, LAQ], [.050, .535, 2], [.044, .542, 2]], 24, A); for (const a of [-1.15, -.40, .40, 1.15, 3.1416]) { const c = cs(a), s = sn(a), t = a > 3; tb([[.515, .040], [.545, .070], [.60, .074], [.645, .068], [t ? .66 : .685, .0575]].map(([x, r]) => [x, s * r, c * r]), q => .0135 - .003 * q, 9, CHR, 55); ball(t ? .662 : .688, s * .0565, c * .0565, .0105, RUB, 57, undefined, 10); ball(.548, s * .070, c * .070, .0155, BRS, 2, undefined, 10); }
     tn([[0, .545], [.040, .545, 55, CHR], [.046, .556, 55, CHR], [.052, .66, 55, CHR], [.0555, .735, 55, CHR], [.0575, .738, 2], [.0575, .748, 2], [.054, .752, 55, CHR], [.050, .785, 55, CHR], [.036, .812, 55, CHR], [.0315, .818, 2], [.0315, .824, 2], [.030, .855, 55, CHR], [.024, .868, 55, CHR], [0, .872, 55, CHR]], 34, A); }   // its shaker
-  const v4 = B.v = []; { fore(); rb(.530, -.004, 0, .085, .036, .088, .016, LAQ, 11); rb(.530, .015, 0, .055, .006, .060, .003, BRS, 2); [-.036, -.012, .012, .036].forEach((z, i) => { const L = [.94, 1, .97, .86][i]; tb([[.56, 0, z], [.56 + .045 * L, .011, z * 1.08], [.56 + .095 * L, .004, z * 1.12], [.56 + .130 * L, -.024, z * 1.14]], t => .0125 - .0025 * t, 9, CHR, 55); ball(.56 + .046 * L, .010, z * 1.08, .0138, BRS, 2, undefined, 10); ball(.56 + .131 * L, -.026, z * 1.14, .0105, RUB, 57, undefined, 10); }); tb([[.515, -.006, .036], [.545, -.010, .066], [.590, -.020, .078], [.622, -.034, .068]], t => .0135 - .003 * t, 9, CHR, 55); ball(.624, -.036, .067, .0105, RUB, 57, undefined, 10);
+  // a hand (either of them): a palm, four fingers in two joints, a thumb under them; it opens flat to wipe and closes round what it holds
+  const vP = B.v = []; rb(.530, -.004, 0, .085, .036, .088, .016, LAQ, 11); rb(.530, .015, 0, .055, .006, .060, .003, BRS, 2); rb(.530, -.0215, 0, .060, .004, .066, .002, RUB, 57); tn([[.030, .455], [.034, .470, 2], [.034, .482, 2], [.028, .490, 2]], 20, SX(0, 0, 0));
+  const ZF = [-.036, -.012, .012, .036], vA = B.v = []; ZF.forEach((z, i) => { const L = i % 3 ? 1 : .95; tb([[0, 0, z], [.030 * L, .003, z], [.060, 0, z]], .0112, 9, CHR, 55); ball(0, .001, z, .0132, BRS, 2, undefined, 10); });
+  const vB = B.v = []; ZF.forEach((z, i) => { const L = i % 3 ? 1 : .88; ball(0, .001, z, .0125, BRS, 2, undefined, 10); tb([[0, 0, z], [.026 * L, .002, z], [.050 * L, -.001, z]], t => .0112 - .0022 * t, 9, CHR, 55); ball(.051 * L, -.001, z, .0100, RUB, 57, undefined, 10); });
+  const vT = B.v = []; ball(0, 0, 0, .0165, BRS, 2, undefined, 12); tb([[0, 0, 0], [.028, .001, 0], [.054, 0, 0]], t => .0140 - .0022 * t, 10, CHR, 55); ball(.056, 0, 0, .0125, RUB, 57, undefined, 12);
+  const v4 = B.v = []; {
     // its cloth: folded twice, soft at the edges, a stripe near the hem
     const cl = (x0, x1, z0, z1, y, h, k, col) => surf(B.v, (u, t) => { const a = u * TAU, c = Math.sign(cs(a)) * Math.pow(Math.abs(cs(a)), .35), s = sn(a), x = x0 + (x1 - x0) * t, z = (z0 + z1) / 2 + c * (z1 - z0) / 2 * (1 - .03 * sn(t * 17 + k)), e = Math.pow(Math.min(1, Math.min(t, 1 - t) * 14 + .15), .5); return [x + .006 * sn(z * 60 + k), y + s * h * e + .0055 * sn(x * 38 + z * 21 + k) + .004 * sn(z * 55 - x * 19) - .020 * Math.pow(Math.max(0, Math.abs(z) - .09) / .05, 2), z]; }, N(34), N(18), col, 17);
     cl(.565, .775, -.128, .122, -.052, .0085, 1, WHT); cl(.585, .800, -.112, .132, -.068, .0075, 4, WHT.map(x => x * .93)); cl(.752, .764, -.131, .125, -.0515, .0092, 1, [.10, .22, .55]); cl(.738, .745, -.131, .125, -.0515, .0092, 1, RED); }
   yield;
   // ---- its rail ----
   const v5 = B.v = []; for (const s of [-1, 1]) { rb(0, .004, s * .16, 7.6, .010, .058, .003, STL, 56); rb(0, .018, s * .16, 7.6, .022, .014, .003, STL, 56); tb([[-3.8, .034, s * .16], [0, .034, s * .16], [3.8, .034, s * .16]], .0125, 8, CHR, 55); } for (let x = -3.6; x <= 3.61; x += .6) { rb(x, .006, 0, .085, .012, .44, .004, LAQ, 11); for (const s of [-1, 1]) for (const e of [-1, 1]) tn([[.010, 0], [.010, .006, 2], [0, .009, 2]], 6, p => [x + e * .022 + p[0], .010 + p[1], s * .16 + e * .034 + p[2]]); } for (const s of [-1, 1]) { rb(s * 3.83, .10, 0, .05, .20, .44, .016, LAQ, 11); rb(s * 3.80, .19, 0, .012, .012, .40, .004, BRS, 2); for (const z of [-.16, .16]) { tn([[.012, 0], [.012, .05, 55, CHR], [.034, .052, 57, RUB], [.036, .068, 57, RUB], [.028, .076, 57, RUB], [0, .078, 57, RUB]], 18, SX(s * 3.81, .13, z, -s)); } ball(s * 3.83, .216, 0, .024, [1., .06, .04], 4, undefined, 14); ring(.026, .005, BRS, 2, p => [s * 3.83 + p[0], .203 + p[1], p[2]], 20, 6); }
+  // the tap's middle handle, about its own hinge
+  const v6 = B.v = []; { const U = p => [p[2], p[1], -p[0]]; B.K.vase(v6, [[.016, 0], [.020, .02], [.027, .10], [.029, .16], [.022, .20], [.004, .215]], N(16), N(14), [.95, .55, .06], 11, p => U([p[0], .010 + p[1], p[2]])); B.K.torus(v6, .0285, .003, N(16), 4, 0xffcb73, 2, p => U([p[0], .165 + p[1], p[2]])); }
   // where each part is, this moment
-  const ax = -40.72, ay = 1.8, ad = CM.TAP[1], W = {}; const step = () => { if (W.t === crBt.tn) return W; const t = W.t = crBt.tn, tp = t - cmBt[0], S = crSm, pg = tp > 0 ? S(0, .9, tp) * (1 - S(3.4, 4.8, tp)) : 0, pk = tp > 0 ? S(.5, 1.05, tp) * (1 - S(3, 3.6, tp)) : 0, pull = tp > 0 ? S(1.1, 1.35, tp) * (1 - S(2.7, 2.95, tp)) : 0, gd = crMx(2.3 * sn(t * .13) + .9 * sn(t * .31 + 1), 0, pg), f = t % 24, sh = S(14, 15, f) * (1 - S(19, 20, f)) * (1 - pk), R0 = mM(mT(ax, ay, -ad), mY(1.5708)), M = W.M = mM(R0, mT(gd, 0, 0)); W.R0 = R0;
-    { const e = crBt.el, dx = e[0] - ax, dy = e[1] - ay - 2, dz = e[2] + ad + gd, lx = -dz, lz = dx, L = Math.hypot(lx, dy, lz), nr = S(17, 11, L) * (1 - pk), yw = crCl(Math.atan2(lx, lz), -1.35, 1.35) * nr + (1 - nr) * (1 - pk) * .5 * sn(t * .37), pt = crMx(crCl(Math.atan2(-dy, Math.hypot(lx, lz)), -.35, .45) * nr, .5, pk) + .5 * sh * .3; W.H = mM(M, mT(0, 1.84, 0), mY(yw), mX(pt)); }
-    const mx3 = (a, b, k) => a.map((q, i) => crMx(q, b[i], k)), arm = sd => { let G; if (sd < 0) { G = mx3([-.3, 1.2, .42], [-.36, 1.8 + .1 * sn(t * 21), .3 + .05 * cs(t * 21)], sh); G = mx3(G, [-.26, 1.32, .7], pk); } else G = mx3([.22 + .26 * cs(t * 1.7), 1.25, .74 + .1 * sn(t * 3.4)], [.02, 1.86 - .07 * pull, .93 - .13 * pull], pk);
-      const P = [sd * .36, 1.68, .02], d = sub(G, P), hl = Math.max(Math.hypot(d[0], d[2]), 1e-3), ln = crCl(Math.hypot(hl, d[1]), .25, 1.17), q = Math.atan2(d[1], hl), s1 = q - Math.acos(ln / 1.2), E = [.6 * cs(s1), .6 * sn(s1)], a2 = Math.atan2(ln * sn(q) - E[1], ln * cs(q) - E[0]), Q = mM(M, mT(...P), mY(Math.atan2(-d[2], d[0]))); return [mM(Q, mZ(s1)), mM(Q, mT(E[0], E[1], 0), mZ(a2))]; }; W.L = arm(-1); W.Rr = arm(1); return W; };
-  const bx = [-41.9, 1.75, ad - 5, -39.2, 4.6, ad + 5]; for (const [v, f] of [[v0, () => step().M], [v1, () => step().H], [v2, () => step().L[0]], [v3, () => step().L[1]], [null, () => step().Rr[0]], [v4, () => step().Rr[1]], [v5, () => step().R0]]) it.push([v ? V(v) : it[2][0], bx, f]);
+  const ax = -40.72, ay = 1.8, ad = CM.TAP[1], W = {}, S = crSm, OFF = mS(1e-4), HP = [CM.TAP[0] + .01, 3.471, -ad], ap = (m, p) => [0, 1, 2].map(k => m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]), mx3 = (a, b, k) => a.map((q, i) => crMx(q, b[i], k));
+  const mB = (o, X, Yh) => { X = nrm(X); const Z = nrm(crs(X, Yh)), Y = crs(Z, X); return [...X, 0, ...Y, 0, ...Z, 0, ...o, 1]; };   // (placed at o, its length along X, its back towards Yh)
+  const kf = (t, K) => { if (t <= K[0][0]) return K[0][1]; for (let i = 0; i + 1 < K.length; i++) if (t < K[i + 1][0]) return mx3(K[i][1], K[i + 1][1], S(K[i][0], K[i + 1][0], t)); return K[K.length - 1][1]; };   // (from one place to the next, each at its time)
+  // an arm: from shoulder P to wrist A; its elbow under it, or swung out to its side (sw, in radians)
+  const arm = (M, P, A, sd, sw) => { let d = sub(A, P), L = Math.hypot(...d); const u = d.map(x => x / L); L = crCl(L, .2, 1.064); const C = P.map((x, i) => x + u[i] * L), a = (.36 - .219 + L * L) / (2 * L), h = Math.sqrt(Math.max(0, .36 - a * a)), dn = nrm([u[1] * u[0], u[1] * u[1] - 1, u[1] * u[2]]); let o = crs(dn, u); if (o[0] * sd < 0) o = o.map(x => -x); const E = P.map((x, i) => x + u[i] * a + (dn[i] * Math.cos(sw) + o[i] * Math.sin(sw)) * h), up = [0, 1, 0]; return [mM(M, mB(P, sub(E, P), up)), mM(M, mB(E, sub(C, E), up)), C, nrm(sub(C, E))]; };
+  // a hand at A, reaching along X, its back towards Y, closed by c [fingers, their ends, thumb]
+  const hand = (M, A, X, Y, c) => { const H = mM(M, mB(A, X, Y)), G = mM(H, mT(.100, 0, 0), mZ(-c[0])); return [mM(H, mT(-.468, 0, 0)), G, mM(G, mT(.060, 0, 0), mZ(-c[1])), mM(H, mT(.045, -.018, 0), mZ(-c[2]))]; };
+  const REST = [.30, 1.242, .62], VIA = [.25, 1.62, .84], UND = [-.42, .92, .10], OVR = [-.40, 1.40, .42], SPT = [-.115, 1.272, 1.180], OPEN = [.10, .12, .30], HNDL = [1.05, 1.31, 1.50], GLSS = [.61, .87, 2.20], psi = q => [[Math.sin(q), 0, Math.cos(q)], [-Math.cos(q), 0, Math.sin(q)]];
+  const step = () => { if (W.t === crBt.tn) return W; const t = W.t = crBt.tn, tp = t - cmBt[0], on = tp > 0 && tp < 6, B3 = (a, b, c, d) => on ? S(a, b, tp) * (1 - S(c, d, tp)) : 0, pg = B3(0, 1, 4.4, 5.8), lk = B3(.5, 1, 2.95, 3.3), le = B3(.85, 1.4, 3.55, 4.15), gd = crMx(2.3 * sn(t * .13) + .9 * sn(t * .31 + 1), 0, pg), f = t % 24, sh = S(14, 15, f) * (1 - S(19, 20, f)) * (1 - B3(0, .5, 4.4, 5)), R0 = mM(mT(ax, ay, -ad), mY(1.5708)), M = W.M = mM(R0, mT(gd, 0, 0)); W.R0 = R0;
+    const Bd = mM(mT(0, 1.07, 0), mY(.28 * le), mX(.24 * le), mT(0, -1.07, 0)); W.B = mM(M, Bd);
+    { const e = crBt.el, dx = e[0] - ax, dy = e[1] - ay - 2, dz = e[2] + ad + gd, lx = -dz, lz = dx, L = Math.hypot(lx, dy, lz), nr = S(17, 11, L) * (1 - lk), yw = crCl(Math.atan2(lx, lz), -1.35, 1.35) * nr + (1 - nr) * (1 - lk) * .5 * sn(t * .37), pt = crMx(crCl(Math.atan2(-dy, Math.hypot(lx, lz)), -.35, .45) * nr, .33, lk) + .5 * sh * .3; W.H = mM(W.B, mT(0, 1.84, 0), mY(yw - .28 * le), mX(pt - .16 * le * (1 - lk))); }
+    // its handle: hinged at the foot, its top drawn towards the barman
+    const th = .5 * B3(1.5, 1.68, 2.86, 3.04), hA = [0, Math.cos(th), -Math.sin(th)], hX = [0, Math.sin(th), Math.cos(th)]; W.N = mM(mT(...HP), mZ(th));
+    // the hand with the cloth: wiping; for a pour it leaves the cloth where it is and takes the handle
+    { const k = B3(.5, 1, 3.85, 4.5), wp = [.22 + .26 * cs(t * 1.7), 1.242, .61 + .10 * sn(t * 3.4)], P = ap(Bd, [.36, 1.68, .02]), grip = [0, 1, 2].map(i => [0, HP[1] - ay, HP[0] - ax][i] + hA[i] * .112 - hX[i] * .080 + (i ? 0 : .048)); let A = mx3(wp, REST, k), X = nrm([(A[0] - .36) * .4, 0, 1]), Y = [0, 1, 0], c = OPEN;
+      if (on && tp > 1 && tp < 3.78) { A = tp > 1.45 && tp < 3.1 ? grip : kf(tp, [[1, REST], [1.24, VIA], [1.45, grip], [3.1, grip], [3.4, VIA], [3.75, REST]]); const o = B3(1.04, 1.40, 3.14, 3.62); X = mx3(X, hX, o); Y = mx3(Y, [1, 0, .001], o); c = mx3(mx3(OPEN, [.45, .5, .8], B3(1.02, 1.2, 3.3, 3.65)), HNDL, B3(1.36, 1.5, 3.04, 3.2)); }
+      const Q = arm(M, P, A, 1, 1.1 * B3(1, 1.4, 3.2, 3.75)); W.Rr = Q; W.hr = hand(M, Q[2], X, Y, c); const lay = on && tp > 1 && tp < 3.78; W.cl = lay ? mM(R0, mB(REST, nrm([(REST[0] - .36) * .4, 0, 1]), [0, 1, 0]), mT(-.468, 0, 0)) : W.hr[0]; }
+    // the other: its shaker; for a pour, down under the counter with that and up with a glass, held to the spout, then over to you
+    { const G = mx3([-.3, 1.2, .42], [-.36, 1.8 + .1 * sn(t * 21), .3 + .05 * cs(t * 21)], sh), P0 = [-.36, 1.68, .02], d = sub(G, P0), hl = Math.max(Math.hypot(d[0], d[2]), 1e-3), ln = crCl(Math.hypot(hl, d[1]), .25, 1.17), q = Math.atan2(d[1], hl), s1 = q - Math.acos(ln / 1.2), E = [.6 * cs(s1), .6 * sn(s1)], a2 = Math.atan2(ln * sn(q) - E[1], ln * cs(q) - E[0]), h = [d[0] / hl, d[2] / hl], r = E[0] + .468 * cs(a2), A0 = [P0[0] + h[0] * r, P0[1] + E[1] + .468 * sn(a2), P0[2] + h[1] * r];
+      const P = ap(Bd, P0), k = B3(.05, .50, 4.32, 4.85); let A = mx3(A0, UND, k), hold = on && tp > .58 && tp < 4.25, gls = null;
+      const pre = [-.28, 1.455, 1.075]; if (on && tp > .5 && tp < 4.32) A = kf(tp, [[.66, UND], [.95, OVR], [1.42, SPT], [2.94, SPT], [3.20, [-.33, 1.33, 1.10]], [3.44, pre], [3.60, pre], [3.92, OVR], [4.22, UND]]);
+      const Q = arm(M, P, A, -1, 1.0 * B3(.6, 1.2, 3.6, 4.2)); W.L = Q;
+      if (hold) { const [X, Y] = psi(kf(tp, [[.66, [0]], [.95, [.3]], [1.42, [.785]], [2.94, [.785]], [3.44, [.15]]])[0]), c = mx3(GLSS, OPEN, S(3.5, 3.66, tp) * .8); W.hl = hand(M, Q[2], X, Y, c); W.sk = OFF; if (tp < CR_PT.e) gls = ap(M, [0, 1, 2].map(i => Q[2][i] + X[i] * .085 - Y[i] * .078 - (i === 1 ? .085 : 0))); } else { W.hl = [OFF, OFF, OFF, OFF]; W.sk = Q[1]; }
+      crBt.gl = gls; crBt.sp = [-39.535, 3.326, -ad]; }
+    return W; };
+  const bx = [-41.9, 1.75, ad - 5, -39.2, 4.6, ad + 5], O = {}; for (const [v, f] of [[v0, () => step().M], [v1, () => step().H], [v0b, () => step().B], [v2, () => step().L[0]], [vF, () => step().L[1]], [v3, () => step().sk], [v2, () => step().Rr[0]], [vF, () => step().Rr[1]], ...[vP, vA, vB, vT].flatMap((q, i) => [[q, () => step().hr[i]], [q, () => step().hl[i]]]), [v4, () => step().cl], [v5, () => step().R0], [v6, () => step().N]]) { const g = O.a && O.a.find(q => q[0] === v); const o = g ? g[1] : V(v); if (!g) (O.a || (O.a = [])).push([v, o]); it.push([o, bx, f]); }
   return {items: it, dm: []};
 }
 /* ---- the two GUARDS, either side of the arcade's mouth: breathing; head and shoulders follow you; close up the spear is lifted ---- */
@@ -27722,7 +27835,7 @@ function* crBotHoov() {
   const sh = []; GDM.shadow(sh, 0, 0, .30, .4, 1.6); const SO = V(sh), bx = [x0 - 2.3, y0 - .05, d0 - 3.4, x0 + 2.3, y0 + .5, d0 + 3.4], g = () => step().g, b = V(v2);
   yield; return {items: [[V(v0), bx, () => step().M, false, g], [V(v1), bx, () => step().T], [b, bx, () => step().b1], [b, bx, () => step().b2]], dm: [[SO, () => step().S]]};
 }
-const CR_BOT = new Set(['bkBase', 'bkRail', 'bkHead', 'bkArmU', 'bkArmL', 'bkArmR', 'gdLegs', 'gdTorso', 'gdHead', 'gdArm', 'ckBody', 'ckArm1', 'ckArm2', 'ckTool', 'ckRod', 'ckHot', 'ckSpark', 'hvBody', 'hvTop', 'hvBrush', 'cmSign']);   // (the old ones, not drawn while the new are)
+const CR_BOT = new Set(['bkBase', 'bkRail', 'bkHead', 'bkArmU', 'bkArmL', 'bkArmR', 'gdLegs', 'gdTorso', 'gdHead', 'gdArm', 'ckBody', 'ckArm1', 'ckArm2', 'ckTool', 'ckRod', 'ckHot', 'ckSpark', 'hvBody', 'hvTop', 'hvBrush', 'cmSign', 'cmJuke']);   // (the old ones, not drawn while the new are)
 // ---- drawn: only what can be seen from where you are, the part you are in first. ways: each way in, as a box (x0, y0, d0, x1, y1, d1), and from where it can be seen ----
 const CR_ROOMS = {
   lounge: {glsl: CR_LOUNGE, build: crBuildL, bots: crBotHoov, in: E => E[0] < -4 && E[2] < 14.2, ways: [[[-4.2, -.45, 5, -3.9, 4, 11], E => E[2] < 34 && Math.abs(E[0]) < 17]]},
@@ -27736,7 +27849,7 @@ const CR_OFF = {lounge: 1, ware: 1};   // (the rooms off the entrance: from the 
 function crNoise() { if (!CRM.nz) { const N = 256, d = new Uint8Array(N * N); let s = 1; for (let i = 0; i < d.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; d[i] = s >>> 24; } CRM.nz = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, CRM.nz); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, d); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, k, v); } return CRM.nz; }
 function* crBuild() { if (!CRM.E) yield* crBuildE(); for (const [k, r] of Object.entries(CR_ROOMS)) if (!CRM.B[k]) { const Q = yield* r.build(); yield; if (r.bots) { const X = yield* r.bots(); Q.items = X.items.concat(Q.items); Q.dm = X.dm; } CRM.B[k] = Q; yield; } }
 // the last of it, once the programs are ready too: the picture the bar's floor shows
-function crLast() { if (CRM.all || !CRM.P || !CRM.B.koi) return; if (!CRM.B.bar.t.sc) CRM.B.bar.t.sc = crBarPic(CRM.B.bar.items[1][0]); CRM.all = true; }
+function crLast() { if (CRM.all || !CRM.P || !CRM.B.koi) return; if (!CRM.B.bar.t.sc) CRM.B.bar.t.sc = crBarPic(CRM.B.bar.bk); CRM.all = true; }
 function crDraw(R, VP, eye, tn) {
   if (!R || !CRM.all || !crOn()) return;
   const bk = R.door === 'back', q = bk ? 1 : -1, z0 = R.z0, E = [q * eye[0], eye[1], q * (z0 - eye[2])], RM = bk ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z0, 1] : [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, z0, 1];
@@ -27750,7 +27863,8 @@ function crDraw(R, VP, eye, tn) {
     const wedge = (b, f) => { let lo = 9, hi = -9; for (const x of [b[0], b[3]]) for (const d of [b[2], b[5]]) { let a = Math.atan2(x - E[0], d - E[2]) - f; a = Math.atan2(Math.sin(a), Math.cos(a)); lo = Math.min(lo, a); hi = Math.max(hi, a); } return [lo, hi]; }, inb = b => E[0] > b[0] && E[0] < b[3] && E[2] > b[2] && E[2] < b[5];
     const thru = (L, W) => { const [g] = W; if (!g || W.some(inb)) return L; const f = Math.atan2((g[0] + g[3]) / 2 - E[0], (g[2] + g[5]) / 2 - E[2]), V = W.map(b => wedge(b, f)), lo = Math.max(...V.map(q => q[0])) - .01, hi = Math.min(...V.map(q => q[1])) + .01; return L.filter(q => { const b = [q.b[0], 0, -q.b[5], q.b[3], 0, -q.b[2]]; if (inb(b)) return true; const [p, r] = wedge(b, f); return r - p > 3 || r > lo && p < hi; }); };
     const part = (P, tx, L, dk, W = [], dm) => { const u = P.u, S = clSeen(thru(L, W), VR, el), last = S.findIndex(g => g.last); if (last >= 0) S.push(...S.splice(last, 1)); if (!S.length) return;
-      gl.useProgram(P.p); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uRm, false, RM); gl.uniform3fv(u.uE, E); gl.uniform1f(u.uNow, tn % 3600); gl.uniform1f(u.uLo, coarse ? 1 : 0); if (u.uF) { const w = (f, a) => Math.sin(tn * f + a) * .6 + Math.sin(tn * f * 1.73 + a * 2.1) * .4; gl.uniform4f(u.uF, -16.8 + .05 * w(9.1, 1), .16 + .09 * w(6.3, 2), 8 + .17 * w(4.7, 3), 1 + .14 * w(5.9, 4) + .07 * w(14.3, 5)); }
+      gl.useProgram(P.p); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uRm, false, RM); gl.uniform3fv(u.uE, E); gl.uniform1f(u.uNow, tn % 3600); gl.uniform1f(u.uLo, coarse ? 1 : 0); if (u.uBt) gl.uniform2f(u.uBt, cmBt[1], cm.music.k === 'tune' ? (((Date.now() - cm.music.t0) / 1000 * 2.1) % 1 + 1) % 1 : tn * 2 % 1);   // (the jukebox's song: 126 beats a minute)
+      if (u.uF) { const w = (f, a) => Math.sin(tn * f + a) * .6 + Math.sin(tn * f * 1.73 + a * 2.1) * .4; gl.uniform4f(u.uF, -16.8 + .05 * w(9.1, 1), .16 + .09 * w(6.3, 2), 8 + .17 * w(4.7, 3), 1 + .14 * w(5.9, 4) + .07 * w(14.3, 5)); }
       [[CRM.nz, u.uNz], [tx.ca, u.uCa], [tx.da, u.uDa], [u.uSc && (tx.sc || cm.media.k === 'live' && R.scr && R.scr.tex || (CRM.bk || (CRM.bk = cmTex(null)))), u.uSc]].forEach(([t, l], i) => { if (!t || !l) return; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(l, i); });
       for (const g of S) { gl.uniformMatrix4fv(u.uMd, false, g.m); if (u.uGl) gl.uniform1f(u.uGl, g.gl == null ? 1 : g.gl); gl.bindVertexArray(g.o.vao); gl.drawArrays(gl.TRIANGLES, 0, g.o.n); }
       if (dk) { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.depthMask(false); gl.uniformMatrix4fv(u.uMd, false, I); gl.bindVertexArray(dk.vao); gl.drawArrays(gl.TRIANGLES, 0, dk.n); if (dm) for (const [o, m] of dm) { gl.uniformMatrix4fv(u.uMd, false, m()); gl.bindVertexArray(o.vao); gl.drawArrays(gl.TRIANGLES, 0, o.n); } gl.depthMask(true); gl.disable(gl.BLEND); } };
