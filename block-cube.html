@@ -990,6 +990,8 @@ class Grid {
     this.mark(t, 1);
   }
   remove(t) { this.mark(t, 0); this.lo.clear(); }
+  // (24 Dec 2026) down onto whatever is under it: a box is never left in the air until the next update settles the pile
+  rest(t) { let y = t.y; while (y > 0 && this.fits(t.x, y - 1, t.z, t.a, 1, t.c)) y--; if (y !== t.y) { this.mark(t, 0); t.y = y; this.mark(t, 1); } }
   // like mempool's gravity: boxes drop into space that opened up underneath them
   settle(list) {
     const moved = [];
@@ -4952,6 +4954,14 @@ $xr.onclick = () => { xray = !xray; xrUser[lens] = xray; $xr.classList.toggle('o
 const T0 = performance.now() / 1000, now = () => performance.now() / 1000 - T0;
 let shown = [], leaving = [], inst = [], nInst = 0, sel = null;
 function anim(t, mode, t0, from) { t.m = mode; t.t0 = t0; t.f = from || null; }
+// (24 Dec 2026, bitmap22: "some sit high until the rest drop in the cube") while the cube is filling, what the live feed changes joins
+// the fall: nothing shows in its place before what is under it
+let fillEnd = -1;   // when the last box of the cube on screen has landed
+const toDrop = (t, tn) => (t.m === 1 || t.m === 3) && tn < t.t0, toLand = (t, tn) => (t.m === 1 || t.m === 3) && tn - t.t0 < .9;   // not in sight yet; not in its place yet
+function dropAt(t, among, tn) {   // when a new box may start to drop: never before what it rests on
+  let at = tn; if (tn < fillEnd) for (const u of among) if (u.t0 > at && u !== t && (u.m === 1 || u.m === 3) && u.y + u.h === t.y && u.x < t.x + t.a && t.x < u.x + u.a && u.z < t.z + t.c && t.z < u.z + u.c) at = u.t0;
+  return at;
+}
 // X-RAY: in ORDINALS view ordinary transactions turn to glass so the tagged ones show from inside the cube;
 // in FEES view every box turns to glass so the fee layers show all the way through
 const XGK = [1000, .14, .62];   // (23 Dec 2026: how many see-through boxes there can be before each one's glass is made fainter, the faintest it gets, and how fast)
@@ -4992,7 +5002,8 @@ let purge = 0;
 // swap what is on screen: old boxes leave, new ones drop in from the bottom layer up
 function showSet(txs) {
   const tn = now(), n = txs.length, spread = Math.min(flipping ? 1.6 : 6, 1.2 + n * 0.0008), keep = new Set(txs);
-  for (const t of shown) if (!keep.has(t)) { anim(t, 2, tn); leaving.push(t); }
+  for (const t of shown) if (!keep.has(t) && !toDrop(t, tn)) { anim(t, 2, tn); leaving.push(t); }   // (one that had not dropped in yet was never there to leave)
+  fillEnd = tn + .15 + spread + .9;
   txs.slice().sort((u, v) => u.y - v.y || u.z - v.z || u.x - v.x).forEach((t, k) => anim(t, 3, tn + 0.15 + (n > 1 ? k / (n - 1) : 0) * spread));
   shown = txs; if (!room) select(null); rebuild();
 }
@@ -5050,16 +5061,16 @@ async function liveDeltaNow(dl) {
   const tn = now(), out = [], M = liveMap;
   for (const id of dl.removed || []) {
     const t = liveMap.get(id); if (!t) continue;
-    liveG.remove(t); liveMap.delete(id); anim(t, 2, tn); out.push(t);
+    liveG.remove(t); liveMap.delete(id); if (toDrop(t, tn)) continue; anim(t, 2, tn); out.push(t);
   }
   for (const c of dl.changed || []) { const t = liveMap.get(c[0]); if (t) { t.rate = c[1]; if (c[2] != null) { t.insc = tagged(c[2]); if (t.insc) lrRead(t); } } }
   // boxes above the gaps drop down, like mempool.space's gravity
-  for (const [t, oy] of liveG.settle([...liveMap.values()])) { const c = centerOf(t); anim(t, 0, tn, [c[0], c[1] + (oy - t.y) / R * S, c[2]]); }
+  for (const [t, oy] of liveG.settle([...liveMap.values()])) { if (toLand(t, tn)) continue; const c = centerOf(t); anim(t, 0, tn, [c[0], c[1] + (oy - t.y) / R * S, c[2]]); }   // (one still on its way just lands lower)
   // new ones go in at a height that keeps the fee order: not below anything that pays less
   let t0 = performance.now();
   for (const t of (dl.added || []).map(liveTx).sort((u, v) => v.rate - u.rate)) {
     if (performance.now() - t0 > 4) { await yieldNow(); if (!liveG || liveMap !== M) return; t0 = performance.now(); }   // (the feed closed, or a whole new list came: this update is old news)
-    placeLive(liveG, t, liveMap.values()); liveMap.set(t.id, t); anim(t, 1, tn);
+    placeLive(liveG, t, liveMap.values()); liveMap.set(t.id, t); anim(t, 1, dropAt(t, liveMap.values(), tn));
     if (t.insc) lrRead(t, () => feedTx(t)); else feedTx(t);   // (a tagged one is named once it is read)
     if (mode === 'live') tick(t.rate);
   }
@@ -5074,13 +5085,15 @@ async function liveDeltaNow(dl) {
 function placeLive(g, t, among) {
   let y0 = Infinity, top = 0;
   for (const u of among) { if (u.rate < t.rate && u.y < y0) y0 = u.y; if (u.y > top) top = u.y; }
-  g.place(t, y0 === Infinity ? top : y0);
+  g.place(t, y0 === Infinity ? top : y0); g.rest(t);
 }
 // the new order is worked out on stand-ins a burst at a time while the old pile stays on screen, then every box glides across
 let packing = false, packAgain = false;
 async function repack() {
   if (packing) { packAgain = true; return; }
   packing = true;
+  while (now() < fillEnd) await new Promise(r => setTimeout(r, 100));   // (the cube is still filling: sorted again once it has landed)
+  if (!liveG) { packing = false; return; }
   const G0 = liveG, ps = [...liveMap.values()].map(t => ({vsize: t.vsize, rate: t.rate, idx: t.idx, src: t}));
   const r = await layoutAll(ps, () => liveG === G0);
   packing = false;
@@ -5095,7 +5108,7 @@ async function repack() {
   for (const t of [...liveMap.values()].filter(t => !done.has(t)).sort((u, v) => v.rate - u.rate)) { old.set(t, centerOf(t)); placeLive(g, t, placed); placed.push(t); }
   liveG = g;
   for (const [t, o] of old) {
-    if (t.m === 1 && tn - t.t0 < 0.9) continue;   // still dropping in: it just lands in its new place
+    if (toLand(t, tn)) continue;   // still dropping in: it just lands in its new place
     const c = centerOf(t);
     if (o[0] !== c[0] || o[1] !== c[1] || o[2] !== c[2]) anim(t, 0, tn, o);
   }
@@ -5128,7 +5141,7 @@ function mined(b) {
   minedMsg = {h: b.height, n: b.tx_count, until: now() + 6};
   liveG = null; wsSeq = -1; wsSend({'track-mempool-block': liveIdx});   // fresh list after a block is found
   const sealing = mode === 'live' && liveIdx === 0 && shown.length > 0 && sealUntil < 0;
-  if (mode === 'live') { const tn = now(); if (sealing) seal(tn, isHalving(b.height)); else for (const t of shown) { anim(t, 2, tn); leaving.push(t); } shown = []; if (!room) select(null); rebuild(); head(); }
+  if (mode === 'live') { const tn = now(); if (sealing) seal(tn, isHalving(b.height)); else for (const t of shown) { if (toDrop(t, tn)) continue; anim(t, 2, tn); leaving.push(t); } shown = []; if (!room) select(null); rebuild(); head(); }
   setTimeout(chime, sealing ? 900 : 0);
 }
 
@@ -22352,7 +22365,7 @@ addEventListener('message', e => {
     if (!crew.on || m.id === crew.me || typeof m.id !== 'string') return;
     const M = mate(m.id), s = m.s || {};
     if (m.name) M.name = cleanS(m.name, 20);
-    M.s = {h: s.h | 0, x: +s.x || 0, z: +s.z || 0, y: +s.y || 0, p: +s.p || 0, hk: Number.isInteger(s.hk) && (TYPES[s.hk] || s.hk === 60) ? s.hk : -1, in: !!s.in, lv: s.lv ? 1 : 0, sit: s.sit ? 1 : 0, t: performance.now(), em: typeof s.em === 'string' && (EM_NAME[s.em] || /^ins:[0-9a-f]{64}i\d{1,7}$/.test(s.em)) ? s.em : '', en: s.en | 0, ea: Math.max(0, Math.min(60, +s.ea || 0)), sp: s.sp | 0, pf: s.pf === undefined ? -1 : Math.max(0, Math.min(1, +s.pf || 0)), ai: s.ai === 2 ? 2 : s.ai ? 1 : 0, hid: typeof s.hid === 'string' && OWN_ID.test(s.hid) ? s.hid : '', bm: Number.isInteger(s.bm) && s.bm >= 0 && s.bm < 1e8 ? s.bm : -1, ch: Math.max(0, s.ch | 0), st: Number.isInteger(s.st) && s.st >= 0 && s.st < 99 ? s.st : -1, cb: typeof s.cb === 'string' && /^[.prnbqkPRNBQK]{64}$/.test(s.cb) ? s.cb : '', cx: typeof s.cx === 'string' && /^[prnbqkPRNBQK]{0,32}$/.test(s.cx) ? s.cx : '', cv: Number.isFinite(s.cv) ? s.cv : 0, hp: typeof s.hp === 'string' && /^[prnbqkPRNBQK]$/.test(s.hp) ? s.hp : '', gy: Number.isFinite(s.gy) && Math.abs(s.gy) < 5 ? s.gy : 0, pb: s.pb === 1 || s.pb === -1 ? s.pb : 0, pg: Array.isArray(s.pg) && (s.pg.length === 11 || (s.pg.length === 13 && Math.abs(s.pg[11]) <= 2 && Math.abs(s.pg[12]) <= .5)) && s.pg.every(Number.isFinite) && Math.abs(s.pg[1] - 28.5) < 6 && Math.abs(s.pg[3] + 12.5) < 6 && Math.abs(s.pg[4]) < 30 && Math.abs(s.pg[5]) < 30 && Math.abs(s.pg[6]) < 30 && Math.abs(s.pg[7]) === 1 && s.pg[9] >= 0 && s.pg[9] < 12 && s.pg[10] >= 0 && s.pg[10] < 12 ? s.pg : null, bg: typeof s.bg === 'string' && s.bg.length === 40 ? s.bg : '', bv: Number.isFinite(s.bv) ? s.bv : 0, hb: Number.isInteger(s.hb) && s.hb >= 0 && s.hb < 8 ? s.hb : -1, iv: Array.isArray(s.iv) && s.iv.length === 3 && typeof s.iv[0] === 'string' && /^[0-9a-z]{4,32}$/i.test(s.iv[0]) && Number.isInteger(s.iv[1]) && s.iv[1] >= 0 && s.iv[1] < 3 && Number.isFinite(s.iv[2]) ? s.iv : null, ia: Array.isArray(s.ia) && s.ia.length && s.ia.length <= 9 && s.ia.length % 3 === 0 && s.ia.every((v, i) => i % 3 === 0 ? typeof v === 'string' && /^[0-9a-z]{4,32}$/i.test(v) : i % 3 === 1 ? Number.isFinite(v) : v === 0 || v === 1) ? s.ia : null, bt: Array.isArray(s.bt) && s.bt.length === 9 && s.bt.every(Number.isFinite) && Number.isInteger(s.bt[1]) && s.bt[1] >= 0 && s.bt[1] < 8 && [0, 1, 2].includes(s.bt[7]) && Math.abs(s.bt[2] - 34) < 16 && Math.abs(s.bt[5] - 34) < 16 && Math.abs(s.bt[4] + 17) < 16 && Math.abs(s.bt[6] + 17) < 16 && s.bt[8] > 0 && s.bt[8] < 3 ? s.bt : null, ...clMateParse(s)};
+    M.s = {h: s.h | 0, x: +s.x || 0, z: +s.z || 0, y: +s.y || 0, p: +s.p || 0, hk: Number.isInteger(s.hk) && (TYPES[s.hk] || s.hk === 60) ? s.hk : -1, in: !!s.in, lv: s.lv ? 1 : 0, sit: s.sit ? 1 : 0, t: performance.now(), em: typeof s.em === 'string' && (EM_NAME[s.em] || /^ins:[0-9a-f]{64}i\d{1,7}$/.test(s.em)) ? s.em : '', en: s.en | 0, ea: Math.max(0, Math.min(60, +s.ea || 0)), sp: s.sp | 0, pf: s.pf === undefined ? -1 : Math.max(0, Math.min(1, +s.pf || 0)), ai: s.ai === 2 ? 2 : s.ai ? 1 : 0, hid: typeof s.hid === 'string' && OWN_ID.test(s.hid) ? s.hid : '', bm: Number.isInteger(s.bm) && s.bm >= 0 && s.bm < 1e8 ? s.bm : -1, ch: Math.max(0, s.ch | 0), st: Number.isInteger(s.st) && s.st >= 0 && s.st < 99 ? s.st : -1, cb: typeof s.cb === 'string' && /^[.prnbqkPRNBQK]{64}$/.test(s.cb) ? s.cb : '', cx: typeof s.cx === 'string' && /^[prnbqkPRNBQK]{0,32}$/.test(s.cx) ? s.cx : '', cv: Number.isFinite(s.cv) ? s.cv : 0, hp: typeof s.hp === 'string' && /^[prnbqkPRNBQK]$/.test(s.hp) ? s.hp : '', gy: Number.isFinite(s.gy) && Math.abs(s.gy) < 5 ? s.gy : 0, pb: s.pb === 1 || s.pb === -1 ? s.pb : 0, w: s.w === 1 || s.w === 2 ? s.w : 0, pg: Array.isArray(s.pg) && (s.pg.length === 11 || (s.pg.length === 13 && Math.abs(s.pg[11]) <= 2 && Math.abs(s.pg[12]) <= .5)) && s.pg.every(Number.isFinite) && Math.abs(s.pg[1] - 28.5) < 6 && Math.abs(s.pg[3] + 12.5) < 6 && Math.abs(s.pg[4]) < 30 && Math.abs(s.pg[5]) < 30 && Math.abs(s.pg[6]) < 30 && Math.abs(s.pg[7]) === 1 && s.pg[9] >= 0 && s.pg[9] < 12 && s.pg[10] >= 0 && s.pg[10] < 12 ? s.pg : null, bg: typeof s.bg === 'string' && s.bg.length === 40 ? s.bg : '', bv: Number.isFinite(s.bv) ? s.bv : 0, hb: Number.isInteger(s.hb) && s.hb >= 0 && s.hb < 8 ? s.hb : -1, iv: Array.isArray(s.iv) && s.iv.length === 3 && typeof s.iv[0] === 'string' && /^[0-9a-z]{4,32}$/i.test(s.iv[0]) && Number.isInteger(s.iv[1]) && s.iv[1] >= 0 && s.iv[1] < 3 && Number.isFinite(s.iv[2]) ? s.iv : null, ia: Array.isArray(s.ia) && s.ia.length && s.ia.length <= 9 && s.ia.length % 3 === 0 && s.ia.every((v, i) => i % 3 === 0 ? typeof v === 'string' && /^[0-9a-z]{4,32}$/i.test(v) : i % 3 === 1 ? Number.isFinite(v) : v === 0 || v === 1) ? s.ia : null, bt: Array.isArray(s.bt) && s.bt.length === 9 && s.bt.every(Number.isFinite) && Number.isInteger(s.bt[1]) && s.bt[1] >= 0 && s.bt[1] < 8 && [0, 1, 2].includes(s.bt[7]) && Math.abs(s.bt[2] - 34) < 16 && Math.abs(s.bt[5] - 34) < 16 && Math.abs(s.bt[4] + 17) < 16 && Math.abs(s.bt[6] + 17) < 16 && s.bt[8] > 0 && s.bt[8] < 3 ? s.bt : null, ...clMateParse(s)};
     if (Array.isArray(s.look)) M.look = chLook(s.look);
     return;
   }
@@ -22492,7 +22505,7 @@ function crewSend(tn) {
   let s;
   if (room && cmOn(room.at) && room.at.ready) { const p = room.p, [x, d] = cmL(room.at, p.x, p.z), y = p.yaw - cmYaw(room.at); s = {in: 1, h: COMMON, x: +x.toFixed(2), z: +(-d).toFixed(2), y: +Math.atan2(Math.sin(y), Math.cos(y)).toFixed(3), p: +p.pitch.toFixed(2), hk: cm.pint ? 60 : -1, lv: p.lv ? 1 : 0, sit: p.sit ? 1 : 0}; }
   else if (room && room.at && room.at.ready && !room.at.gal) { const p = room.p, H = room.held; s = {in: 1, h: room.at.h, x: +p.x.toFixed(2), z: +(p.z - room.at.z0).toFixed(2), y: +Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw)).toFixed(3), p: +p.pitch.toFixed(2), hk: H && !H.back ? H.it.k : -1}; }
-  else s = {in: 0, h: cur && cur.height >= 0 ? cur.height : -1, x: 0, z: 0, y: 0, p: 0, hk: -1};
+  else { s = {in: 0, h: cur && cur.height >= 0 ? cur.height : -1, x: 0, z: 0, y: 0, p: 0, hk: -1}; if (room && room.at) s.w = room.at.gal ? 1 : 2; }   // (w, 24 Dec 2026: in a collection room, or on the way into a room; before, the crew was told you were back at the start)
   s.look = crew.look; emState(s); if (window.__agentOn) s.ai = 1; if (room && room.at && room.at.gd && s.in) { s.bm = room.at.gd.bm; if (room.p.sit) { s.sit = 1; if (room.p.seat) s.st = GD_SEATS.indexOf(room.p.seat); } if (cm.pint) s.hk = 60; if (gd.chN) s.ch = gd.chN; if (gd.board.v) { s.cb = gd.board.b; s.cx = gd.board.x; s.cv = gd.board.v; } if (gd.hold) s.hp = gd.hold.c; if (gd.pp) s.pb = gd.pp.side; if (gd.pgOut) s.pg = gd.pgOut; if (gd.bags.v) { s.bg = gdBagEnc(gdBagList()); s.bv = gd.bags.v; } if (gd.hb >= 0) s.hb = gd.hb; if (gd.bt) s.bt = gd.bt; if (room.p.swim || room.p.ride) { s.gy = +(room.p.y || 0).toFixed(2); if (room.p.sit) s.sit = 1; } if (gd.ask) s.iv = [gd.ask.to, gd.ask.g, gd.ask.st]; if (gd.ans.length) s.ia = gd.ans.flatMap(a => [a.from, a.st, a.yes]); }
   if (room && room.at && (room.at.cl || room.at.gd) && s.in) guSend(s);   // (a give-up, for the crew)
   if (room && room.at && room.at.cl && s.in) clSend(s);   // (in the club: your seat, the games, the lights, the music, the show stand)
@@ -23762,7 +23775,7 @@ function gdNews(t, world) { gd.news.push({t, world: !!world}); if (gd.news.lengt
 const GD_GAMES = ['chess', 'ping-pong', 'cornhole'], GD_MEET = ['chess board', 'ping-pong table', 'cornhole boards'], GD_ASK_MS = 60000, GD_COOL_MS = 120000;
 gd.ask = null; gd.asked = []; gd.ans = []; gd.cool = new Map(); gd.pick = null; gd.askRes = null; gd.askKey = '';
 const gdInGarden = M => typeof clIn === 'function' && clIn() ? clHere(M) : !!(M && M.shown && M.s && M.s.in && M.s.h === GARDEN);
-const gdAskG = () => typeof clIn === 'function' && clIn() ? CL_GAMES : GD_GAMES, gdAskMeet = () => typeof clIn === 'function' && clIn() ? CL_MEET : GD_MEET, gdAskGo = () => typeof clIn === 'function' && clIn() ? CL_GOTO_OF : GD_GOTO_OF, gdAskGoMine = () => typeof clIn === 'function' && clIn() ? CL_GOTO_ASKER : GD_GOTO_OF, gdAskWhere = () => typeof clIn === 'function' && clIn() ? 'the club' : 'the bitmap garden';
+const gdAskG = () => typeof clIn === 'function' && clIn() ? CL_GAMES : GD_GAMES, gdAskMeet = () => typeof clIn === 'function' && clIn() ? CL_MEET : GD_MEET, gdAskGo = () => typeof clIn === 'function' && clIn() ? CL_GOTO_OF : gdGoTos(1), gdAskGoMine = () => typeof clIn === 'function' && clIn() ? CL_GOTO_ASKER : gdGoTos(-1), gdAskWhere = () => typeof clIn === 'function' && clIn() ? 'the club' : 'the bitmap garden';
 function gdAskWho(p, ray) {   // the crewmate in the garden you are looking at (near: roughly; further off: right at them), within 10 m
   if (!crew.on) return null; let best = null, bd = 10;
   for (const M of crew.mates.values()) { if (!gdInGarden(M)) continue; const e = Math.hypot(M.R.p[0] - p.x, M.R.p[2] - p.z); if (e < bd && gdFacing(p, M.R.p[0], M.R.p[2], ray, e, e < 3 ? .6 : .93)) { bd = e; best = M; } }
@@ -23787,7 +23800,8 @@ function gdAskEnd(res) {   // your ask is over: yes, no, no answer, or they left
   const G = gdAskG(), say = res === 'yes' ? A.name + ' said yes to ' + G[A.g] + ': meet at the ' + gdAskMeet()[A.g] : res === 'no' ? A.name + ' said no to ' + G[A.g] : res === 'left' ? A.name + ' left ' + gdAskWhere() + ', so your ask is off' : A.name + ' did not answer in 60 seconds';
   gd.askRes = {st: A.st, to: A.to, name: A.name, g: A.g, res, say}; gdToast(say); gdNews(say + (res === 'yes' ? ' (goTo({place: "' + gdAskGoMine()[A.g] + '"}))' : res === 'left' ? '' : ' (you can ask them again in 2 minutes, or ask someone else)'));
 }
-const GD_GOTO_OF = ['chess board', 'ping-pong red end', 'cornhole'];
+// (24 Dec 2026) the one who asks takes the red end and the one who says yes the black end (each was sent to the red one), unless someone already holds the bat there
+const gdGoTos = side => { const s = gd.pp ? gd.pp.side : gdPPTaken(side) ? -side : side; return ['chess board', 'ping-pong ' + gdPPName(s) + ' end', 'cornhole']; };
 function gdAnswer(yes, fromId) {   // your answer to an ask (the oldest, unless you say whose); returns '' or why not
   const i = fromId ? gd.asked.findIndex(a => a.from === fromId) : 0, A = gd.asked[i]; if (!A) return 'nobody is asking you to play right now';
   gd.asked.splice(i, 1); gd.ans.push({from: A.from, st: A.st, yes: yes ? 1 : 0, until: performance.now() + 10000}); if (gd.ans.length > 3) gd.ans.shift(); gd.askKey = null; crew.last = '';
@@ -23918,7 +23932,7 @@ function gdRideStep(p, C, tn) {
 //      with a crewmate at the other end you play each other; with nobody there Spin, a bot, plays you ----
 const GD_PP = {x: 28.5, z: -12.5, hl: 1.37, hw: .7625, y: .762};
 gd.pp = null; gd.ball = null; gd.psc = [0, 0]; gd.pgOut = null; gd.hitAt = [-1e9, -1e9]; gd.tail = [];
-const gdPPName = s => s < 0 ? 'red' : 'black';
+const gdPPName = s => s < 0 ? 'red' : 'black', GD_PP_DOWN = 'walkTo({x: 28.5, z: -10.6}), beside the table, then use() puts it down';
 function gdPPTaken(side) { for (const M of crew.mates.values()) if (M.shown && M.s && M.s.in && M.s.h === GARDEN && M.s.pb === side) return M; return null; }
 function gdBatAt(p) { if (HX.s && HX.rh) return HX.rh.p.slice(); return [p.x - Math.sin(p.yaw) * .55 + Math.cos(p.yaw) * .25, 1.17, p.z - Math.cos(p.yaw) * .55 - Math.sin(p.yaw) * .25]; }   // (out in front, low on your right, where you can see it)
 function gdTock(v, low) { if (!sndOn) return; const a = audio(); if (!a) return; const t = a.currentTime, o = a.createOscillator(), G = a.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(low ? 900 : 1500, t); o.frequency.exponentialRampToValueAtTime(low ? 500 : 700, t + .05); G.gain.setValueAtTime(.09 * v, t); G.gain.exponentialRampToValueAtTime(.0001, t + .07); o.connect(G); G.connect(a.destination); o.start(t); o.stop(t + .08); }
@@ -24101,7 +24115,7 @@ function gdAgentInfo() {
     asks: gdAskInfo(),
     bots: 'Spin plays ping-pong with you when nobody is at the other end; Winston carries pints round (stand near him and use() takes one); Moe mows, Sprout waters the flowers, Bubbles cleans the pool, the Buzzes visit the flowers', places: Object.keys(GD_GOTO), timeOfDay: gd.sun && gd.sun.dir[1] > 0 ? 'day' : 'night', weather: gd.wx ? gdWxWords(gd.wx) : undefined,
     chess: {board: rows, files: '  a b c d e f g h', key: 'white PRNBQK (rank 1-2 side, z toward the gate), black prnbqk, . empty; any piece may go anywhere (no rules are kept)', taken: gd.board.x || 'none', crewCarrying: carrying, square: 'chessMove({from, to}) walks, picks up and puts down, as a player does; a square\'s centre: x = 15.85 + 0.9 × file (a=0), z = -21.15 + 0.9 × (8 − rank)'},
-    pingPong: {score: {red: gd.psc[0], black: gd.psc[1]}, firstTo: 11, ballInPlay: !!(gd.ball && gd.ball.live), bats, how: 'goTo the red or black end, use() to pick up the bat, use() to serve; you hit it back by standing where the ball comes (your bat is out in front, low on your right) and you aim where you look across the table'},
+    pingPong: {score: {red: gd.psc[0], black: gd.psc[1]}, firstTo: 11, ballInPlay: !!(gd.ball && gd.ball.live), bats, how: 'goTo the red or black end, use() to pick up the bat, use() to serve; you hit it back by standing where the ball comes (your bat is out in front, low on your right) and you aim where you look across the table; to put the bat down: ' + GD_PP_DOWN},
     cornhole: {score: {red: cr, blue: cb}, bags, boards: GD_CH.map(b => ({x: b.x, z: b.z, hole: {x: b.x, z: r1(b.z + .33 * b.f)}})), how: 'look at a bag and use() to pick it up; lookAt where you want it to land (a hole: y 0.27) and use() to throw: on a board 1, in the hole 3'},
     pool: {area: {x: [GD_POOL.x0, GD_POOL.x1], z: [GD_POOL.z0, GD_POOL.z1]}, climbOut: p.swim ? gdClimbOut() : undefined, how: 'at the edge, facing the water, use() gets you in; in the water you tread water and move slower; swim to within a metre of a side (walkTo), face it (lookAt) and use() to climb out; goTo diving board or slide and use()'}
   };
@@ -29745,10 +29759,11 @@ window.AgentKit = window.AgentKit || (() => {
   }
   // where every crewmate is at all times, which way they face, and what they are doing (from what each one's game shares)
   const mateName = M => { if (M.name && M.name !== 'Runner') return M.name; try { const n = window.parent !== window && window.parent.__crewNames && window.parent.__crewNames()[M.id]; if (n) return n; } catch (e) {} return M.name; };
+  const ON_WAY = 'on their way into a room';
   function mateInfo(M) {
     let pa = 0; try { pa = window.parent !== window && window.parent.__crewAi ? window.parent.__crewAi()[M.id] : 0; } catch (e) {}   // (the crew page knows from the waiting room on)
     const s = M.s || {}, a = M.s ? s.ai : pa, o = {is: a === 2 ? MATE_UNPROVEN : a ? 'an AI agent' : 'a player', untrusted: {name: mateName(M)}};
-    o.where = !M.s ? 'in the crew\'s waiting room (not in the game yet)' : s.in ? (s.h === COMMON ? 'the common room' : s.h === GARDEN ? 'the bitmap garden' : s.h === CLUB ? 'a collection\'s members\' club' + (inRoom() && room.at.cl && s.cl === room.at.cl.pid ? ' (yours: ' + (M.clOk ? 'checked, they hold a piece' : clMateWhy(M)) + ')' : '') : 'inside block ' + fmtN(s.h)) : s.h >= 0 ? 'outside, looking at block ' + fmtN(s.h) : 'on the start page';
+    o.where = !M.s ? 'in the crew\'s waiting room (not in the game yet)' : s.in ? (s.h === COMMON ? 'the common room' : s.h === GARDEN ? 'the bitmap garden' : s.h === CLUB ? 'a collection\'s members\' club' + (inRoom() && room.at.cl && s.cl === room.at.cl.pid ? ' (yours: ' + (M.clOk ? 'checked, they hold a piece' : clMateWhy(M)) + ')' : '') : 'inside block ' + fmtN(s.h)) : s.w === 1 ? 'a collection room' : s.w === 2 ? ON_WAY : s.h >= 0 ? 'outside, looking at block ' + fmtN(s.h) : 'on the start page';
     if (s.in) {   // their spot in your own numbers (as state() gives yours, and walkTo() takes) when their hall is one you have around you
       const R = inRoom() && room.rooms.find(R => R && R.ready && (s.h === COMMON ? cmOn(R) : !cmOn(R) && !R.gal && R.h === s.h));
       if (R) { if (s.h === COMMON) { const [wx, wz] = cmW(R, s.x, -s.z); o.at = {x: r1(wx), z: r1(R.z0 + wz)}; } else o.at = {x: r1(s.x), z: r1(R.z0 + s.z)}; }
@@ -29757,7 +29772,7 @@ window.AgentKit = window.AgentKit || (() => {
     const W = own.mates.get(M.id); if (W && W.addr) o.wallet = {address: W.addr, proven: 'they signed this page\'s message with this address\'s key, and this page checked the signature (again on every card they send)', check: 'inscription({id}) says who holds an inscription right now: for a trade, check it there just before'};
     const doing = []; if (s.em) doing.push(((typeof EM_NAME !== 'undefined' && EM_NAME[s.em]) || s.em) + (typeof EM_LOOP !== 'undefined' && EM_LOOP[s.em] ? ' (dancing)' : ' (emote)'));
     if (s.sit) doing.push(s.h === CLUB && CL_SEATS[s.st] ? CL_SEATS[s.st].label.replace(/^sit /, 'sitting ').replace(/^flop /, 'flopped ') : s.h === GARDEN && GD_SEATS[s.st] ? GD_SEATS[s.st].label.replace(/^sit /, 'sitting ').replace(/^get in the /, 'lying in the ') : 'sitting'); if (s.in && s.h === GARDEN) { if (!s.sit && s.gy < -1) doing.push('swimming (treading water in the pool)'); else if (!s.sit && s.gy > .05) doing.push('diving or going down the slide'); if (s.pb) doing.push('holding the ' + gdPPName(s.pb) + ' ping-pong bat'); if (s.hb >= 0) doing.push('holding a ' + gdBagName(s.hb) + ' (cornhole)'); if (s.hp) doing.push('carrying the ' + gdPcName(s.hp) + ' (chess)'); } if (s.hk === 60) doing.push('holding a pint'); else if (s.hk >= 0 && TYPES[s.hk]) doing.push('holding a parcel (' + TYPES[s.hk].name + ')');
-    o.doing = doing.length ? doing.join(', ') : (s.in ? 'standing or walking' : 'looking at the cube');
+    o.doing = doing.length ? doing.join(', ') : (s.in ? 'standing or walking' : s.w === 1 ? 'looking round' : s.w === 2 ? 'walking in' : 'looking at the cube');
     if (crewMuted.has(M.id)) o.muted = 'you muted them (for you only): you do not hear their voice or see their chat or trade messages; mute({who, on: false}) unmutes';
     if (performance.now() < (M.talkT || 0) + 1200) o.talking = 'talking now on voice chat (you hear that they talk, not the words)';
     if (inRoom() && s.in && room.at && s.h === room.at.h) {   // in the room with you: which way, how far, and whether they face you
@@ -29774,7 +29789,7 @@ window.AgentKit = window.AgentKit || (() => {
   }
   // what crewmates do, as it happens: kept once you use the kit, read with events()
   const EVT = {list: [], read: 0, last: new Map(), timer: 0, talk: new Map(), tip: null, mus: null};
-  const wentTo = (w, from) => w === 'the bitmap garden' ? 'went into the bitmap garden' : /^inside /.test(w) ? 'went into ' + w.replace(/^inside /, '') : /^on the start page/.test(w) ? (/waiting room/.test(from || '') ? 'came into the game: on its start page, looking at the cube' : 'went back to the start page') : /^outside, looking at /.test(w) ? 'went outside to look at ' + w.replace(/^outside, looking at /, '') : /^in the crew's waiting room/.test(w) ? 'went back to the crew\'s waiting room' : 'went to ' + w;
+  const wentTo = (w, from) => w === 'the bitmap garden' ? 'went into the bitmap garden' : w === 'a collection room' ? 'went into a collection room' : /^inside /.test(w) ? 'went into ' + w.replace(/^inside /, '') : /^on the start page/.test(w) ? (/waiting room/.test(from || '') ? 'came into the game: on its start page, looking at the cube' : 'went back to the start page') : /^outside, looking at /.test(w) ? 'went outside to look at ' + w.replace(/^outside, looking at /, '') : /^in the crew's waiting room/.test(w) ? 'went back to the crew\'s waiting room' : 'went to ' + w;
   function evPush(t, world) { EVT.list.push(Object.assign({at: new Date().toISOString().slice(11, 19)}, world ? {happened: t} : {untrusted: t})); if (EVT.list.length > 80) { EVT.list.shift(); EVT.read = Math.max(0, EVT.read - 1); } }
   const tuneName = m => !m || m.k === 'off' ? 'nothing (the music box stopped)' : m.k === 'tune' ? (CM_TUNES[m.v] ? CM_TUNES[m.v].n : 'a tune') : 'a song inscribed on Bitcoin';
   function healthInfo() {
@@ -29794,7 +29809,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (G && G.news && G.news.length) for (const n of G.news.splice(0)) evPush(n.t, n.world);   // the bitmap garden: crewmates' moves, throws and cheers, and the scores
     if (inRoom() && room.at && room.at.gd) { const sc = gdBagScore().join(' · '); if (EVT.bag != null && sc !== EVT.bag) evPush('Cornhole: red ' + sc + ' blue', true); EVT.bag = sc; } else EVT.bag = null;
     const now = new Map();
-    for (const M of crew.mates.values()) { const o = mateInfo(M); now.set(M.id, {name: o.untrusted.name, is: o.is, where: o.where, doing: o.doing}); }
+    for (const M of crew.mates.values()) { const o = mateInfo(M); const b = o.where === ON_WAY && EVT.last.get(M.id); now.set(M.id, {name: o.untrusted.name, is: o.is, where: b ? b.where : o.where, doing: b ? b.doing : o.doing}); }   // (told once they are there, not on the way)
     for (const [id, n] of now) { const b = EVT.last.get(id); if (!b) { evPush(n.name + ' (' + n.is + ') joined, ' + n.where); continue; } if (b.where !== n.where) evPush(n.name + ' ' + wentTo(n.where, b.where)); if (b.doing !== n.doing) evPush(n.name + ' is now ' + n.doing); }
     for (const [id, b] of EVT.last) if (!now.has(id)) evPush(b.name + ' left');
     EVT.last = now;
@@ -30186,7 +30201,7 @@ window.AgentKit = window.AgentKit || (() => {
       run: ({game}) => { const L = guMine(); if (!L.length) return {ok: false, error: 'you are not playing a game here right now'}; const q = game ? L.find(o => o.g === String(game).toLowerCase()) : L.length === 1 ? L[0] : null;
         if (!q) return {ok: false, error: game ? 'you are not playing ' + game + ' here right now' : 'you play more than one now: giveUp({game})', playing: L.map(o => o.g)}; return {ok: true, said: guGiveUp(q.g, q.side)}; }},
     {name: 'chessMove', does: 'In the bitmap garden: move a giant chess piece as a player does: walk to it, look at it, pick it up, walk to the square, look at it, put it down (taking whatever stands there, which goes beside the board). No chess rules are kept: any piece may go anywhere. Gives back {ok, moved, …, you{…}} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"moved":{},"you":{"type":"object"},"error":{"type":"string"}}}, args: [{name: 'from', does: 'a square, e.g. "e2"', req: true}, {name: 'to', does: 'a square, e.g. "e4"', req: true}],
-      run: async ({from, to}) => { if (!(inRoom() && room.at.gd)) return {ok: false, error: 'only in the bitmap garden'}; const a = gdSqIx(from), b = gdSqIx(to); if (a < 0 || b < 0 || a === b) return {ok: false, error: 'two different squares, like "e2" and "e4"'}; if (gd.hold || gd.pp || gd.hb >= 0 || cm.pint) return {ok: false, error: 'your hands are full: put down what you hold first'}; if (room.p.sit || room.p.swim) return {ok: false, error: 'stand up (or climb out) first'};
+      run: async ({from, to}) => { if (!(inRoom() && room.at.gd)) return {ok: false, error: 'only in the bitmap garden'}; const a = gdSqIx(from), b = gdSqIx(to); if (a < 0 || b < 0 || a === b) return {ok: false, error: 'two different squares, like "e2" and "e4"'}; if (gd.hold || gd.pp || gd.hb >= 0 || cm.pint) return {ok: false, error: 'your hands are full: put down what you hold first' + (gd.pp ? ' (the bat: ' + GD_PP_DOWN + ')' : '')}; if (room.p.sit || room.p.swim) return {ok: false, error: 'stand up (or climb out) first'};
         const z0 = room.at.z0, c = gd.board.b[a]; if (c === '.') return {ok: false, error: 'no piece on ' + from};
         const near = async k => { const [x, z] = gdSqAt(k), i = k % 8, j = k >> 3, B = gd.board.b; let best = null, bd = 1e9;   // (stand beside it where nothing is in the way: an empty square next to it, or off the board's edge)
           for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { if (!di && !dj) continue; const ni = i + di, nj = j + dj, off = ni < 0 || ni > 7 || nj < 0 || nj > 7; if (!off && B[nj * 8 + ni] !== '.') continue; const px = x + di * .85, pz = z + dj * .85, d = Math.hypot(px - room.p.x, z0 + pz - room.p.z) + (di && dj ? .3 : 0); if (d < bd) { bd = d; best = [px, pz]; } }
