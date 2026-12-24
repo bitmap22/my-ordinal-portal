@@ -1,0 +1,3 @@
+// temporary: how long each site takes and what it answers
+const real=globalThis.fetch,S={};globalThis.fetch=async(u,o)=>{const h=new URL(u).host,k=S[h]=S[h]||{n:0,ms:0,max:0,codes:{}};const t=Date.now();try{const r=await real(u,o);k.codes[r.status]=(k.codes[r.status]||0)+1;return r;}catch(e){k.codes.none=(k.codes.none||0)+1;throw e;}finally{const d=Date.now()-t;k.n++;k.ms+=d;k.max=Math.max(k.max,d);}};
+const say=()=>console.log('SITES '+Object.entries(S).map(([h,k])=>h+' '+k.n+' asks, mean '+Math.round(k.ms/k.n)+' ms, longest '+k.max+' ms, '+JSON.stringify(k.codes)).join(' | '));setInterval(say,120000).unref();process.on('exit',say);
