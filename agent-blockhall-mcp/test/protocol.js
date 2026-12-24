@@ -31,6 +31,7 @@ let bad = 0; const ok = (cond, what) => { console.log((cond ? 'PASS ' : 'FAIL ')
   ok(nocaps.error && nocaps.error.code === -32602, 'no clientCapabilities: Invalid params (-32602)');
   const tl = await s.ask('tools/list', meta());
   const tools = tl.result.tools;
+  ok(tools.every(t => t.outputSchema && t.outputSchema.type === 'object' && Object.keys(t.outputSchema.properties).length && !t.outputSchema.required), 'tools/list: every tool says what shape its answer comes in');
   ok(tl.result.resultType === 'complete' && tl.result.ttlMs > 0 && tools.length > 25, 'tools/list: ' + tools.length + ' tools, cacheable');
   const pv = tools.find(t => t.name === 'provenanceCheck');
   ok(pv._meta && pv._meta.ui && pv._meta.ui.resourceUri === 'ui://agent-blockhall/view', 'tools/list: provenanceCheck shows in the view (MCP Apps)');

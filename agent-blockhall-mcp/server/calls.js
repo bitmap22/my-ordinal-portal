@@ -43,6 +43,7 @@
     'relay.snort.social': {base: 'wss://relay.snort.social'}, 'relay.nostr.net': {base: 'wss://relay.nostr.net'}
   };
   const ESPLORA = ['mempool.space', 'ordpool.space', 'mempool.fra.mempool.space', 'blockstream.info'];   // (the MCP tool's order; Agent Blockhall's page skips ordpool.space, which browsers can't read)
+  const NO_ORDPOOL = ['tip', 'raw', 'txs', 'outspends', 'merkle', 'recent'];   // (24 Dec 2026: ordpool.space has no page for these, so the tools do not ask it them)
   const MEMPOOL = ESPLORA.slice(0, 3);                                                                  // (mempool.space's own /api/v1 calls: blockstream.info has none)
   const RELAYS = ['relay.primal.net', 'nostr.oxtr.dev', 'offchain.pub', 'relay.snort.social', 'relay.nostr.net'];
   const GROUPS = [
@@ -73,7 +74,7 @@
   const png = r => r.bytes.length > 8 && r.bytes[0] === 0x89 && r.bytes[1] === 0x50 && r.bytes[2] === 0x4e && r.bytes[3] === 0x47 ? 'the picture (' + fmt(r.bytes.length) + ' bytes)' : no('not the picture it should be');
 
   /* ---------- every call the tools make. on: the sites it is asked of (in the order the tools ask them) ---------- */
-  const E = (id, what, path, test) => ({id, group: GROUPS[0].group, what, path, test, on: ESPLORA});
+  const E = (id, what, path, test) => ({id, group: GROUPS[0].group, what, path, test, on: NO_ORDPOOL.includes(id) ? ESPLORA.filter(s => s !== 'ordpool.space') : ESPLORA});
   const V1 = (id, what, path, test) => ({id, group: GROUPS[0].group, what, path, test, on: MEMPOOL});
   const O = (id, what, path, test, extra) => Object.assign({id, group: GROUPS[1].group, what, path, test, on: ['ordinals.com']}, extra || {});
   const DATA = [['source-health', 'week.json', 'Source Health: the week of hourly checks'], ['source-health', 'latest.json', 'Source Health: the last hourly check'],
