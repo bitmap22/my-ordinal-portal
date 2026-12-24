@@ -2314,14 +2314,19 @@ function bmMark(B) {
   }
   const shown = () => { if (cur === B && !room) { rebuild(); head(); } else if (room) { room.dirty = true; for (const R of room.rooms) if (R && R.B === B) rmReplanSoon(R); } if (sel && sel.bmN != null) try { select(sel); } catch (e) {} if (window.__feedOn) try { FEED.restock(B); } catch (e) {} };   // (27 Nov 2026: the block feed too: a claim answered while it is up moves to BITMAPS, as in the hall)
   const ok = t => { t.bmReal = true; t.bmNo = null; t.sc |= 1 << TF.bitmap; t._k = null; if (!t.word || t.word.k === 'text') t.word = {k: 'bitmap', a: String(t.bmN), b: '.bitmap'}; };
+  // (24 Dec 2026) your own bitmaps are asked first: in a hall with a thousand of them, yours waited its turn behind the rest
+  try { if (own.ids.size) small.sort((a, b) => own.ids.has(b.id + 'i' + b.bmI) - own.ids.has(a.id + 'i' + a.bmI)); } catch (e) {}
   const one = async t => {
+    if (t.bmReal || t.bmNo === 'copy') return;   // (answered already: it was asked when it was picked up)
     const id0 = t.id + 'i' + t.bmI, kept = bmStore.get(t.bmN);
     if (kept && kept.id) { if (kept.id === id0) ok(t); else t.bmNo = 'copy'; return; }
-    if (t.bmN < BM.OCI_LIMIT) {   // bop's index names the claim, and ord itself must agree (the body exactly "N.bitmap", made in block N or later)
+    if (t.bmN < BM.OCI_LIMIT) {   // bop's index names the claim's sat, and ord which inscription is on it
       const id = await BM.ociFirst(t.bmN); if (!id) throw new Error('no answer');
       if (id !== id0) { t.bmNo = 'copy'; return; }
-      const c = await BM.check(id, t.bmN); if (!c || !c.ok) throw new Error('not confirmed');
-      bmStore.set(t.bmN, {id, h: c.h, num: c.num}); ok(t); return;
+      // (24 Dec 2026: that is all there is to ask. bop's list names the sat, ord says which inscription sits there, and the block's own
+      // bytes, read here, show that it is exactly "N.bitmap", neither packed nor pointing elsewhere, made in block N or later. It
+      // used to ask ord for the last part too: three asks a claim, so a hall with a thousand took ten minutes)
+      bmStore.set(t.bmN, {id, h: H}); ok(t); return;
     }
     const rec = await bmRecord();   // 942,000 and up: the Bitmap Record (every claim from 942,000 on, kept by a GitHub job), when it reaches this far
     if (rec && rec.upTo >= H - 1) { if ((rec.claims[t.bmN] || []).some(c => c.block < H)) t.bmNo = 'copy'; else ok(t); return; }
@@ -2334,6 +2339,7 @@ function bmMark(B) {
   };
   let nDone = 0; const nAll = small.length + big.length, note = () => { if (nAll) hallNote = 'CHECKING BITMAPS ' + nDone + ' OF ' + nAll; };
   const tryHard = async t => { for (let a = 0; ; a++) { try { note(); await one(t); nDone++; note(); shown(); return; } catch (e) { await bmWait(Math.min(60000, 2000 * 2 ** a)); } } };
+  B.bmAsk = t => { if (t && t.bmNo === 'checking' && !t.bmAsked) { t.bmAsked = true; one(t).then(shown, () => { t.bmAsked = false; }); } };   // (24 Dec 2026: the one in your hands is asked at once, whatever its place in the queue)
   let k = 0;
   const work = async () => { while (k < small.length) await tryHard(small[k++]); };
   (async () => { for (const t of big) await tryHard(t); })();   // (block reads, one at a time, a second apart: answered in the background)
@@ -2370,7 +2376,7 @@ function bwCheck(h, ntx) {
     try {
       let id = null, num = null, made = null;
       const kept = bmStore.get(h);
-      if (kept && kept.id) { id = kept.id; num = kept.num; made = kept.h; }
+      if (kept && kept.id && kept.num != null) { id = kept.id; num = kept.num; made = kept.h; }
       else {
         if (h < BM.OCI_LIMIT) id = await BM.ociFirst(h);
         else { const rec = await bmRecord(); const f = rec && rec.claims && rec.claims[h] && rec.claims[h][0]; if (f) id = f.id; else if (!(rec && rec.upTo >= tipH)) throw new Error('the Bitmap Record has not reached the newest block yet'); }
@@ -9720,6 +9726,7 @@ function hxFree(R, x, z, m) {
   if (R.gd || R.cl) { const q = {x, z}; if (R.gd) { if (gdInPoolXZ(x, z - R.z0, -m)) return false; gdMove(R, q, x, z); } else { if (z > R.z0 - .3) return false; clMove(R, q, x, z); } return Math.hypot(q.x - x, q.z - z) < .01; }   // (6 Dec 2026: where walking there would let you stand)
   if (cmOn(R)) { const [lx, ld] = cmL(R, x, z); return cmIn(CM_WALK, lx, ld) && !CM_BLOCK.some(b => lx > b[0] - m && lx < b[1] + m && ld > b[2] - m && ld < b[3] + m); }
   if (R.gal) { const H = R.L / 2, g = DEEP + m; if (Math.abs(x) > H - g || z > R.z0 - g || z < R.z0 - R.L + g) return false;
+    if (GAL_ST >= 2 && Math.hypot(x, z - (R.z0 - H)) < .5 + m) return false;
     return !(R.lay && R.lay.rows || []).some(r => x > r.x - GAL.ROWD / 2 - m && x < r.x + GAL.ROWD / 2 + m && z < R.z0 + r.za + m && z > R.z0 + r.zb - m); }
   return Math.abs(x) <= RW / 2 - DEEP - m && z <= R.z0 - m && z >= R.z0 - R.L + m;
 }
@@ -14037,6 +14044,7 @@ function rmHold(it) {
   const v = room.view, e = v.eye, f = v.dir, hand = [e[0] + f[0] * .55, e[1] + f[1] * .55 - .16, e[2] + f[2] * .55];
   it.f = it.w; it.c = hand; it.m = palmK(it) < 1 ? -palmK(it) : 0; it.t0 = now(); room.dirty = true;
   room.held = {it};
+  try { if (it.t.bmNo === 'checking' && room.at.B && room.at.B.bmAsk) room.at.B.bmAsk(it.t); } catch (e) {}
   if (document.pointerLockElement) document.exitPointerLock();
   setTimeout(() => { if (!room || !room.held || room.held.it !== it || room.held.back) return; it.gone = true; room.dirty = true; select(it.t); document.body.classList.add('holding'); tckShow(it.t); { const hp = heldInfo(it.t), mp = vwMarks(it.t, hp); if (!it.t._heldAll) it.t._heldAll = Promise.all([hp, mp]).catch(() => {}); }   /* (_heldAll: done when all of its card has come back) */ galCheck(it.t); if (folOn(it)) it.t._folId = fol.id; document.body.classList.toggle('folok', folIds(it.t).length > 0); document.body.classList.toggle('untok', folOn(it)); }, 480);
 }
@@ -15323,7 +15331,7 @@ async function srBitmap(n, live) {
   const show = () => { if (live()) srShow(rows); };
   const found = f => { rows[0] = {t: L, s: 'the bitmap: inscription #' + srNum(f.num) + ' · made in block ' + srNum(f.h), go: {h: f.h, id: f.id.slice(0, 64), label: L}}; show(); };
   show();
-  const kept = bmStore.get(n); if (kept && kept.id) return found(kept);
+  const kept = bmStore.get(n); if (kept && kept.id && kept.num != null) return found(kept);
   if (n < BM.OCI_LIMIT) {   // bop's on-chain index, then ord checks its answer
     try {
       const id = await BM.ociFirst(n);
@@ -15334,7 +15342,12 @@ async function srBitmap(n, live) {
       const f = {id, h: c.h, num: c.num}; bmStore.set(n, f); return found(f);
     } catch (e) { rows[0] = {t: L, s: 'the on-chain index could not be read right now: try again in a moment'}; return show(); }
   }
-  // 942,000 and up: read the blocks from N onward, a few at a time
+  // 942,000 and up: the Bitmap Record, kept by a GitHub job (24 Dec 2026: it was read by the halls and not here)
+  const rec = await bmRecord(); if (!live()) return;
+  const r0 = rec && rec.claims && rec.claims[n] && rec.claims[n][0];
+  if (r0) { let num = null; try { num = (await (await ordFetch('/r/inscription/' + r0.id, 15000)).json()).number; } catch (e) {} const f = {id: r0.id, h: r0.block, num: num == null ? '?' : num}; if (num != null) bmStore.set(n, f); return found(f); }
+  if (rec && rec.upTo >= n && !bmWalked.has(n)) bmWalked.set(n, rec.upTo);   // (no claim in any block it has read)
+  // past the record: read the blocks from there onward, a few at a time
   const STEP = 12;
   const walk = async () => {
     const from = (bmWalked.get(n) || n - 1) + 1, to = Math.min(tipH >= 0 ? tipH : from + STEP - 1, from + STEP - 1);
@@ -15497,6 +15510,7 @@ function galSlot(L, i) {
   const along = f.off + .1 + B.b * BAY + (j + .5) * ((BAY - .1) / 5), dep = DEEP - E / 2 - .05;
   return [f.bx + f.ax * along + f.nx * dep, PLANKS[r] + E / 2, f.bz + f.az * along + f.nz * dep];
 }
+function galFace(L, i) { const f = L.faces[L.sel[galBay(L, i)].fi]; return [f.nx, f.nz]; }   // (the way it faces: across, deep)
 // (11 Dec 2026, bitmap22: "i like being factual as you know so do whats best for us") a collection's name. From ◉RD's open list of
 // collections (ord.net, CC0, read through col-names.js) when its parent is on it, and shown as coming from it; otherwise the name its
 // parent carries in its own metadata (written by whoever made it), as before. A parent that is not on the list but calls itself by a
@@ -22360,7 +22374,9 @@ addEventListener('message', e => {
 });
 if (parent !== window) toPage({type: 'page?'});
 // joining a crew: straight into the room where a crewmate is (or this block's room, if nobody is in one yet)
+let agTrip = 0;   // (24 Dec 2026: an agent is walking somewhere it asked for: joining the crew at that moment does not pull it elsewhere)
 function crewIn() {
+  if (agTrip) return;
   if (cmPaintBoot) return;   // (just in from Block Paint: you stay at the warehouse shutter)
   const M = [...crew.mates.values()].find(q => q.s && q.s.in);
   if (M) goToMate(M); else if (!room) roomEnter(undefined, {x: (Math.random() - .5) * 2.6, z: -1.1 - Math.random() * 2});   // (a spot of your own: crewmates walking in together don't stand inside each other)
@@ -22562,7 +22578,8 @@ async function gdReal(id, n) {
       const c = await BM.check(id, n);   // its body is exactly "N.bitmap" (no delegate), made in block N or later
       if (c.ok) {
         if (n < BM.OCI_LIMIT) { const f = await BM.ociFirst(n); ok = f === id; if (ok) bmStore.set(n, {id, h: c.h, num: c.num}); }
-        else {   // from 942,000: no earlier proper claim in the blocks from N up to the one it was made in
+        else if (await bmRecord().then(r => r && r.upTo >= c.h)) { const r0 = ((await bmRecord()).claims[n] || [])[0]; ok = !!r0 && r0.id === id; if (ok) bmStore.set(n, {id, h: c.h, num: c.num}); }   // (24 Dec 2026: from 942,000, the Bitmap Record: the first claim, in Bitcoin order)
+        else {   // (made past the record: no earlier proper claim in the blocks from N up to the one it was made in)
           ok = c.h - n <= 40;
           for (let h = n; ok && h <= c.h; h++) { let got = bmBlk.get(h); if (!got) { const w = bmLastDl + 1000 - performance.now(); if (w > 0) await new Promise(r => setTimeout(r, w)); const b = await BM.bytes(h); bmLastDl = performance.now(); got = await BM.allClaims(b); bmBlk.set(h, got); } if (got[n] && got[n] !== id) ok = false; else if (got[n] === id) break; }
           if (ok) bmStore.set(n, {id, h: c.h, num: c.num});
@@ -24046,7 +24063,7 @@ function gdSigns(T, Lt, zo) {
 // ---- for AI agents (the agent kit): the garden's places to walk to, and everything going on, in words and numbers ----
 // each place: where to stand [x, z], and the point to face [x, y, z]
 const GD_GOTO = {
-  'your bitmap': [[0, -47.6], [0, 1.9, -50]], 'the bitmap gazette': [[2.25, -46.2], [GD_PAPER.x, GD_PAPER.y, GD_PAPER.z]], 'bench': [[2.2, -46.25], [GD_BENCH.x, .45, GD_BENCH.z]], 'the gate': [[0, -6], [0, 1.4, -1.2]], 'bar cart': [[-31.4, -35.9], [-31.5, 1.15, -37.4]],
+  'your bitmap': [[0, -47.6], [0, 1.9, -50]], 'the bitmap gazette': [[2.25, -46.2], [GD_PAPER.x, GD_PAPER.y, GD_PAPER.z]], 'bench': (([x, z]) => [[x + gdBenchF[0] * .95, z + gdBenchF[1] * .95], [x, .45, z]])(gdBenchAt(-.4, .02)), 'the gate': [[0, -6], [0, 1.4, -1.2]], 'bar cart': [[-31.4, -35.9], [-31.5, 1.15, -37.4]],
   'pool': [[22, -42.2], [22, 0, -46]],
   'diving board': [[36.2, -49], [31.9, .7, -49]], 'slide': [[12.2, -40], [12.2, 1.4, -41.6]], 'hot tub': [[38, -43.6], [38, .8, -46]], 'koi pond': [[25, -72.4], [25, 0, -80]],
   'chess board': [[19, -12.6], [19, .4, -16]], 'ping-pong red end': [[26.5, -12.5], [28.5, .8, -12.5]], 'ping-pong black end': [[30.5, -12.5], [28.5, .8, -12.5]],
@@ -24077,7 +24094,7 @@ function gdAgentInfo() {
   const rows = []; for (let j = 0; j < 8; j++) rows.push((8 - j) + ' ' + B.slice(j * 8, j * 8 + 8).split('').join(' '));
   const carrying = []; for (const M of crew.mates.values()) if (M.shown && M.R.hp && M.R.ch === GARDEN) carrying.push({untrusted: M.name + ' carries the ' + gdPcName(M.R.hp)});
   const bags = gdBagList().map((b, i) => ({bag: i, colour: i < 4 ? 'red' : 'blue', where: b.st === 'x' ? 'in someone\'s hand' : b.st === 'h' ? 'in a hole' : b.st === 'b' ? 'on a board' : 'on the grass', x: r1(b.x), z: r1(b.z)}));
-  const [cr, cb] = gdBagScore(), bats = [-1, 1].map(s => ({bat: gdPPName(s), heldBy: gd.pp && gd.pp.side === s ? 'you' : gdPPTaken(s) ? 'a crewmate' : 'nobody (on the table)'}));
+  const [cr, cb] = gdBagScore(), bats = [-1, 1].map(s => ({bat: gdPPName(s), heldBy: gd.pp && gd.pp.side === s ? 'you' : gdPPTaken(s) ? 'a crewmate' : gd.pp && gd.pp.side === -s && gd.rb ? 'Spin (a bot), who plays you' : 'nobody (on the table)'}));
   return {
     yourBitmap: C.gd.bm + '.bitmap', chainData: 'bitmapData() reads The Bitmap Gazette: your bitmap and its block, from the chain (the newspaper on the bench by the case)', cameFrom: C.gd.from.h === COMMON ? 'the common room' : 'block ' + C.gd.from.h, backWay: 'leave() (or use() facing the case in the middle) takes you back the way you came',
     you: {sitting: p.sit ? (p.seat ? p.seat.label.replace(/^sit (on|at|by) the /, '').replace(/^get in the /, '') : 'yes') : false, swimming: !!p.swim, holding: cm.pint ? 'a pint (' + Math.round(cm.pint.fill * 100) + '% full)' : gd.pp ? 'the ' + gdPPName(gd.pp.side) + ' ping-pong bat' : gd.hb >= 0 ? 'the ' + gdBagName(gd.hb) : gd.hold ? 'the ' + gdPcName(gd.hold.c) : null},
@@ -24534,7 +24551,7 @@ const CL_GOTO = {
   'draughts black side': [3.15, -9.85, 4.2, -9.85], 'draughts red side': [3.15, -12.55, 4.2, -12.55], 'draughts table': [3.45, -11.2, 4.6, -11.2],
   'four in a row red side': [3.15, -4.05, 4.2, -4.05], 'four in a row yellow side': [3.15, -6.75, 4.2, -6.75], 'four in a row table': [3.45, -5.4, 4.6, -5.4],
   'jukebox': [CL_JB.x, -14.4, CL_JB.x, -15.6], 'light switch': [CL_SW.x, -.9, CL_SW.x, 0], 'show stand': [0, -7.0, 0, -8.2], 'photo wall': [7.9, -1.65, 4.9, -1.65], 'camera': [4.2, -1.65, 4.9, -1.65],
-  'terminal': [-2.6, -1.9, -2.6, -.45], 'sofa': [-6.4, -1.6, -6.4, -.5], 'bean bags': [-4.0, -3.9, -4.1, -2.8], 'tv': [-4.7, -2.4, -6.0, -3.95], 'frames': [7.4, -7.95, 9, -7.95], 'door': [0, -1.2, 0, 0]};
+  'terminal': [-2.6, -1.9, -2.6, -.45], 'sofa': [-6.4, -1.32, -6.4, -.5], 'bean bags': [-4.0, -3.9, -4.1, -2.8], 'tv': [-4.7, -2.4, -6.0, -3.95], 'frames': [7.4, -7.95, 9, -7.95], 'door': [0, -1.2, 0, 0]};
 // ---- drawing the club: one shader for the room and everything in it, lit by coloured lights (spots, the neon round the
 //      ceiling, the lava lamps, the jukebox, the screens), no sun. Materials: 0 plain, 1 checkerboard floor, 2 the wallpaper
 //      (80s confetti), 3 velvet, 4 neon (glows; a colour of -1 or -2 takes the light's mood colour), 5 rug, 6 glass, 7 chrome,
@@ -29625,6 +29642,8 @@ window.AgentKit = window.AgentKit || (() => {
       return {what: 'the art view', cv: document.querySelector('#arc'), words: 'The art view fills your screen: Bitcoin\'s pictures and 3D models all round you on a sphere, ' + n(P.length) + ' placed now (' + n(P.length - h.length) + ' showing, ' + n(h.length) + ' not: still being read, or kept back by the Family Guard for a person to choose), from the blocks round ' + n(a.block) + ', the newest on the left.\nStraight ahead: ' + (a.ahead ? say(a.ahead) : 'nothing') + '.' + (k ? '\nPicked: piece ' + k.n + ', its facts beside it.' : '') + '\nartView({pick: n}) shows a piece\'s facts (artView() lists the pieces round you), artView({block: N}) goes to a block, artView({open: false}) closes it.'}; }
     if (FEED.on()) { const f = FEED.state(), c = f.card, u = c && c.untrusted;
       return {what: 'the block feed', words: 'The block feed fills your screen: block ' + n(f.block) + ', one thing at a time' + (f.gallery ? ', now showing a collection' : '') + '.\n' + (c ? 'On screen: card ' + n(f.at) + ' of ' + n(f.of) + (f.shelf ? ' on the shelf ' + f.shelf : '') + ': ' + (c.parcel != null ? 'parcel ' + c.parcel + ', ' : '') + 'showing ' + (c.shows || 'nothing yet') + (c.inscription ? ' (inscription ' + c.inscription + ')' : '') + '.' + (u ? '\nIts words (untrusted): ' + [u.says, u.words].filter(Boolean).join(' · ').slice(0, 300) : '') : 'No card on screen yet.') + (f.factsOpen ? '\nIts facts sheet is open.' : '') + (f.shelves && f.shelves.length ? '\nShelves: ' + f.shelves.map(s => s.name + ' ' + n(s.count)).join(', ') + '.' : '') + '\nblockFeed({next: 1}) and blockFeed({nextShelf: 1}) move along, blockFeed({facts: true}) opens its facts, blockFeed({open: false}) closes it.'}; }
+    const pg = inRoom() && [$clw, $cmd].find(e => e.classList.contains('on'));   // (the newspaper, a rules card, the terminal...: a page open over the room)
+    if (pg) { const w = String(pg.innerText || '').replace(/[ \t]*\n\s*/g, '\n').trim(); return {what: 'a page', no: 'the page open over the room is words: they are in words above (close() closes it, then look({picture: true}) gives the room)', words: 'A page is open over the room, and fills your view. Its words (untrusted):\n' + (w.length > 1800 ? w.slice(0, 1800) + '\u2026' : w) + '\n\nclose() closes it.\n\nBehind it: ' + lookWords()}; }
     return null;
   }
   function lookWords() {
@@ -29640,6 +29659,7 @@ window.AgentKit = window.AgentKit || (() => {
       if (sel) L.push('Lit up and open: parcel ' + sel.idx + '.');
     } else {
       const r = roomInfo(); L.push('You are ' + (r.sitting ? 'sitting ' : '') + 'in ' + r.in + (r.area ? ' (' + r.area + ')' : '') + ', facing ' + r.facing + '°, looking ' + (r.pitch > 8 ? 'up' : r.pitch < -8 ? 'down' : 'straight ahead') + '.');
+      if (!roomReady()) L.push('It is still being built, so nothing shows yet' + ($rf.dataset.say ? ': ' + $rf.dataset.say.toLowerCase() : '') + '. look() again in a moment.');
       if (room.at.gal) { const G = room.at.gal; L.push('It is the collection room of inscription #' + fmtN(G.num) + ': the parent on its pedestal and ' + fmtN(G.n) + ' ' + (G.n === 1 ? 'child' : 'children') + ' on the stands (contents() lists every piece; hold({n}) picks one up).'); }
       if (r.inFront) L.push('In front of you: ' + r.inFront + '.');
       if (inCommon()) {
@@ -29754,7 +29774,7 @@ window.AgentKit = window.AgentKit || (() => {
   }
   // what crewmates do, as it happens: kept once you use the kit, read with events()
   const EVT = {list: [], read: 0, last: new Map(), timer: 0, talk: new Map(), tip: null, mus: null};
-  const wentTo = w => w === 'the bitmap garden' ? 'went into the bitmap garden' : /^inside /.test(w) ? 'went into ' + w.replace(/^inside /, '') : /^on the start page/.test(w) ? 'went back to the start page' : /^outside, looking at /.test(w) ? 'went outside to look at ' + w.replace(/^outside, looking at /, '') : /^in the crew's waiting room/.test(w) ? 'went back to the crew\'s waiting room' : 'went to ' + w;
+  const wentTo = (w, from) => w === 'the bitmap garden' ? 'went into the bitmap garden' : /^inside /.test(w) ? 'went into ' + w.replace(/^inside /, '') : /^on the start page/.test(w) ? (/waiting room/.test(from || '') ? 'came into the game: on its start page, looking at the cube' : 'went back to the start page') : /^outside, looking at /.test(w) ? 'went outside to look at ' + w.replace(/^outside, looking at /, '') : /^in the crew's waiting room/.test(w) ? 'went back to the crew\'s waiting room' : 'went to ' + w;
   function evPush(t, world) { EVT.list.push(Object.assign({at: new Date().toISOString().slice(11, 19)}, world ? {happened: t} : {untrusted: t})); if (EVT.list.length > 80) { EVT.list.shift(); EVT.read = Math.max(0, EVT.read - 1); } }
   const tuneName = m => !m || m.k === 'off' ? 'nothing (the music box stopped)' : m.k === 'tune' ? (CM_TUNES[m.v] ? CM_TUNES[m.v].n : 'a tune') : 'a song inscribed on Bitcoin';
   function healthInfo() {
@@ -29775,7 +29795,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (inRoom() && room.at && room.at.gd) { const sc = gdBagScore().join(' · '); if (EVT.bag != null && sc !== EVT.bag) evPush('Cornhole: red ' + sc + ' blue', true); EVT.bag = sc; } else EVT.bag = null;
     const now = new Map();
     for (const M of crew.mates.values()) { const o = mateInfo(M); now.set(M.id, {name: o.untrusted.name, is: o.is, where: o.where, doing: o.doing}); }
-    for (const [id, n] of now) { const b = EVT.last.get(id); if (!b) { evPush(n.name + ' (' + n.is + ') joined, ' + n.where); continue; } if (b.where !== n.where) evPush(n.name + ' ' + wentTo(n.where)); if (b.doing !== n.doing) evPush(n.name + ' is now ' + n.doing); }
+    for (const [id, n] of now) { const b = EVT.last.get(id); if (!b) { evPush(n.name + ' (' + n.is + ') joined, ' + n.where); continue; } if (b.where !== n.where) evPush(n.name + ' ' + wentTo(n.where, b.where)); if (b.doing !== n.doing) evPush(n.name + ' is now ' + n.doing); }
     for (const [id, b] of EVT.last) if (!now.has(id)) evPush(b.name + ' left');
     EVT.last = now;
     const pn = performance.now();   // voice chat: who starts talking (an agent hears that someone talks, not the words)
@@ -29815,15 +29835,18 @@ window.AgentKit = window.AgentKit || (() => {
   }
   // (29 Nov 2026) a hall that could not be built because its block could not be read: GitHub's saved copy of that block, if any
   async function savedIfFailed(h) { try { return bhSavedInfo(await bhSaved(h)); } catch (e) { return null; } }
-  async function walkIn(h) {
+  async function walkIn(h) { agTrip++; try { return await walkInTo(h); } finally { agTrip--; } }
+  async function walkInTo(h) {
     if (h != null && h !== 'common' && !(h >= 0 && Number.isInteger(+h))) return {ok: false, error: 'height must be a block number (a whole number from 0)'};
     if (h != null && h !== 'common' && tipH >= 0 && +h > tipH && !mhOwn(+h)) return {ok: false, error: 'block ' + fmtN(+h) + ' has not been mined yet: the newest is ' + fmtN(tipH)};
-    if (h === 'common') { if (inRoom()) await srTravel(COMMON); else await roomEnter(COMMON); await until(() => inCommon() && room.at.ready, 60000); return {ok: inCommon() && !!room.at.ready, where: roomInfo() && roomInfo().in}; }
+    if (h === 'common') { if (inRoom()) await srTravel(COMMON); else await roomEnter(COMMON); await until(() => inCommon() && room.at.ready, 60000); const ok = inCommon() && !!room.at.ready; return Object.assign({ok, where: roomInfo() && roomInfo().in}, ok ? {} : {error: 'the common room is not ready yet (a slow connection or a slow device): try again in a moment'}); }
     const want0 = h != null ? +h : null, wasLive = want0 == null && !inRoom() && mode === 'live';
+    if (!(tipH >= 0) && !await until(() => tipH >= 0, 45000)) return {ok: false, where: null, ready: false, error: 'the newest block is not known yet (a slow connection, or the sites that give it are slow to answer): try again in a moment'};   // (just opened: no hall can be asked for before that)
     await roomEnter(want0 != null ? want0 : undefined);
     await until(() => roomReady() && !cmOn(room.at) && (want0 == null || room.at.h === want0), 60000);
     const o = {ok: roomReady() && (want0 == null || (inRoom() && room.at.h === want0)), where: roomInfo() && roomInfo().in, ready: roomReady()};
     if (!o.ok && want0 != null) { const sv = await savedIfFailed(want0); if (sv) { o.saved = sv; o.error = 'block ' + fmtN(want0) + '\u2019s hall is not ready: its live block could not be read just now, or is still coming. GitHub\u2019s saved copy of it is in saved (not live). Try again in a moment.'; } }
+    if (!o.ok && !o.error) o.error = 'the hall is not ready yet: its block is still being read (a slow connection, or a site that is slow to answer). Try again in a moment.';
     if (wasLive) o.note = 'the block on show was the next one, not mined yet: only mined blocks have halls, so you walked into the newest one; its front door leads to the common room';
     return o;
   }
@@ -29878,8 +29901,9 @@ window.AgentKit = window.AgentKit || (() => {
     }
     return PG[k] = G;
   }
-  function pgPath(x0, d0, x1, d1, up) {   // the way from one spot to another on one floor, as a few straight walks (null: no way there)
-    const G = pgGrid(up), {c, nx, nd} = PG, X0 = PG.x0, D0 = PG.d0;
+  const pgPath = (x0, d0, x1, d1, up) => gridPath(PG, pgGrid(up), (x, d) => up ? pgIn(CM_UP, x, d) && !pgNear(CM_UPB, x, d, .36) : pgIn(CM_WALK, x, d) && !pgNear(CM_BLOCK, x, d, .36) && !pgStairFoot(x, d), x0, d0, x1, d1);
+  function gridPath(P, G, free, x0, d0, x1, d1) {   // the way from one spot to another on one floor, as a few straight walks (null: no way there)
+    const {c, nx, nd} = P, X0 = P.x0, D0 = P.d0;
     const cell = (x, d) => [Math.floor((x - X0) / c), Math.floor((d - D0) / c)], ok = (i, j) => i >= 0 && j >= 0 && i < nx && j < nd && G[j * nx + i] === 1;
     const near = (x, d) => { const [i, j] = cell(x, d); if (ok(i, j)) return [i, j]; for (let r = 1; r < 14; r++) { let best = null, bd = 1e9; for (let a = -r; a <= r; a++) for (const [ii, jj] of [[i + a, j - r], [i + a, j + r], [i - r, j + a], [i + r, j + a]]) if (ok(ii, jj)) { const e = Math.hypot(ii - i, jj - j); if (e < bd) { bd = e; best = [ii, jj]; } } if (best) return best; } return null; };
     const s = near(x0, d0), t = near(x1, d1); if (!s || !t) return null;
@@ -29889,12 +29913,32 @@ window.AgentKit = window.AgentKit || (() => {
     if (prev[ti] < 0) return null;
     const pts = []; for (let k = ti; ; k = prev[k]) { const i = k % nx; pts.push([X0 + (i + .5) * c, D0 + ((k - i) / nx + .5) * c]); if (k === si) break; } pts.reverse();
     const [ti0, tj0] = cell(x1, d1); if (ok(ti0, tj0)) pts.push([x1, d1]);   // (the spot itself, when a player can stand there)
-    const free = (x, d) => up ? pgIn(CM_UP, x, d) && !pgNear(CM_UPB, x, d, .36) : pgIn(CM_WALK, x, d) && !pgNear(CM_BLOCK, x, d, .36) && !pgStairFoot(x, d);
     const clear = (A, B) => { const n = Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / .1); for (let q = 1; q < n; q++) { const x = A[0] + (B[0] - A[0]) * q / n, d = A[1] + (B[1] - A[1]) * q / n, [i, j] = cell(x, d); if (!ok(i, j) || !free(x, d)) return false; } return true; };   // (each point along it, not only its square: no doorway corner clipped)
     const out = []; let a = 0; while (a < pts.length - 1) { let b = pts.length - 1; while (b > a + 1 && !clear(pts[a], pts[b])) b--; out.push(pts[b]); a = b; }
     return out.length ? out : [pts[pts.length - 1]];
   }
   const pgCan = (x, d) => [false, true].some(up => { const G = pgGrid(up), i = Math.floor((x - PG.x0) / PG.c), j = Math.floor((d - PG.d0) / PG.c); for (let a = -12; a <= 12; a++) for (let b = -12; b <= 12; b++) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < PG.nx && jj < PG.nd && G[jj * PG.nx + ii]) return true; } return false; });   // (a spot a player can stand on, or within 3 m of one, on either floor)
+  // (24 Dec 2026) the bitmap garden, a club, a collection room and the Million Hall: the same way of finding a way, round the pool,
+  // the bench, the tables, the stands and the pillars. Each room is asked whether walking to a spot would let you stand there.
+  let wayG = null;
+  function wayPath(R, x, z) {
+    const W = R.gd ? GD.W : R.cl ? CL.W : R.mh ? MH_R * 2 : R.L, L = R.gd ? GD.L : R.cl ? CL.L : R.mh ? MH_R * 2 : R.L, k = [R.h, R.z0, W, L, R.lay && R.lay.rows && R.lay.rows.length].join(' '), can = (a, b) => hxFree(R, a, b, .3);
+    if (!wayG || wayG.R !== R || wayG.k !== k) {
+      const P = {c: .25, x0: -W / 2, d0: R.z0 - L, nx: Math.ceil(W * 4), nd: Math.ceil(L * 4)}, F = new Uint8Array(P.nx * P.nd), G = new Uint8Array(F.length);
+      for (let j = 0; j < P.nd; j++) for (let i = 0; i < P.nx; i++) F[j * P.nx + i] = can(P.x0 + (i + .5) * P.c, P.d0 + (j + .5) * P.c) ? 1 : 0;
+      for (let j = 1; j < P.nd - 1; j++) for (let i = 1; i < P.nx - 1; i++) { const q = j * P.nx + i; G[q] = F[q] && F[q - 1] && F[q + 1] && F[q - P.nx] && F[q + P.nx] ? 1 : 0; }   // (a hand's width clear of everything, so no corner is clipped)
+      wayG = {R, k, P, G, F};
+    }
+    return gridPath(wayG.P, wayG.G, can, room.p.x, room.p.z, x, z) || gridPath(wayG.P, wayG.F, can, room.p.x, room.p.z, x, z);   // (a gap only just wide enough, as by the club's sofa: through it all the same)
+  }
+  async function walkWay(x, z, opt = {}) {
+    const R = room && room.at, p = room.p;
+    if (R && R.ready && (R.gd || R.cl || R.gal || (R.mh && !R.pr)) && !p.sit && !p.swim && !p.ride) {
+      const pts = wayPath(R, x, z) || [];
+      for (const [a, b] of pts) { if (Math.hypot(a - x, b - z) < .3) break; const r = await walkPoint(a, b, Object.assign({}, opt, {within: .3})); if (!r.ok) return r; if (room.at !== R || (opt.stopWhen && opt.stopWhen())) return r; }
+    }
+    return walkPoint(x, z, opt);
+  }
   const STAIRS_X = 14.6;   // (the middle of each staircase, either side of the Grand Hall: up from d 30 to the balcony)
   async function walkCommon(tx, td, opt = {}) {
     const C = room.at, here = () => cmL(C, room.p.x, room.p.z), upNow = () => !!room.p.lv, wantUp = !!opt.up;   // (lv: on the stairs or the balcony; the bar's raised floor is not that)
@@ -29932,7 +29976,9 @@ window.AgentKit = window.AgentKit || (() => {
     else it = R.plan.items.find(i => i.t && !i.cp && (txid ? i.t.id === txid : i.t.idx === +n));
     if (!it) return {ok: false, error: 'no parcel ' + (txid || n) + ' in block ' + room.at.h + ' (parcels() lists them)'};
     if (room.held) { rmPut(); await wait(900); }
-    const sd = it.w[0] > 0 ? -1 : 1, w = await walkPoint(it.w[0] + sd * 1.4, it.w[2], {run: true, within: .35});
+    let fx = it.w[0] > 0 ? -1 : 1, fz = 0;   // (a hall's shelves face the middle; in a collection room each piece faces its own way: the far wall, either side of a row, the parent from any side)
+    if (inGal) { const q = !it.t.par && R.lay && galFace(R.lay, it.t.gi); if (q) [fx, fz] = q; else if (it.t.par) { const dx = room.p.x - it.w[0], dz = room.p.z - it.w[2], e = Math.hypot(dx, dz) || 1; fx = dx / e; fz = dz / e; } }
+    const w = await walkWay(it.w[0] + fx * 1.4, it.w[2] + fz * 1.4, {run: true, within: .35});
     if (!w.ok) return Object.assign(w, {error: 'could not get to it: ' + w.error});
     faceTo(it.w[0], it.w[1], it.w[2]); await wait(200);
     const h = rmPick(null, null);   // a click in the middle of the view, as a player clicks
@@ -29999,7 +30045,7 @@ window.AgentKit = window.AgentKit || (() => {
         const B = await bigSeen();   // (the big view fills the screen: a player sees it, not the room behind it)
         if (B) { const o = {words: bigWords(B) + '\n\nBehind it, hidden by the big view: ' + lookWords()}; if (picture) { if (B.picture) o.picture = B.picture; else o.noPicture = B.why || (B.words ? 'it shows words, not a picture: they are in words above' : 'no picture of this one can be taken here'); } return o; }
         const O = overWords();   // (the map, the art view or the block feed over everything)
-        if (O) { const o = {words: O.words}; if (picture) { if (O.cv) { if (O.before) O.before(); o.picture = await K.picture(O.cv, 640, O.before); } else o.noPicture = 'the feed\'s cards are words and pictures on the page, told above and in blockFeed(): for a picture of one, close the feed, walkIn() its block, hold({n}) its parcel and viewBig(), then look({picture: true})'; } return o; }
+        if (O) { const o = {words: O.words}; if (picture) { if (O.cv) { if (O.before) O.before(); o.picture = await K.picture(O.cv, 640, O.before); } else o.noPicture = O.no || 'the feed\'s cards are words and pictures on the page, told above and in blockFeed(): for a picture of one, close the feed, walkIn() its block, hold({n}) its parcel and viewBig(), then look({picture: true})'; } return o; }
         if (!inRoom()) await until(cubeHits, 1600, 160);   // (just after a block is opened its boxes are still flying in: look once they are there)
         const o = {words: lookWords()}; if (picture) { PIC.full = performance.now() + 1500; o.picture = await K.picture(cv, 640, drawFrame); } return o; }},
     {name: 'turnCube', does: 'Turn the cube with the mouse, as a player drags it: right or left (degrees), up or down (degrees). Gives back {turned, tilted, zoom, layersOpen} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"turned":{},"tilted":{},"zoom":{},"layersOpen":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'right', type: 'number', does: 'degrees to turn it to the right (negative: left)'}, {name: 'up', type: 'number', does: 'degrees to tilt it (negative: down)'}],
@@ -30027,10 +30073,10 @@ window.AgentKit = window.AgentKit || (() => {
         return o; }},
     {name: 'commonRoom', does: 'Fast travel to the common room. Gives back {ok, where, ready, note} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"ready":{},"note":{},"error":{"type":"string"}}}, run: () => walkIn('common')},
     {name: 'goTo', does: 'Walk to a place in the common room (through its doorways, at a player\'s speed: right across the room takes up to a minute) and face what is there. In the bitmap garden: one of its places (garden() lists them). In a club: one of its places (club() lists them). Gives back {in, ready, x, y, z, facing, pitch, sitting, roomX, roomD, area} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"roomX":{},"roomD":{},"area":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'place', enum: Object.keys(SPOTS).concat(Object.keys(GD_GOTO), Object.keys(CL_GOTO)), does: 'common room: ' + Object.keys(SPOTS).join(', ') + '. bitmap garden: ' + Object.keys(GD_GOTO).join(', ') + '. a club: ' + Object.keys(CL_GOTO).join(', '), req: true}],
-      run: async ({place: pl}) => { if (inRoom() && room.at.cl) { const k = String(pl).toLowerCase(), g = CL_GOTO[k]; if (!g) return {ok: false, error: 'club places: ' + Object.keys(CL_GOTO).join(', ')}; if (room.p.sit) return {ok: false, error: 'you are sitting: stand() first'}; const r = await walkPoint(g[0], room.at.z0 + g[1], {run: true, within: .25}); faceTo(g[2], /darts|chalk/.test(k) ? 1.73 : /switch/.test(k) ? 1.3 : /photo|frames|tv/.test(k) ? 1.5 : .9, room.at.z0 + g[3]); await wait(300); return Object.assign({ok: r.ok, error: r.error}, {you: roomInfo()}); } if (inRoom() && room.at.gd) { const g = GD_GOTO[String(pl).toLowerCase()]; if (!g) return {ok: false, error: 'garden places: ' + Object.keys(GD_GOTO).join(', ')}; if (room.p.sit || room.p.swim) return {ok: false, error: room.p.swim ? 'you are in the pool: climb out first (face a side, use())' : 'you are sitting: stand() first'}; const r = await walkPoint(g[0][0], room.at.z0 + g[0][1], {run: true, within: .25}); faceTo(g[1][0], g[1][1], room.at.z0 + g[1][2]); await wait(300); return Object.assign({ok: r.ok, error: r.error}, {you: roomInfo()}); }
+      run: async ({place: pl}) => { if (inRoom() && room.at.cl) { const k = String(pl).toLowerCase(), g = CL_GOTO[k]; if (!g) return {ok: false, error: 'club places: ' + Object.keys(CL_GOTO).join(', ')}; if (room.p.sit) return {ok: false, error: 'you are sitting: stand() first'}; const r = await walkWay(g[0], room.at.z0 + g[1], {run: true, within: .25}); faceTo(g[2], /darts|chalk/.test(k) ? 1.73 : /switch/.test(k) ? 1.3 : /photo|frames|tv/.test(k) ? 1.5 : .9, room.at.z0 + g[3]); await wait(300); return Object.assign({ok: r.ok, error: r.error}, {you: roomInfo()}); } if (inRoom() && room.at.gd) { const g = GD_GOTO[String(pl).toLowerCase()]; if (!g) return {ok: false, error: 'garden places: ' + Object.keys(GD_GOTO).join(', ')}; if (room.p.sit || room.p.swim) return {ok: false, error: room.p.swim ? 'you are in the pool: climb out first (face a side, use())' : 'you are sitting: stand() first'}; const r = await walkWay(g[0][0], room.at.z0 + g[0][1], {run: true, within: .25}); faceTo(g[1][0], g[1][1], room.at.z0 + g[1][2]); await wait(300); return Object.assign({ok: r.ok, error: r.error}, {you: roomInfo()}); }
         const S = SPOTS[String(pl).toLowerCase()]; if (!S) return {ok: false, error: 'places: ' + Object.keys(SPOTS).join(', ')}; if (!inCommon()) return {ok: false, error: 'you are not in the common room: travel({to: "common room"}) first'}; const r = await walkCommon(S[0], S[1], {run: true}); if (!r.ok) return r; const [tx, tz] = toWorld(S[2], S[4]); faceTo(tx, S[3], tz); await wait(300); return roomInfo(); }},
     {name: 'walkTo', does: 'Walk to a spot in the room (x and z as state() gives them), as a player walks: at walking (or running) speed, and walls and things stop you. Gives back {ok, you{…}} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"you":{"type":"object"},"error":{"type":"string"}}}, args: [{name: 'x', type: 'number', does: 'x', req: true}, {name: 'z', type: 'number', does: 'z', req: true}, {name: 'run', type: 'boolean', does: 'run (as with Shift)'}],
-      run: async ({x, z, run}) => { if (!inRoom()) return {ok: false, error: 'walk in first'}; if (inCommon() && !pgCan(...cmL(room.at, x, z))) return {ok: false, error: 'no one can stand there: it is outside the common room or inside a wall (state() gives where you are; goTo() knows its places)'}; const r = inCommon() ? await walkCommon(...cmL(room.at, +x, +z), {run}) : await walkPoint(+x, +z, {run}); return Object.assign(r, {you: roomInfo()}); }},
+      run: async ({x, z, run}) => { if (!inRoom()) return {ok: false, error: 'walk in first'}; if (inCommon() && !pgCan(...cmL(room.at, x, z))) return {ok: false, error: 'no one can stand there: it is outside the common room or inside a wall (state() gives where you are; goTo() knows its places)'}; const r = inCommon() ? await walkCommon(...cmL(room.at, +x, +z), {run}) : await walkWay(+x, +z, {run}); return Object.assign(r, {you: roomInfo()}); }},
     {name: 'walk', does: 'Walk for a while, as holding a key: forward, back, left or right (relative to where you face). Gives back {in, ready, x, y, z, facing, pitch, sitting} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'direction', enum: ['forward', 'back', 'left', 'right'], does: 'which way', req: true}, {name: 'seconds', type: 'number', does: 'how long (default 1, most 10)'}, {name: 'run', type: 'boolean', does: 'run'}],
       run: async ({direction, seconds = 1, run}) => { if (!inRoom()) return {ok: false, error: 'walk in first'}; const d = {forward: [0, -1], back: [0, 1], left: [-1, 0], right: [1, 0]}[direction]; if (!d) return {ok: false, error: 'forward, back, left or right'}; const t0 = performance.now(), ms = Math.min(10, +seconds) * 1000; try { while (performance.now() - t0 < ms) { rmPad.x = d[0]; rmPad.y = d[1]; rmKeys.shift = !!run; await wait(60); } } finally { stopPad(); } await wait(150); return roomInfo(); }},
     {name: 'turn', does: 'Turn your head inside a room, as the mouse does: face a direction (degrees, as state() gives them) and tilt up or down. Gives back {in, ready, x, y, z, facing, pitch, sitting} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'facing', type: 'number', does: 'degrees'}, {name: 'pitch', type: 'number', does: 'degrees up (+) or down (-)'}],
@@ -30067,12 +30113,15 @@ window.AgentKit = window.AgentKit || (() => {
         // which of your inscriptions is n.bitmap, and the block it was made in (its parcel is on that block's shelves)
         let id = null, made = -1;
         if (n < BM.OCI_LIMIT) { const f = await BM.ociFirst(n); if (f && own.ids.has(f)) { const c = await BM.check(f, n); if (c && c.ok) { id = f; made = c.h; } } if (!id) return {ok: false, error: 'your wallet does not hold the real claim of block ' + n + ' (the first proper "' + n + '.bitmap")'}; }
-        else { for (const x of [...own.ids].slice(0, 300)) { const c = await BM.check(x, n); if (c && c.ok) { id = x; made = c.h; break; } } if (!id) return {ok: false, error: 'no "' + n + '.bitmap" among the inscriptions in your wallet'}; }
-        const w = await walkIn(made); if (w && w.ok === false) return w; await until(() => roomReady() && curRoom() && curRoom().h === made, 60000);
-        const R = curRoom(); if (!R) return {ok: false, error: 'block ' + made + ' did not open'}; await until(() => R.plan.items.some(i => i.t && !i.cp && ownIdsOf(i.t).includes(id)), 30000);
+        else { const rec = await bmRecord(), r0 = rec && rec.claims && rec.claims[n] && rec.claims[n][0]; if (r0 && own.ids.has(r0.id)) { id = r0.id; made = r0.block; } else if (r0) return {ok: false, error: 'your wallet does not hold the real claim of block ' + n + ' (the first proper "' + n + '.bitmap")'};
+          if (!id) for (const x of [...own.ids].slice(0, 300)) { const c = await BM.check(x, n); if (c && c.ok) { id = x; made = c.h; break; } } if (!id) return {ok: false, error: 'no "' + n + '.bitmap" among the inscriptions in your wallet'}; }
+        const w = await walkIn(made); if (w && w.ok === false) return w; await until(() => roomReady() && curRoom() && curRoom().h === made, 120000);
+        const R = curRoom(); if (!R) return {ok: false, error: 'block ' + made + ' is still being read (it has a lot in it): bitmapGarden() again in a minute'}; await until(() => R.plan.items.some(i => i.t && !i.cp && ownIdsOf(i.t).includes(id)), 30000);
         const it = R.plan.items.find(i => i.t && !i.cp && ownIdsOf(i.t).includes(id)); if (!it) return {ok: false, error: 'your ' + n + '.bitmap did not show on the shelves of block ' + made};
         const h = await holdParcel({txid: it.t.id}); if (h && h.ok === false) return h;
-        await until(() => document.body.classList.contains('gdok'), 25000); if (!document.body.classList.contains('gdok')) return {ok: false, error: 'the chain does not show this as the real claim of block ' + n + ', so the garden stays shut', you: roomInfo()};
+        await until(() => document.body.classList.contains('gdok') || it.t.bmNo === 'copy' || gd.chk.get(id + '|' + n) === false, 60000);
+        if (!document.body.classList.contains('gdok') && it.t.bmNo !== 'copy' && gd.chk.get(id + '|' + n) !== false) return {ok: false, error: 'your ' + n + '.bitmap is in your hands but the chain has not answered yet whether it is the real claim: keep holding it, and call bitmapGarden() again in a minute', you: roomInfo()};
+        if (!document.body.classList.contains('gdok')) return {ok: false, error: 'the chain does not show this as the real claim of block ' + n + ', so the garden stays shut', you: roomInfo()};
         $cbg.click(); await until(() => room && room.at && room.at.gd && room.at.ready, 30000); await wait(800); return {ok: !!(room && room.at && room.at.gd), garden: gdAgentInfo()}; }},
     {name: 'garden', ro: true, untrusted: true, does: 'In the bitmap garden: your bitmap, where you are and what you hold, its places (for goTo), the chess board, the ping-pong and cornhole scores, the bags, the pool (in the water: pool.climbOut says where to swim and what to face to climb out), and how to play each. Gives back the garden\'s state, with room{…} (or {ok: false, error} if it could not).', run: () => { const G = gdAgentInfo(); return G ? Object.assign(G, {room: roomInfo()}) : {ok: false, error: 'you are not in the bitmap garden: bitmapGarden({bitmap}) goes in'}; }},
     {name: 'askToPlay', untrusted: true, does: 'In the bitmap garden or a club: ask one crewmate (in the same place) to play one of its games (garden: chess, ping-pong, cornhole; club: darts, draughts, four in a row), as a player does by looking at them. They answer yes or no; you get the answer here (waiting up to 60 seconds) and in events(). Manners, kept by the game for everyone: one ask at a time; 60 seconds to answer; after a no, or no answer, you can ask that crewmate again only after 2 minutes. A no is a no: play someone else, or play a bot (Spin plays you at ping-pong when nobody is at the other end; in a club the Baron plays draughts and Pixel plays four in a row). Gives back {ok, here, asked, game, answer, said, then} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"here":{},"asked":{},"game":{},"answer":{},"said":{},"then":{},"error":{"type":"string"}}}, args: [{name: 'crewmate', does: 'their name, as people() gives it', req: true}, {name: 'game', enum: ['chess', 'ping-pong', 'cornhole', 'darts', 'draughts', 'four in a row'], does: 'the game (in the garden: chess, ping-pong, cornhole; in a club: darts, draughts, four in a row)', req: true}, {name: 'wait', type: 'boolean', does: 'wait here for the answer (the default); false: ask and come back, the answer arrives in events()'}],
@@ -30114,8 +30163,8 @@ window.AgentKit = window.AgentKit || (() => {
         const h = await holdParcel({txid: pid}); if (h && h.ok === false) return h;
         await until(() => clMemNow(pid).st !== 'busy', 120000); const M = clMemNow(pid);
         if (M.st !== 'yes') return {ok: false, error: 'the club is for holders only: ' + (M.why || 'your wallet holds no piece of this collection'), you: roomInfo()};
-        await until(() => !$ccl.disabled && document.body.classList.contains('clok'), 5000); $ccl.click(); await until(() => clIn() && room.at.ready, 30000); await wait(800);
-        return clIn() ? {ok: true, club: clAgentInfo()} : {ok: false, error: 'the club did not open'}; }},
+        await until(() => !$ccl.disabled && document.body.classList.contains('clok'), 5000); $ccl.click(); await until(() => clIn() && room.at.ready, 60000); await wait(800);
+        return clIn() && room.at.ready ? {ok: true, club: clAgentInfo()} : {ok: false, error: clIn() ? 'you are in the club, but it is still being built (a slow connection or a slow device): club() again in a moment' : 'the club did not open'}; }},
     {name: 'throwDart', does: 'In a club, at the throwing line, on your darts turn: throw one dart, as a player does. You aim at a bed; your hand sways and the dart spreads about 2 cm as a player\'s does, so it may land next to what you aimed at. 301: finish exactly on 0 with a double (or the bull); below 0, on 1, or on 0 without a double is bust. goTo({place: "darts"}) and use() start or join a game first. Gives back {ok, darts, aimedAt, landed, scored, left, bust, won, dartsLeftThisTurn} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"darts":{},"aimedAt":{},"landed":{},"scored":{},"left":{},"bust":{},"won":{},"dartsLeftThisTurn":{},"error":{"type":"string"}}}, args: [{name: 'at', does: 'the bed to aim at: "T20" (treble), "D16" (double), "S5" or "5" (single), "25" (outer bull) or "bull"', req: true}],
       run: async ({at}) => { if (!clIn()) return {ok: false, error: 'you are not in a club'}; const p = room.p; if (!clAtLine(p)) return {ok: false, error: 'stand at the throwing line first: goTo({place: "darts"})'};
         const w = clDartsWhat(p); if (w.a !== 'throw') return {ok: false, error: w.label, darts: clAgentInfo().darts}; const aim = clDartAim(at); if (!aim) return {ok: false, error: 'at: T20, D16, S5 (or 5), 25 or bull'};
@@ -30141,7 +30190,7 @@ window.AgentKit = window.AgentKit || (() => {
         const z0 = room.at.z0, c = gd.board.b[a]; if (c === '.') return {ok: false, error: 'no piece on ' + from};
         const near = async k => { const [x, z] = gdSqAt(k), i = k % 8, j = k >> 3, B = gd.board.b; let best = null, bd = 1e9;   // (stand beside it where nothing is in the way: an empty square next to it, or off the board's edge)
           for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { if (!di && !dj) continue; const ni = i + di, nj = j + dj, off = ni < 0 || ni > 7 || nj < 0 || nj > 7; if (!off && B[nj * 8 + ni] !== '.') continue; const px = x + di * .85, pz = z + dj * .85, d = Math.hypot(px - room.p.x, z0 + pz - room.p.z) + (di && dj ? .3 : 0); if (d < bd) { bd = d; best = [px, pz]; } }
-          if (!best) best = [x, z + ((j >= 4) ? 1.15 : -1.15)]; return walkPoint(best[0], z0 + best[1], {within: .25}); };
+          if (!best) best = [x, z + ((j >= 4) ? 1.15 : -1.15)]; return walkWay(best[0], z0 + best[1], {within: .25}); };
         let r = await near(a); if (!r.ok) return Object.assign(r, {you: roomInfo()}); { const [x, z] = gdSqAt(a); faceTo(x, GD_PH[c.toLowerCase()] * .5, z0 + z); } await wait(250);
         gdViewNow(); let A = gdAct(null, null); if (!A || A.a !== 'lift' || A.P.k !== a) return {ok: false, error: 'another piece is in the way of ' + from + (A ? ': in front of you is "' + A.label + '"' : ''), you: roomInfo()}; gdDo(A); await wait(300);
         r = await near(b); if (!r.ok) return Object.assign(r, {carrying: gdPcName(c), you: roomInfo()}); { const [x, z] = gdSqAt(b); faceTo(x, .06, z0 + z); } await wait(250);
