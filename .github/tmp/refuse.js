@@ -1,0 +1,2 @@
+// temporary: ordinals.com says no like its guard does. MODE some: to the first 60 asks, then the real site; all: to every ask
+const real=globalThis.fetch;let n=0;globalThis.fetch=async(u,o)=>{if(String(u).startsWith('https://ordinals.com')){n++;if(process.env.MODE==='all'||n<=+process.env.FIRST)return new Response('Just a moment...',{status:403,headers:{'cf-mitigated':'challenge'}});}return real(u,o);};process.on('exit',()=>console.log('asks of ordinals.com: '+n));

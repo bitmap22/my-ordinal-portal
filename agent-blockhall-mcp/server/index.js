@@ -1345,7 +1345,7 @@ const fail = (id, code, message, data) => { if (id != null && cancelled.delete(i
 const reply = answer;   // (the older versions: results as before)
 
 // what went wrong, in plain words: a slip in reading a site's answer says so, not a raw programming error
-const plainError = e => { const m = String(e && e.message || e); if (/^http 403 from ordinals\.com$/.test(m)) return 'ordinals.com turned this ask away (http 403). It does that to some computers and shared networks, not because of what was asked. The same check works in a browser, on its page at ' + PORTAL; return e instanceof TypeError || e instanceof RangeError || e instanceof SyntaxError ? 'a site\'s answer was not as expected, so this could not be finished (' + m.slice(0, 120) + ')' : m; };
+const plainError = e => { const m = String(e && e.message || e); if (/^http 403 from ordinals\.com$/.test(m)) return 'ordinals.com turned this ask away (http 403): now and then it asks a computer to show it is a person, which this tool cannot do and does not try to. Nothing is wrong with what you asked: try again in a while, or open the check\'s page in a browser (' + PORTAL + ')'; return e instanceof TypeError || e instanceof RangeError || e instanceof SyntaxError ? 'a site\'s answer was not as expected, so this could not be finished (' + m.slice(0, 120) + ')' : m; };
 async function runTool(t, args, ctl) {
   ctl = ctl || new AbortController();
   return RUN.run({signal: ctl.signal}, async () => {
