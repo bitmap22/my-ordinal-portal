@@ -5575,7 +5575,7 @@ async function showBlock(h) {
 function setTip(h) {
   if (!(h > tipH)) return;
   if (tipH >= 0) cmEv = now();   // (a new block, just mined)
-  tipH = h;
+  tipH = h; swFollow().catch(() => {});   // (and is the parcel you stay with in it?)
   if (room && room.rooms[1] && room.rooms[1].ready) rmNeighbours();   // in the rooms: past the newest block, a new block's room slots in (and the common room moves on past it)
   if (mode === 'live' && feedDown) showBlock(tipH);   // no live feed here: follow the newest mined block instead
   nav(); head();
@@ -9439,7 +9439,7 @@ function rmDoors(dt) {
     for (const end of ['back', 'front']) {
       if (R.common && end !== R.door) continue;
       const N = rmNear(R, end), zd = end === 'back' ? R.z0 : R.z0 - R.L;
-      const want = N && N.ready && N.h === R[end].to && Math.hypot(p.x, p.z - zd) < 3.4 ? 1 : 0;
+      const want = N && N.ready && N.h === R[end].to && (Math.hypot(p.x, p.z - zd) < 3.4 || SWS.wh >= 0 && !SWS.wown && (R.common && N.h === SWS.wh || N.common && R.h === SWS.wh)) ? 1 : 0;   // (the last: seen from the Sorting Works, through the way on)
       if (R === room.rooms[1] && mhOpen(R[end].to) && Math.abs(p.z - zd) < 1.1 && Math.abs(p.x) < DOOR / 2 && !MHS.going) { MHS.going = true; srTravel(R[end].to).finally(() => { MHS.going = false; }); }
       R[end].o += (want - R[end].o) * Math.min(1, dt * 5); if (Math.abs(want - R[end].o) < 2e-3) R[end].o = want;
       panel(R, end, R[end].o);
@@ -9456,8 +9456,9 @@ function rmStep(dt) {
   if (!document.hasFocus() && (rmKeys.w || rmKeys.a || rmKeys.s || rmKeys.d || rmKeys.arrowup || rmKeys.arrowdown || rmKeys.arrowleft || rmKeys.arrowright)) rmLetGo();   // (the keyboard is elsewhere)
   let f = (rmKeys.w || rmKeys.arrowup ? 1 : 0) - (rmKeys.s || rmKeys.arrowdown ? 1 : 0) - rmPad.y, s = (rmKeys.d || rmKeys.arrowright ? 1 : 0) - (rmKeys.a || rmKeys.arrowleft ? 1 : 0) + rmPad.x;
   const m = Math.hypot(f, s); if (m > 1) { f /= m; s /= m; }
+  if (SWS.go && (f || s)) SWS.go = null; const go = SWS.go ? swGoStep(p, C, dt) : null;   // (walking through the works' way on by itself)
   const sp = rmKeys.shift ? 5 : 2.7, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
-  const tx = (-sy * f + cy * s) * sp, tz = (-cy * f - sy * s) * sp, k = Math.min(1, dt * (f || s ? 9 : 22));
+  const tx = go ? go[0] * sp : (-sy * f + cy * s) * sp, tz = go ? go[1] * sp : (-cy * f - sy * s) * sp, k = Math.min(1, dt * (f || s || go ? 9 : 22));
   p.vx += (tx - p.vx) * k; p.vz += (tz - p.vz) * k;
   let nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
   const v = Math.hypot(p.vx, p.vz); p.ph += v * dt * 2.3; p.bob = Math.sin(p.ph * 2) * .007 * Math.min(1, v / 2.7);   // (a gentle bob: the view stays steady as you walk)
@@ -9543,7 +9544,8 @@ function roomTick(tn, dt, VP, W, H) {
 // (6 Dec 2026) the hall drawn for one eye, into whatever is bound: the screen's picture, or one eye of a headset. sky: which way the
 // picture's middle, its right edge and its top look (F, X, Y); first: the first eye of this picture (the gold of block 0 eases once)
 function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
-  const p = room.p, {crewList, LW} = S, see = hxSee();   // (see: a hall in your room, in AR: its sky, floor and walls see-through)
+  const p = S.port || room.p, {crewList, LW} = S,   // (port: this is a hall as it is seen through the way on from the Sorting Works, see swWayDraw)
+    inW = !S.port && cmOn(room.at) && room.at.ready && CRM.all && !CRM.bad && swIn2(...cmL(room.at, eye[0], eye[2])), see = hxSee();   // (see: a hall in your room, in AR: its sky, floor and walls see-through)
   // walls, bookcases, doors and parcels (mir: drawn upside down, as the reflection in the floor)
   const all = mir => {
     const rf = mir && room.at && room.at.pr ? 10 : S.rf;   // (10: a polished floor)
@@ -9576,7 +9578,7 @@ function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
   // the reflection, then the heat floor over it (as shiny as its season makes it)
   gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
   gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.frontFace(gl.CW);
-  const cmIn = !!mhR || !!(cmOn(room.at) && room.at.ready && CRM.all && !CRM.bad && room.at[room.at.door].o < .002 && cmL(room.at, eye[0], eye[2])[1] > 0);   // (23 Dec 2026: in the common room, its door shut: nothing of the halls, their floor or the life in it can be seen)
+  const cmIn = !!mhR || inW || !!(cmOn(room.at) && room.at.ready && CRM.all && !CRM.bad && room.at[room.at.door].o < .002 && cmL(room.at, eye[0], eye[2])[1] > 0);   // (23 Dec 2026: in the common room, its door shut: nothing of the halls, their floor or the life in it can be seen)
   const gal = cmIn || !!(room.at && room.at.gal && !room.rooms[0] && !room.rooms[2]);   // (22 Dec 2026: a collection's red carpet covers the whole floor: nothing under it is drawn)
   if (!SET.calm && !see && !gal) all(1);   // (a carpet shows no reflection, so the mirrored hall is not drawn under it; in AR, your own floor)
   gl.frontFace(gl.CCW); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
@@ -9600,20 +9602,22 @@ function roomDraw(S, VP, eye, sky, W, H, tn, dpr, first) {
   gl.uniform1f(mtP.u.uFS, 1); gl.uniform2f(mtP.u.uFO, 0, 0); gl.uniform1f(mtP.u.uRm, 0);
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); rings(() => lifeShadows(VP, eye, ft, LW), true);
   }
+  if (inW) SWS.hole = swWayDraw(S, VP, eye, sky, W, H, tn, dpr);
   gl.disable(gl.BLEND);
   gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
-  if (mhR) mhDraw(mhR, VP, eye, tn, all);   // (its own polished floor, whatever is laid in the ordinary halls)
+  if (S.port) rmFloorDepth(VP);
+  else if (mhR) mhDraw(mhR, VP, eye, tn, all);   // (its own polished floor, whatever is laid in the ordinary halls)
   else if (!see) { { const Rw = room.rooms.find(q => q && q.ready && q.common); if (!(Rw && CRM.all && !CRM.bad && swIn2(...cmL(Rw, eye[0], eye[2])))) rmFloorDepth(VP); }   // (not from inside the Sorting Works: the hall next door is not in sight there, and its floor, kept in the depth, left a black shape in the sky outside the windows: bitmap22's pictures, 24 Dec 2026)
     SWS.sky = sky; crDraw(room.rooms.find(q => q && q.ready && q.common), VP, eye, tn); }   // (the common room's rebuilt parts first: what they hide is then never worked out)
   all(0);
   qvDraw(VP, eye, tn, 0, false, false); gl.enable(gl.CULL_FACE);   // (5 Dec 2026) the quantum forcefield's shells
-  gl.disable(gl.CULL_FACE); if (!see) { if (!cmIn) rings(() => lifeDraw(VP, eye, ft, LW, false), true); cmDraw(VP, eye, tn); cmQDraw(VP, eye, tn); }   // (in AR: no floor life, and no common room while you are in a hall)
+  gl.disable(gl.CULL_FACE); if (!see) { if (!cmIn) rings(() => lifeDraw(VP, eye, ft, LW, false), true); if (!S.port) { cmDraw(VP, eye, tn); cmQDraw(VP, eye, tn); } }   // (in AR: no floor life, and no common room while you are in a hall)
   folDraw(VP, eye, tn);
   i0Draw(VP, eye); if (typeof wpDraw === 'function') wpDraw(VP, eye);   // (the whitepaper's lectern, in block 0's hall)
   sgDraw(VP, eye, tn, see, 0, 1, true);   // (Satoshi's room: the glass and the flames)
   if (!see && !cmIn) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); rings(() => lifeDust(VP, ft, LW, H)); gl.depthMask(true); gl.disable(gl.BLEND); }
   gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);
-  cmOverlays(VP, W, H);
+  if (!S.port) cmOverlays(VP, W, H);
 }
 /* ---- (6 Dec 2026, bitmap22: "the VR AR side even more"; their plan: a Quest 3, "Both, you choose", walking the halls first) THE HALLS IN
    A HEADSET. The hall you are in, drawn for each eye straight into the headset's own picture (as the cube is in one), at its own
@@ -9697,7 +9701,7 @@ function hxDraw(t, fr) {
   if (mv !== 'walk' && rsrc && o.x != null && ry < -.6 && Math.abs(ry) >= Math.abs(rx)) HX.tp = hxAim(fr, rsrc, o, yOff);
   else if (HX.tp && Math.abs(ry) < .3) { const T = HX.tp; HX.tp = null; if (T.ok) { p.x = T.to[0]; p.z = T.to[2]; p.vx = p.vz = 0; p.sit = false; if (room.at.mh) p.y = T.to[1]; if (T.cross) rmCross(T.cross); hxBuzz(rsrc); } }
   rmStep(dt);
-  { const [ax, az] = hxRot(o.yaw, hx, hz); o.x = p.x - ax; o.z = p.z - az; } HX.lp = {x: p.x, z: p.z, at: room.at};   // the hall follows: your head is where the hall says you are
+  { if (HX.spin) { o.yaw += HX.spin; HX.spin = 0; } const [ax, az] = hxRot(o.yaw, hx, hz); o.x = p.x - ax; o.z = p.z - az; } HX.lp = {x: p.x, z: p.z, at: room.at};   // the hall follows: your head is where the hall says you are
   // each eye: its view of the hall (the headset's own, turned and moved to where you are in the hall), and which way its sky looks
   const c = Math.cos(o.yaw), sn = Math.sin(o.yaw), Wi = [c, 0, sn, 0, 0, 1, 0, 0, -sn, 0, c, 0, -c * o.x + sn * o.z, -yOff - hxLift(), -sn * o.x - c * o.z, 1], eyes = [];
   for (const v of pose.views) {
@@ -9744,7 +9748,7 @@ function hxFree(R, x, z, m) {
   if (R.pr) return Math.abs(x) < 6.9 - m && Math.abs(z - (R.z0 - PR_Z)) < 14.2 - m;
   if (R.mh) { const lx = x, lz = z - (R.z0 - MH_R), D = Math.max(Math.abs(lx), Math.abs(lz)); return D < 26.2 - m && ![-1, 1].some(g => [0, 1].some(s => { const a = s ? lz : lx, b = s ? lx : lz, k = Math.round((a + MH_PIER) / MH_BAYW); return Math.abs(b - g * MH_PIER) < .62 + m && Math.abs(a - (k * MH_BAYW - MH_PIER)) < .62 + m; })); }
   if (R.gd || R.cl) { const q = {x, z}; if (R.gd) { if (gdInPoolXZ(x, z - R.z0, -m)) return false; gdMove(R, q, x, z); } else { if (z > R.z0 - .3) return false; clMove(R, q, x, z); } return Math.hypot(q.x - x, q.z - z) < .01; }   // (6 Dec 2026: where walking there would let you stand)
-  if (cmOn(R)) { const up = !!room.p.lv, [lx, ld] = swThru(...cmL(R, x, z)); return cmIn(up ? CM_UP : CM_WALK, lx, ld) && !(up ? CM_UPB : CM_BLOCK).some(b => lx > b[0] - m && lx < b[1] + m && ld > b[2] - m && ld < b[3] + m); }
+  if (cmOn(R)) { const up = !!room.p.lv, [lx, ld] = swThru(...cmL(R, x, z)); return cmIn(up ? CM_UP : CM_WALK, lx, ld) && !(swIn2(lx, ld) && lx - SW_SX > 41.2 && !(SWS.wo > .8)) && !(up ? CM_UPB : CM_BLOCK).some(b => lx > b[0] - m && lx < b[1] + m && ld > b[2] - m && ld < b[3] + m); }
   if (R.gal) { const H = R.L / 2, g = DEEP + m; if (Math.abs(x) > H - g || z > R.z0 - g || z < R.z0 - R.L + g) return false;
     if (GAL_ST >= 2 && Math.hypot(x, z - (R.z0 - H)) < .5 + m) return false;
     return !(R.lay && R.lay.rows || []).some(r => x > r.x - GAL.ROWD / 2 - m && x < r.x + GAL.ROWD / 2 + m && z < R.z0 + r.za + m && z > R.z0 + r.zb - m); }
@@ -9765,6 +9769,7 @@ function hxAim(fr, src, o, yOff) {
     const N = room.rooms[i]; if (!hxSpot(N, to[0], to[2]) || (p.z - wz) * (to[2] - wz) >= 0) continue;
     const xw = p.x + (to[0] - p.x) * (wz - p.z) / (to[2] - p.z); if (Math.abs(xw) < DOOR / 2 - .3) return {ok: true, from, to, cross: dir};
   }
+  if (cmOn(C) && SWS.wo > .8) { const a = cmL(C, p.x, p.z), b = cmL(C, to[0], to[2]), y1 = b[0] - SW_SX, k9 = (SW_WY - a[0] + SW_SX) / (b[0] - a[0] || 1e-6); if (swIn2(...a) && y1 > 42 && k9 > 0 && k9 <= 1 && Math.abs(a[1] + (b[1] - a[1]) * k9 - SW_SD) < SW_WW - .3) { const [wx, wz] = cmW(C, SW_SX + SW_WY - .1, a[1] + (b[1] - a[1]) * k9); return {ok: true, from, to: [wx, 0, C.z0 + wz], cross: 0}; } }   // (on through the works' open way: to its threshold, and the next step is into the hall)
   return {ok: false, from, to};
 }
 // the ray from your hand, and the ring where you will land (warm when you can go there, grey when not)
@@ -10054,7 +10059,7 @@ async function hxModel(t, force) {
   let M = null; try { M = await V.modelIn(t); } catch (e) {} if (!live() || !M) return;
   let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…'); if (M.spl) return V.splatIn(M, set, live, force).catch(() => set('its file could not be read just now'));
   try {
-    const K = M.bytes && t.art && t.art.mdl ? {} : await mdlKind(id);   // (read with its block and drawn already: nothing to ask) if (!live()) return;
+    const K = M.bytes && t.art && t.art.mdl ? {} : await mdlKind(id); if (!live()) return;   // (read with its block and drawn already: nothing to ask)
     if (K && K.empty) return K.moves ? hxMoves(t, id, set, live) : set('a 3D file with no shape in it');
     if (K && K.ptr) { id = K.ptr.id; ct = String(K.ptr.ct || '').split(';')[0].trim().toLowerCase(); bytes = null; if (!V.MODEL.test(ct)) return set('it points to a file that is not a 3D model'); }
     if (!force) set('checking it first…');
@@ -12522,6 +12527,7 @@ function cmMove(C, p, nx, nz, dt) {
   }
   if (!lv && x > 15 && x < 16 && d > 6 && d < 10 && SWS.o) { x += SW_DX; d += SW_DD; p.y = 0; }   // under the shutter and in: the Sorting Works
   else if (!lv && swIn2(x, d) && x < SW_SX - .24) { x -= SW_DX; d -= SW_DD; p.y = 0; }   // and out again
+  if (!lv && SWS.wo > .8 && swIn2(x, d) && swWayThru(C, p, x, d)) return;   // on through the open way: into your parcel's hall
   p.lv = lv;
   const [wx, wz] = cmW(C, x, d); p.x = wx; p.z = C.z0 + wz;
   const ty = cmH(x, d, lv); p.y = (p.y || 0) + (ty - (p.y || 0)) * Math.min(1, dt * 12);
@@ -12580,6 +12586,7 @@ function cmDo(A) {
   if (A.a === 'sip') { cmSip(); return; }
   if (A.a === 'swfind') { swAsk(); return; }
   if (A.a === 'swtx') { swFind(A.t.id); return; }
+  if (A.a === 'swgo') { SWS.go = {t: performance.now()}; return; }
   if (A.a === 'pour') { const T = crOn() ? CR_PT : {t: 1.1, f: 1.6, e: 2.9}; cm.pour = {t0: performance.now() + T.t * 1000, f: T.f * 1000}; cmBt[0] = now(); setTimeout(() => { if (cm.pour) cmNoise(T.f, 900, .05); }, T.t * 1000); setTimeout(() => { cm.pour = null; cm.pint = {fill: 1, sipT: 0}; crew.last = ''; }, T.e * 1000); return; }
   if (A.a === 'screen') { if (cm.sc) cmUse(true); else cmAsk('screen'); return; }
   if (A.a === 'music') { cmAsk('music'); return; }
@@ -15127,7 +15134,8 @@ function sndAuto(a) { if (!a || a.tagName !== 'AUDIO' || (window.FamilyGuard && 
 const $sraB = $sra.querySelector('b'), $sraS = $sra.querySelector('svg');
 const srHide = () => { if ($sra.style.display !== 'none') $sra.style.display = 'none'; };
 function srArrow(VP) {
-  const S = srT;
+  const S = srT, W9 = room.view && swWayPt(); if (W9) return W9.at ? srHide() : srPoint(VP, W9.P, W9.label);   // (the way to the parcel you stayed with)
+  if (cmOn(room.at) && swIn2(...cmL(room.at, room.p.x, room.p.z))) return srHide();   // (a parcel in a hall, looked for before: from in here there is no pointing at it)
   if (!S || !room.view) return srHide();
   const R = room.rooms.find(R => R && R.ready && !R.common && R.h === S.h && R.plan);
   if (!R) return srHide();
@@ -15140,10 +15148,13 @@ function srArrow(VP) {
   }
   const it = S.it;
   if (it.gone || (room.held && room.held.it === it)) return srHide();
-  const P = [it.w[0], it.w[1] + it.e / 2 + .05, it.w[2]], e = room.view.eye;
+  srPoint(VP, [it.w[0], it.w[1] + it.e / 2 + .05, it.w[2]], S.label);
+}
+function srPoint(VP, P, label) {   // the arrow on the screen: over P, or at the edge pointing the way
+  const e = room.view.eye;
   const cx = VP[0] * P[0] + VP[4] * P[1] + VP[8] * P[2] + VP[12], cy = VP[1] * P[0] + VP[5] * P[1] + VP[9] * P[2] + VP[13], cw = VP[3] * P[0] + VP[7] * P[1] + VP[11] * P[2] + VP[15];
   const d = Math.hypot(P[0] - e[0], P[1] - e[1], P[2] - e[2]), Wd = innerWidth, Ht = innerHeight;
-  const lab = S.label + ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' m'; if ($sraB.textContent !== lab) $sraB.textContent = lab;
+  const lab = label + ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' m'; if ($sraB.textContent !== lab) $sraB.textContent = lab;
   $sra.style.display = 'flex';
   let x = cw > .05 ? cx / cw : cx, y = cw > .05 ? cy / cw : cy;
   if (cw > .05 && Math.abs(x) < .92 && y > -.86 && y < .8) {   // in view: over the parcel, bobbing
@@ -20120,7 +20131,7 @@ o=vec4(c,1.);}`;
     let M = null; try { M = await modelIn(t); } catch (e) {} if (!live() || !M) return;
     let id = M.id, ct = M.ct, bytes = M.bytes; set('reading it…'); if (M.spl) return splatIn(M, set, live, force).catch(() => set('its file could not be read just now'));
     try {
-      const K = M.bytes && t.art && t.art.mdl ? {} : await mdlKind(id);   // (read with its block and drawn already: nothing to ask) if (!live()) return;
+      const K = M.bytes && t.art && t.art.mdl ? {} : await mdlKind(id); if (!live()) return;   // (read with its block and drawn already: nothing to ask)
       if (K && K.empty) return set('a 3D file with no shape in it');
       if (K && K.ptr) { id = K.ptr.id; ct = String(K.ptr.ct || '').split(';')[0].trim().toLowerCase(); bytes = null; if (!MODEL.test(ct)) return set('it points to a file that is not a 3D model'); }
       if (!force) set('checking it first…');
@@ -23044,7 +23055,7 @@ emSt.textContent = `#emb{display:none}body.room.crewon #emb{display:flex}
 #emp .tb button.on{background:#f7931a;color:#140b04;border-color:#f7931a}#emp .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:6px}
 #emp .g button{padding:9px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#f7efe3;font:inherit;cursor:pointer;text-align:left}
 #emp .g button:hover,#emp .g button.on{border-color:#f7931a;background:rgba(247,147,26,.16)}#emp .h{margin-top:8px;font-size:11px;color:#bfa58a;font-weight:500}
-#emt{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:29;padding:6px 12px;border-radius:14px;background:rgba(14,9,6,.85);border:1px solid rgba(247,147,26,.4);color:#ffcf8a;font:600 12px/1 ui-monospace,Menlo,Consolas,monospace;opacity:0;transition:opacity .25s;pointer-events:none}#emt.on{opacity:1}`;
+#emt{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:29;box-sizing:border-box;width:max-content;max-width:calc(100vw - 24px);text-align:center;padding:4px 12px;border-radius:14px;background:rgba(14,9,6,.85);border:1px solid rgba(247,147,26,.4);color:#ffcf8a;font:600 12px/1.33 ui-monospace,Menlo,Consolas,monospace;opacity:0;transition:opacity .25s;pointer-events:none}#emt.on{opacity:1}@media (max-width:640px){body.coarse.room #emt{bottom:calc(142px + env(safe-area-inset-bottom))}}`;
 document.head.appendChild(emSt);
 const $emp = document.createElement('div'); $emp.id = 'emp'; $emp.setAttribute('role', 'dialog'); $emp.setAttribute('aria-label', 'Emotes'); document.body.appendChild($emp);
 const $emt = document.createElement('div'); $emt.id = 'emt'; document.body.appendChild($emt);
@@ -23348,18 +23359,20 @@ function crewPose(tn, dt, VP, W, H) {
     if (eye) { const dx = room.p.x - R.p[0], dz = room.p.z - R.p[2], dd = Math.hypot(dx, dz);   // crewmates are solid: you are kept a step apart
       if (dd < .5) { if (dd > 1e-3) { const k = (.5 - dd) / dd; room.p.x += dx * k; room.p.z += dz * k; } else room.p.x += .5; } }
     if (!eye || Math.hypot(R.p[0] - eye[0], R.p[2] - eye[2]) > .42) { out.push(...pose); if (H) crew.hum.push(H); }   // (never drawn from inside)
-    if (eye) { let hd = Math.hypot(R.p[0] - eye[0], R.p[1] + 1.6 - eye[1], R.p[2] - eye[2]);
+    const thru = eye && SWS.wo > .8 && C.h === SWS.wh && cmOn(room.at) ? swSeen : null;   // (seen from the Sorting Works, through the way on into their hall)
+    if (eye) { let hd = Math.hypot(R.p[0] - eye[0], R.p[1] + 1.6 - eye[1], R.p[2] - eye[2]); if (thru) { const q = thru([R.p[0], R.p[1] + 1.6, R.p[2]], eye); if (q) hd = Math.hypot(q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]); }
       if (C.common && cmOn(room.at)) { const me = cmHere(); if (me && !me.lv && !s.lv && Math.hypot(me.x, me.d - CM.PD) < 7.4 && Math.hypot(s.x, -s.z - CM.PD) < 7.4) hd = Math.min(hd, 2); }   // (in the Forum everyone carries: you hear each other as if close by)
       hear[M.id] = +hd.toFixed(1); }
     // the name over their head (and what they last said)
-    const P = [R.p[0], R.tagY != null ? R.tagY : 2.02 + R.p[1] - (R.sit ? .55 : 0), R.p[2]], cx = VP[0] * P[0] + VP[4] * P[1] + VP[8] * P[2] + VP[12], cy = VP[1] * P[0] + VP[5] * P[1] + VP[9] * P[2] + VP[13], cw = VP[3] * P[0] + VP[7] * P[1] + VP[11] * P[2] + VP[15];
-    const d = eye ? Math.hypot(R.p[0] - eye[0], R.p[2] - eye[2]) : 0;
+    let P = [R.p[0], R.tagY != null ? R.tagY : 2.02 + R.p[1] - (R.sit ? .55 : 0), R.p[2]]; if (thru) { P = thru(P, eye); if (!P) { M.tag.style.display = 'none'; continue; } }
+    const cx = VP[0] * P[0] + VP[4] * P[1] + VP[8] * P[2] + VP[12], cy = VP[1] * P[0] + VP[5] * P[1] + VP[9] * P[2] + VP[13], cw = VP[3] * P[0] + VP[7] * P[1] + VP[11] * P[2] + VP[15];
+    const d = eye ? Math.hypot(P[0] - eye[0], P[2] - eye[2]) : 0;
     if (HX.s && !wait && d <= 40) M.vt = {P, tg: M.name + (M.s && M.s.ai ? (M.s.ai === 2 ? ' · AI?' : ' · AI') : ''), say: pn < M.sayT ? M.say : '', talk: !!R.talk, mu: crewMuted.has(M.id), g: H ? ppGlow(M.look) : CH_LOOKS[R.look[0]].o[R.look[1]][4]};
     if (cw < .2 || d > 40) { M.tag.style.display = 'none'; continue; }
     const sx = (cx / cw * .5 + .5) * innerWidth, sy = (.5 - cy / cw * .5) * innerHeight;
     M.tag.style.display = ''; M.tag.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) translate(-50%,-100%) scale(${Math.max(.6, Math.min(1, 6 / Math.max(d, 1))).toFixed(2)})`;
     const b = M.tag.firstChild, i = M.tag.lastChild, say = pn < M.sayT ? M.say : '';
-    const tg = M.name + (M.s && M.s.ai ? (M.s.ai === 2 ? ' · AI?' : ' · AI') : '');   // (29 Nov 2026: AI? when it is not proven either way) if (b.textContent !== tg) b.textContent = tg;
+    const tg = M.name + (M.s && M.s.ai ? (M.s.ai === 2 ? ' · AI?' : ' · AI') : ''); if (b.textContent !== tg) b.textContent = tg;   // (29 Nov 2026: AI? when it is not proven either way. 25 Dec 2026: this remark stood before the end of the line, and the name was never written)
     if (i.textContent !== say) { i.textContent = say; i.style.display = say ? '' : 'none'; }
     M.tag.classList.toggle('talk', R.talk); M.tag.classList.toggle('mu', crewMuted.has(M.id));
     M.tag.style.setProperty('--g', H ? ppGlow(M.look) : CH_LOOKS[R.look[0]].o[R.look[1]][4]);
@@ -28324,7 +28337,7 @@ function swBots(part, K, M, O) {
 const SW_W = 14.5, SW_L = 42, SW_BAY = 4.2, SW_SP = 10, SW_RISE = 8.5, SW_YB = 18.9, SW_CU = 4.8, SW_ZP = 1.1, SW_BX = 8.6, SW_ZT = 5.6, SW_ZB = 1, SW_CY = 12, SW_RR = 1.25, SW_CX = 9.85, SW_RZ = 15.5, SW_CZ = 8.9, SW_PIT = 7.7, SW_Y0 = 24.7, SW_GZ = 5.2, SW_ARM = [[-1, -1], [1, -1], [-1, 1], [1, 1]], SW_L1 = 4.3, SW_L2 = 4.2, SW_AX = 4.6, SW_PD = 1.5, SW_SH = 3.4;
 // the line of blocks still to come: each in two halves, one in either lane, one row behind the other. The first row's halves close up in the middle, go through the gate and on to the stand
 const SW_QX = 8.16, SW_QY = 30, SW_QP = 5.9, SW_QZ = .115, SW_JX = SW_QX - SW_CU / 4, SW_GT = 25.75, SW_TH = 5.25, SW_TE = 68.4;
-const SW_M = {paint: 0, brick: 1, stone: 2, green: 3, orange: 4, brass: 5, gold: 6, steel: 7, chute: 8, black: 9, rubber: 10, yellow: 11, walnut: 13, pine: 14, boards: 15, deck: 16, slat: 17, white: 18, tile: 12, shut: 26, glow: 19, lamp: 20, bulb: 21, screen: 22, floor: 23, gfloor: 24, hazard: 25, strap: 27, link: 28, ring: 29, flow: 30, ivory: 31, ice: 32, gblk: 33, lens: 34, blade: 35};
+const SW_M = {paint: 0, brick: 1, stone: 2, green: 3, orange: 4, brass: 5, gold: 6, steel: 7, chute: 8, black: 9, rubber: 10, yellow: 11, walnut: 13, pine: 14, boards: 15, deck: 16, slat: 17, white: 18, tile: 12, shut: 26, glow: 19, lamp: 20, bulb: 21, screen: 22, floor: 23, gfloor: 24, hazard: 25, strap: 27, link: 28, ring: 29, flow: 30, ivory: 31, ice: 32, gblk: 33, lens: 34, blade: 35, veil: 36};
 function swKit(q) {
   const T2 = Math.PI * 2, N = n => Math.max(5, Math.round(n * (q < .4 ? .30 : q < 1 ? .6 : 1))), sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add3 = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], cr3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], un = a => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
   const K = {o: null, T2, N, sub3, add3, cr3, un};
@@ -28367,6 +28380,7 @@ function swKit(q) {
 const swRoof = (a, k = 0) => [(SW_W - .1 - k) * Math.cos(a), SW_SP + .3 + (SW_RISE - k) * Math.sin(a)];
 // the way a parcel goes: over from the painted hall, along, down the slide, under the scanner, past the arms. s: which side
 const SW_BD = [2.95, 12.3, 7.95];   // (the two boards of flaps: seen from the door, on a phone too, and from both sides)
+const SW_WW = 1.2, SW_WZ = 3.02, SW_WY = 41.93, SW_WS = 3.775;   // (the way on into a hall: half its width, how high, where along the works a hall begins past it, and the middle of the board over it)
 const SW_CK = [0, 10.75];   // (the clock over the way out)
 const SW_RL = 6.42;   // (the rail in the hall: how high its underside is)
 const SW_HL = 10.9;   // (how long the painted hall is, from the wall over its way in to the shutter)
@@ -28429,8 +28443,14 @@ function* swBuild(q) {
     const A = [[1, 0, 0], [0, 0, 1], [0, 1, 0], [SW_CK[0], 0, SW_CK[1]]]; K.lathe(M.brass, [[2.62, .01], [2.62, .16], [2.56, .24], [2.44, .28], [2.34, .24], [2.30, .14]], A, 96); K.lathe(M.green, [[2.30, .14], [2.22, .10], [2.12, .10]], A, 96); K.lathe(M.brass, [[2.12, .10], [2.10, .14], [2.05, .14], [2.03, .08]], A, 96); K.lathe(M.white, [[2.04, .08], [0, .08]], A, 64); for (let i = 0; i < 12; i++) { const a = T2 * i / 12; K.lathe(M.brass, [[.05, .10], [.05, .13], [.03, .15], [0, .155]], [[1, 0, 0], [0, 0, 1], [0, 1, 0], [SW_CK[0] + 2.21 * sn(a), 0, SW_CK[1] + 2.21 * cs(a)]], 10); }
     for (const s of [-1, 1]) K.box(M.stone, [s * (2.13 + W) / 2, .02, .14], [W - 2.13, .10, .28], undefined, .025); }
   // ---- under the great arch: brick arches, as the windows are, green tile in them, a lamp on each pier ----
-  { const y0 = L - .28, pt = (u, z, d) => [u, y0 + d, z], nf = [0, -1, 0], top = 5.72, rr = 1.42, sp = 3.0, one = (x0, x1, cx, r) => { const c = panel(M.brick, M.stone, pt, nf, x0, x1, 0, top, cx, r, 0, sp, .28, lo ? 12 : 22); trim(M.stone, c, pt, .15, .05); K.face(M.tile, [cx - r, L - .03, 0], [cx + r, L - .03, 0], [cx + r, L - .03, 1.32], [cx - r, L - .03, 1.32], nf, undefined, 1.3); K.box(M.stone, [cx, L - .035, 1.37], [2 * r, .09, .11], undefined, .02); K.box(M.brass, [cx, L - .085, 1.37], [2 * r, .012, .03], undefined, .004); K.box(M.stone, [cx, L - .03, .10], [2 * r, .08, .20], undefined, .02); };
-    for (let i = -1; i <= 1; i++) one((i - .5) * 4.08, (i + .5) * 4.08, i * 4.08, rr);
+  { const y0 = L - .28, pt = (u, z, d) => [u, y0 + d, z], nf = [0, -1, 0], top = 5.72, rr = 1.42, sp = 3.0, one = (x0, x1, cx, r, way) => { const c = panel(M.brick, M.stone, pt, nf, x0, x1, 0, top, cx, r, 0, sp, .28, lo ? 12 : 22); trim(M.stone, c, pt, .15, .05); if (way) return; K.face(M.tile, [cx - r, L - .03, 0], [cx + r, L - .03, 0], [cx + r, L - .03, 1.32], [cx - r, L - .03, 1.32], nf, undefined, 1.3); K.box(M.stone, [cx, L - .035, 1.37], [2 * r, .09, .11], undefined, .02); K.box(M.brass, [cx, L - .085, 1.37], [2 * r, .012, .03], undefined, .004); K.box(M.stone, [cx, L - .03, .10], [2 * r, .08, .20], undefined, .02); };
+    for (let i = -1; i <= 1; i++) one((i - .5) * 4.08, (i + .5) * 4.08, i * 4.08, rr, !i);
+    // (25 Dec 2026, bitmap22: go with your parcel) the middle one is the way on, as wide as a hall's own doorway: stone either side, the box its shutter goes up into, and over it a board for the block's number
+    { const hw = SW_WW, zt = SW_WZ, zb = zt + .32; for (const e of [-1, 1]) { K.box(M.stone, [e * (hw + rr) / 2, y0 + .13, zt / 2], [rr - hw, .24, zt], undefined, .02); K.box(M.brass, [e * (hw + .012), y0 - .002, zt / 2], [.024, .045, zt], undefined, .006); strip(e * 1.30 - .05, SW_YB + 14.6, e * 1.30 + .05, y0, M.yellow); strip(e * 1.48 - .035, SW_YB + 14.6, e * 1.48 + .035, y0); }
+      K.box(M.green, [0, y0 + .105, zt + .16], [2 * rr - .012, .26, .32], undefined, .035); for (const z of [zt + .035, zt + .285]) K.box(M.brass, [0, y0 - .03, z], [2 * rr - .02, .02, .035], undefined, .005); K.box(M.brass, [0, y0 + .10, .006], [2 * hw, .30, .016], undefined, .004);
+      { const n = lo ? 14 : 28, I = [], a0 = Math.asin((zb - sp) / (rr + .01)), c = K.put(M.green, [0, y0 + .17, zb], nf, [1, 1, 1]); for (let i = 0; i <= n; i++) { const a = a0 + (PI - 2 * a0) * i / n; I.push(K.put(M.green, [(rr + .01) * cs(a), y0 + .17, sp + (rr + .01) * sn(a)], nf, [1, 1, 1])); } for (let i = 0; i < n; i++) K.o.i.push(c, I[i], I[i + 1]);
+        const Q = []; for (let i = 0; i <= n; i++) { const a = a0 + .02 + (PI - 2 * a0 - .04) * i / n; Q.push([(rr - .055) * cs(a), y0 + .16, sp + (rr - .055) * sn(a)]); } K.tube(M.brass, Q, .016, 8); }
+      K.box(M.brass, [0, y0 + .145, SW_WS], [1.36, .07, .77], undefined, .02); K.box(M.black, [0, y0 + .135, SW_WS], [1.28, .07, .69], undefined, .015); }
     { const Q = (a, b) => K.face(M.brick, [a, L, 0], [b, L, 0], [b, L, 5.8], [a, L, 5.8], nf, undefined, 1.4); Q(-SW_QX + 1.8, SW_QX - 1.8); for (const s of [-1, 1]) Q(Math.min(s * W, s * (SW_QX + 1.8)), Math.max(s * W, s * (SW_QX + 1.8))); }   // (the wall behind the arches)
     // the two ways through, one to a lane: the rows further back stand in there, a lamp over each, on into the dark
     for (const s of [-1, 1]) { const cx = s * SW_QX, hw = 1.62, th = SW_TH, tw = 1.92, tz = 5.62, y1 = SW_TE, x0 = cx - 2.04, x1 = cx + 2.04, Q = (a, b, z0, z1) => K.face(M.brick, pt(a, z0, 0), pt(b, z0, 0), pt(b, z1, 0), pt(a, z1, 0), nf, undefined, 1.4); Q(x0, cx - hw, 0, top); Q(cx + hw, x1, 0, top); Q(cx - hw, cx + hw, th, top);
@@ -28514,6 +28534,9 @@ function* swBuild(q) {
   }
   // the shutter, on its own: it goes up
   O.shut = K.mesh(); { const y = -.42; for (let k = 0; k < 34; k++) { const z = .19 + k * .1165, m = 6; for (let j = 0; j < m; j++) { const a = PI * (j / m - .5), b = PI * ((j + 1) / m - .5), I = [a, b].flatMap(t => [-1, 1].map(e => K.put(M.shut, [e * 1.93, y - .05 * cs(t), z + .0612 * sn(t)], [0, -cs(t), sn(t)], [1, 1, 1]))), J = [a, b].flatMap(t => [-1, 1].map(e => K.put(M.shut, [e * 1.93, y + .05 * cs(t), z + .0612 * sn(t)], [0, cs(t), sn(t)], [1, 1, 1]))); K.quad4(I[0], I[1], I[3], I[2]); K.quad4(J[0], J[1], J[3], J[2]); } } K.box(M.hazard, [0, y, .075], [3.86, .12, .15], undefined, .012); K.box(M.brass, [0, y - .085, .30], [.50, .05, .05], undefined, .012); for (const e of [-.21, .21]) K.box(M.brass, [e, y - .055, .30], [.05, .08, .05], undefined, .008); }
+  // (25 Dec 2026) the way on, under the great arch: its own shutter, the same steel; and the light past it when the hall there is one that stands by itself
+  O.wsh = K.mesh(); { const y = L - .15, w = SW_WW + .03; for (let k = 0; k < 25; k++) { const z = .19 + k * .1165, m = 6; for (let j = 0; j < m; j++) { const a = PI * (j / m - .5), b = PI * ((j + 1) / m - .5), I = [a, b].flatMap(t => [-1, 1].map(e => K.put(M.shut, [e * w, y - .045 * cs(t), z + .0612 * sn(t)], [0, -cs(t), sn(t)], [1, 1, 1]))); K.quad4(I[0], I[1], I[3], I[2]); } } K.box(M.hazard, [0, y - .005, .075], [2 * w, .09, .15], undefined, .012); K.box(M.brass, [0, y - .075, .30], [.42, .04, .05], undefined, .012); for (const e of [-.17, .17]) K.box(M.brass, [e, y - .05, .30], [.05, .07, .05], undefined, .008); }
+  O.wlit = K.mesh(); K.face(M.veil, [-SW_WW, SW_WY + .02, 0], [SW_WW, SW_WY + .02, 0], [SW_WW, SW_WY + .02, SW_WZ], [-SW_WW, SW_WY + .02, SW_WZ], [0, -1, 0]);
   yield;
   // ================= what moves, each made round its own place =================
   const part = f => { const o = K.mesh(); f(); return o; }, X = [1, 0, 0];
@@ -28575,7 +28598,7 @@ vec3 scn(vec3 p,vec3 K){float y=(p.y-uSc.x)*4.6;return uSc.y*(K*1.1+.07)*vec3(.2
 vec3 lut(float q,float row){return textureLod(uLut,vec2((q*63.+.5)/64.,(row+.5)/24.),0.).rgb;}
 vec3 fin(vec3 c){c=max(c,vec3(0.));float x=min(c.r,min(c.g,c.b)),f=x<.08?x-6.25*x*x:.04;c-=f;float p=max(c.r,max(c.g,c.b));if(p>.76){float d=.24,np=1.-d*d/(p+d-.76);c*=np/p;float g=1.-1./(.15*(p-np)+1.);c=mix(c,vec3(np),g);}return pow(clamp(c,0.,1.),vec3(.4545));}
 `;
-const SW_FS = SW_FH + `in vec3 vP;in vec3 vN;in vec3 vC;flat in int vM;uniform float uGl,uCut;uniform vec4 uBk,uPp[6];
+const SW_FS = SW_FH + `in vec3 vP;in vec3 vN;in vec3 vC;flat in int vM;uniform float uGl,uCut;uniform vec4 uBk,uPp[6],uWy;
 vec3 wn(vec3 n,float s){vec3 q=vP*s;return normalize(n+.06*(vec3(gn(q.yz),gn(q.zx+7.),gn(q.xy+3.))-.5));}
 // brick laid by hand: every one its own red, soft old mortar between
 // how much of a joint falls inside one dot of the picture (so far walls stay calm, with no swirls)
@@ -28615,12 +28638,14 @@ void main(){if(vP.y>uCut)discard;vec3 n=normalize(vN),v=uE-vP;float ds=length(v)
  else if(M==${SW_M.lens}){K=vec3(.06,.16,.26);ro=.06;ct=1.;em=vec3(.03,.13,.26);gw=.05;}
  else if(M==${SW_M.blade}){K=vec3(.30,.31,.33);ro=.4;}
  else if(M==${SW_M.flow}){float k=pow(.5+.5*cos((vC.r*64.+uNow*2.6)*${(2 * Math.PI / SW_QP).toFixed(5)}),6.);K=vec3(.55,.36,.13);ro=.3;em=vec3(1.,.70,.30)*(.30+(vC.g>.5?3.2:2.2)*k+2.*uGl);gw=.05+.22*k;}   // (light running the way the blocks go)
+ else if(M==${SW_M.veil}){float x=vP.z/${SW_WW.toFixed(2)},y=vP.y/${SW_WZ.toFixed(2)},s=gn(vec2(vP.z*6.,vP.y*.55+uNow*.45))*.55+gn(vec2(vP.z*17.+9.,vP.y*.9+uNow*.95))*.45,c=exp(-x*x*2.6)*(.55+.45*y);s=smoothstep(.22,.85,s);em=mix(vec3(.30,.105,.012),vec3(1.,.62,.17),s)*(.30+1.05*s*(.35+c))+vec3(1.,.86,.55)*pow(c,3.)*s*1.1;K=vec3(0.);gw=.10+.22*s*c;}   // (falling light, gold)
  else if(M==${SW_M.lamp}){em=vec3(1.,.82,.56)*6.;gw=.35;}
  else if(M==${SW_M.bulb}){em=vec3(1.,.84,.58)*8.;gw=.4;}
  else if(M==${SW_M.hazard}){float s=length(vP.xz-vec2(${SW_YB},0.))<5.5&&vP.y<.02?atan(vP.z,vP.x-${SW_YB})*24./3.14159:(vP.x+vP.z+vP.y)*2.6;K=mix(vec3(.015),vec3(.82,.50,.015),smoothstep(-.06-w*4.,.06+w*4.,abs(fract(s)-.5)-.25));ro=.4;}
  else if(M==${SW_M.strap}){K=vec3(.75,.77,.80);ro=.25;mt=1.;}
  else if(M==${SW_M.floor}||M==${SW_M.gfloor}){float a=gn(vP.xz*.9),b=gn(vP.xz*4.1+4.),c=gn(vP.xz*21.);if(M==${SW_M.floor}){K=vec3(.53,.485,.41)*(.86+.12*a+.12*b+.06*c);{float fd=clamp(1.15-w*46.,0.,1.);if(fd>0.){vec2 g=vP.xz*26.,ip=floor(g),fp=g-ip;float m1=9.,m2=9.,id=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(float(x),float(y)),q=o+.5+.42*(vec2(hs(ip+o),hs(ip+o+31.))*2.-1.)-fp;float d2=dot(q,q);if(d2<m1){m2=m1;m1=d2;id=hs(ip+o+7.);}else m2=min(m2,d2);}float ed=smoothstep(.02,.16,sqrt(m2)-sqrt(m1));K*=1.+fd*ed*(id>.80?-.24:id<.14?.16:id>.66?-.08:0.);}}vec2 j=abs(fract(vP.xz/vec2(4.2,5.6)+vec2(0.,.5))-.5)*vec2(4.2,5.6);}else K=vec3(.020,.12,.080)*(.84+.24*a+.14*b);ro=.16;}
  if(M==${SW_M.floor}||M==${SW_M.gfloor}||vP.y<.02&&n.y>.9&&length(vP.xz-vec2(${SW_YB},0.))>4.7){vec3 f=textureLod(uFl,vec2((vP.z+14.5)/29.,(vP.x+11.2)/53.2),0.).rgb;li=f*f*2.;}else li=air(vP+n*.12,n)+shl(vP,n);li=tun(vP,n,li);
+ if(uWy.w>.001&&vP.x<41.9){vec3 q=vec3(41.93,.2+1.2*uWy.w,clamp(vP.z,-1.15,1.15))-vP;float d2=dot(q,q);q/=sqrt(d2);li+=uWy.rgb*uWy.w*max(dot(n,q),0.)*q.x*2.6/(.8+d2)*(abs(vP.z)<1.21?1.:smoothstep(0.,.35,41.64-vP.x));}   // (the hall's light, out through the open way)
  if(n.y>.9)for(int i=0;i<6;i++){vec3 q=vP-uPp[i].xyz;if(uPp[i].w>0.&&abs(q.y)<.3){float d=dot(q.xz,q.xz);li*=1.-.58*exp(-d*7.)-.26*exp(-d*26.);}}   // (under your crew's feet)
  float nl=dot(n,SUN),sh=nl>0.?sha(vP,n):0.;li+=SUC*max(nl,0.)*sh*(M==${SW_M.floor}||M==${SW_M.gfloor}?.40:1.);
  vec3 r=reflect(-v,n);float nv=max(dot(n,v),0.),fr=pow(1.-nv,5.);vec3 c;
@@ -28775,7 +28800,7 @@ function swFill(I, m, S, z, all, t) { trEach(S.root, q => { if (q.hid || m >= I.
 function swBake(I, B, all) { let z = 0, m = 0, T = 0; for (const S of B) T += S.h; for (const S of B) { S.tt = T; m = swFill(I, m, S, z, all); z += S.h; } swSend(I, m); return T; }
 /* ---- the works at work: what is on the belts, in the arms and in the block is what the network is really doing. The site keeps the next
    block's own transactions up to date as mempool.space sends them (liveMap); each one is a parcel here, the dearest at the bottom, each as big as it is in the block ---- */
-const SWS = {o: null, t: {}, open: 0, B: null, q: new Map(), inb: new Map(), car: new Set(), fly: [], dr: [], hb: new Map(), qr: [], run: [], at: 0, sync: 0, seq: null, lift: null, arms: null, found: null, find: null, tag: [], ch: 0, ph: 0, bd: {}, fb: null, on: false, lut: ''};
+const SWS = {o: null, t: {}, open: 0, wo: 0, wh: -1, wown: false, hole: 0, go: null, news: [], B: null, q: new Map(), inb: new Map(), car: new Set(), fly: [], dr: [], hb: new Map(), qr: [], run: [], at: 0, sync: 0, seq: null, lift: null, arms: null, found: null, find: null, tag: [], ch: 0, ph: 0, bd: {}, fb: null, on: false, lut: ''};
 const swI = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, y, z, x, 1];
 const swMx = (ax, ay, az, o) => [ay[1], ay[2], ay[0], 0, az[1], az[2], az[0], 0, ax[1], ax[2], ax[0], 0, o[1], o[2], o[0], 1];   // (a part's own x, y, z, and where it stands, in the room's X, Y, Z)
 const swRz = (a, x, y, z, k = 1) => { const c = Math.cos(a) * k, s = Math.sin(a) * k; return swMx([c, s, 0], [-s, c, 0], [0, 0, k], [x, y, z]); };
@@ -28862,7 +28887,7 @@ const swIn2 = (x, d) => d > 52;   // (in the works: they lie by themselves in th
 function swTick(tn, dt) {
   const O = SWS.o; if (!O || !room) { return; } const C = room.rooms.find(q => q && q.common); if (!C) { return; }
   if (room.at === C && !room.p.lv) { const [x, d] = cmL(C, room.p.x, room.p.z), k = swIn2(x, d) ? x < SW_SX - .24 ? -1 : 0 : x > 15 && x < 57 && d > 1.5 && d < 14.5 ? 1 : 0; if (k) { const [a, b] = cmW(C, x + k * SW_DX, d + k * SW_DD); room.p.x = a; room.p.z = C.z0 + b; room.p.y = 0; room.dirty = true; } }   // (gone there in one jump, as in a headset: the same way in as walking)
-  const near = swNear(), [mx, md] = cmL(C, room.p.x, room.p.z), inn = swIn2(mx, md), my = inn ? mx - SW_SX : mx - SW_HX; SWS.inn = inn; SWS.here = near;
+  const near = swNear(), [mx, md] = cmL(C, room.p.x, room.p.z), inn = swIn2(mx, md), my = inn ? mx - SW_SX : mx - SW_HX; SWS.inn = inn; SWS.here = near; swWayTick(C, inn && room.at === C, dt);
   const want = near === 1 || near === 3 || inn && my < 6 ? 1 : 0; { const w = SWS.open; SWS.open = Math.max(0, Math.min(1, SWS.open + Math.sign(want - SWS.open) * dt / 2.1)); if (Math.abs(want - SWS.open) < .001) SWS.open = want; if (sndOn && w !== SWS.open && (w === 0 || w === 1)) cmNoise(1.9, 420, .035); }
   if (!near && SWS.open === 0) { SWS.on = false; return; }
   const t = swTnow(); if (!SWS.on) { SWS.on = true; swStart(t); }
@@ -29043,7 +29068,7 @@ function swLight3(M, t, now) { const P = CRM.P.swg, Q = SWS.seq; if (!P) return;
   for (const d of SWS.dr) { const c = d.load ? swCol(d.load.t) : [.10, .42, 1.]; one(G.tail, swDronePose(d, t), c.map(v => Math.min(1, Math.sqrt(v) * 1.1)), d.load ? .85 : .40); }
   gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(null); }
 /* ---- its writing: the two boards, the scanners' screens, the queue's signs, the fee marks up the block, the desks. One sheet, painted a part at a time ---- */
-const SW_SHEET = {nb: [0, 0, 1024, 377], pc: [0, 377, 1024, 377], 'sc-1': [0, 760, 512, 220], sc1: [512, 760, 512, 220], dk: [0, 1252, 512, 300], sg: [0, 1712, 1024, 330]}; for (let k = 0; k < 6; k++) SW_SHEET['q' + k] = [(k % 3) * 341, 984 + (k / 3 | 0) * 132, 340, 128]; for (let k = 0; k < 8; k++) SW_SHEET['t' + k] = [(k % 4) * 256, 1560 + (k / 4 | 0) * 74, 256, 72];
+const SW_SHEET = {nb: [0, 0, 1024, 377], pc: [0, 377, 1024, 377], 'sc-1': [0, 760, 512, 220], sc1: [512, 760, 512, 220], wy: [512, 1252, 512, 272], dk: [0, 1252, 512, 300], sg: [0, 1712, 1024, 330]}; for (let k = 0; k < 6; k++) SW_SHEET['q' + k] = [(k % 3) * 341, 984 + (k / 3 | 0) * 132, 340, 128]; for (let k = 0; k < 8; k++) SW_SHEET['t' + k] = [(k % 4) * 256, 1560 + (k / 4 | 0) * 74, 256, 72];
 const swT = s => (window.portalLang ? portalLang.t(s) : '') || s;
 const SW_NUM = (w, z) => `${w} ${z}px "Chakra Petch",ui-sans-serif,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif`;
 function swPart(k, f) { const S = SWS.sheet, [x, y, w, h] = SW_SHEET[k], c = S.c; c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.clearRect(x, y, w, h); c.translate(x, y); f(c, w, h); c.restore(); S.up.add(k); }
@@ -29077,6 +29102,8 @@ function swBoards(t) {
   const S = SWS.sheet, B = SWS.bd; if (!S) return; const Q = SWS.seq, q = Q ? t - Q.t0 : 99;
   { const mk = (k, small, big, col) => { const o = B[k] || (B[k] = {}); if (o.v !== small + big + col) { o.was = o.now || ''; o.now = big; o.t = t; o.v = small + big + col; o.done = false; } if (o.done) return; const kk = Math.min(1, (t - o.t) / 1.1); if (kk < 1 && t - (o.p || 0) < .06) return; o.p = t; if (kk >= 1) o.done = true; swPart(k, (c, w, h) => { c.fillStyle = '#08090b'; c.fillRect(0, 0, w, h); c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; swFitTx(c, small, w / 2, 62, w - 80, 64); const n = big.length, a = big, b = (o.was || '').padStart(n, ' ').slice(-n), fw = Math.min(138, (w - 40) / swWide(a)); swFlaps(c, a, w / 2, 236, fw, 214, b, kk); }); };
     const f = futBlocks[0], h = Q && q < 10 ? Q.h : tipH + 1, n = Q && q < 10 ? Q.b && Q.b.tx_count : liveMap.size || f && f.nTx || 0; mk('nb', Q && q < 10 ? swT('BLOCK FOUND') : swT('NEXT BLOCK'), h > 0 ? fmt(h) : '…', Q && q < 10 ? '#ffc24a' : '#cfe9dc'); if (t - (SWS.nAt || 0) > 1.6 || Q) { SWS.nAt = t; SWS.nNow = n; } mk('pc', swT('PARCELS'), SWS.nNow ? fmt(SWS.nNow) : '…', Q && q < 10 ? '#ffc24a' : '#cfe9dc'); }
+  { const n = SWS.wh >= 0 ? fmt(SWS.wh) : '', o = B.wy || (B.wy = {}); if (o.v !== n) { o.was = o.v || ''; o.v = n; o.t = t; o.done = false; } const kk = Math.min(1, (t - (o.t || 0)) / 1.1); if (!o.done && !(kk < 1 && t - (o.p || 0) < .06)) { o.p = t; o.done = kk >= 1;   // (the board over the way on: the block your parcel is in; blank till it is in one)
+    swPart('wy', (c, w, h) => { c.fillStyle = '#08090b'; c.fillRect(0, 0, w, h); const T = n || o.was, a = n || ' '.repeat(T.length || 7), fw = Math.min(74, (w - 26) / swWide(T || '000,000')); if (n) { c.fillStyle = '#ffc24a'; c.textAlign = 'center'; c.textBaseline = 'middle'; swFitTx(c, swT('BLOCK'), w / 2, 52, w - 60, 50); } if (T) swFlaps(c, a, w / 2, 172, fw, 150, o.was ? o.was.padStart(a.length, ' ').slice(-a.length) : null, kk); }); } }
   for (const s of [-1, 1]) { const r = SWS.scan && SWS.scan[s], k = 'sc' + s, o = B[k] || (B[k] = {}); if (r) { if (o.id !== r.id) { o.id = r.id; o.t = t; const x = r.t, K = typeof liveKind === 'function' ? liveKind(x) : ['', '', '#fff'], col = feeCss(ownRate(x)); if (sndOn && SWS.inn) tone(620 + 90 * Math.log2(1 + ownRate(x)), 0, .09, .012, 'sine'); swPart(k, (c, w, h) => { c.fillStyle = '#04120f'; c.fillRect(0, 0, w, h); const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.globalAlpha = .55; c.fillStyle = g; c.fillRect(0, 0, w, h); c.globalAlpha = 1; c.fillStyle = col; c.fillRect(0, 0, 16, h); c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#ffffff'; swFitTx(c, swR1(ownRate(x)), 38, 72, 270, 104); c.fillStyle = '#e9dcc0'; c.textAlign = 'right'; swFitTx(c, 'sat/vB', w - 24, 86, 170, 40); c.textAlign = 'left'; c.fillStyle = '#ffffff'; swFitTx(c, swT(K[0] || 'payment'), 38, 150, w - 66, 38); c.fillStyle = '#c9f2e4'; swFitTx(c, vb(x.vsize) + ' · ' + fmt(x.fee) + ' sats', 38, 192, w - 66, 32, 600); }); } }
     else if (o.id !== '' && (o.id === undefined || t - o.t > 3)) { o.id = ''; swPart(k, (c, w, h) => { c.fillStyle = '#04120f'; c.fillRect(0, 0, w, h); c.strokeStyle = '#2f8f78'; c.lineWidth = 4; for (let i = 0; i < 5; i++) { c.globalAlpha = .25 + i * .15; c.beginPath(); c.moveTo(60 + i * 90, h / 2 - 34); c.lineTo(110 + i * 90, h / 2); c.lineTo(60 + i * 90, h / 2 + 34); c.stroke(); } c.globalAlpha = 1; }); } }
   const sq = SWS.seq ? SWS.seq.r0 ? 2 : 1 : 0; if (t - (SWS.qAt || 0) > 1 || sq !== SWS.qS) { SWS.qS = sq; SWS.qAt = t; swLut(); const P = swRows(); for (const p of P) { const m = p.m, k = 'q' + p.k, v = m ? [m.nTx, m.feeRange && m.feeRange[0], m.feeRange && m.feeRange[m.feeRange.length - 1], Math.round(m.blockVSize / 1e4)].join() : '', o = B[k] || (B[k] = {}); if (o.v === v) continue; o.v = v; swPart(k, (c, w, h) => { cmRR(c, 3, 3, w - 6, h - 6, 14); c.fillStyle = '#0a3a2a'; c.fill(); c.strokeStyle = '#e3b04c'; c.lineWidth = 5; c.stroke(); c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#ffd27a'; c.font = SW_NUM(700, 62); c.fillText('+' + (p.k + 2), 22, h / 2 + 4); c.fillStyle = '#fff6e0'; if (m) { swFitTx(c, fmt(m.nTx), 128, 44, w - 146, 46); c.fillStyle = '#bfe9d6'; swFitTx(c, swR1(m.feeRange[0]) + ' – ' + swR1(m.feeRange[m.feeRange.length - 1]) + ' sat/vB', 128, 90, w - 146, 30, 600); } else swFitTx(c, '—', 128, h / 2, 90, 46); }); }
@@ -29109,9 +29136,11 @@ function swDraw(VP, RM, E, wk, tn, hallOnly) {
   const unit = (u, i, x, k) => { if (!u) return; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(k || gl.TEXTURE_2D, x); gl.uniform1i(u, i); }, glow = Q ? q < 1 ? q * .5 : q < 3.7 ? .5 : q < 9 ? 1.1 * (1 - swPhase(q, 6, 9)) + .1 : 0 : 0, topH = SWS.top || 0;
   const com = u => { gl.uniformMatrix4fv(u.uVP, false, M); gl.uniformMatrix4fv(u.uMd, false, I); gl.uniform3fv(u.uE, e); if (u.uNow) gl.uniform1f(u.uNow, now); gl.uniform1f(u.uLo, coarse ? 1 : 0); if (u.uSc) { const on = room && (SWS.B || Q && Q.cz != null); gl.uniform2f(u.uSc, swRingZ(t), on ? 1 : 0); } unit(u.uNz, 0, CRM.nz); unit(u.uAir, 1, T.air, gl.TEXTURE_3D); unit(u.uFl, 2, T.fl); unit(u.uRo, 3, T.ro, gl.TEXTURE_CUBE_MAP); unit(u.uSh, 4, SWS.sh.b.x); unit(u.uLut, 5, T.lut); if (u.uLut2) unit(u.uLut2, 5, T.lut); gl.uniformMatrix4fv(u.uShM, false, SWS.shM); };
   const one = (o, m) => { gl.bindVertexArray(o.vao); if (m) gl.uniformMatrix4fv(P.swm.u.uMd, false, m); gl.drawElements(gl.TRIANGLES, o.n, gl.UNSIGNED_INT, 0); };
-  { const u = P.swm.u; gl.useProgram(P.swm.p); com(u); gl.uniform1f(u.uGl, glow); if (u.uSpin) gl.uniform1f(u.uSpin, now * 41 % 6.28318); gl.uniform1f(u.uCut, 99); { const r = swRoll(), up = r ? r.u > 5.4 : swOnStand(); gl.uniform4f(u.uBk, up ? r ? r.z : SW_ZP : 0, up ? topH : 0, 0, 0); } { const L = SWS.ppl || [], a = new Float32Array(24); L.forEach((p, i) => a.set([p[1], p[2], p[0], 1], i * 4)); if (SWS.ppU === undefined) SWS.ppU = gl.getUniformLocation(P.swm.p, 'uPp'); gl.uniform4fv(SWS.ppU, a); }
+  if (wk && SWS.hole && P.swd) { SWS.hole = 0; const d = P.swd, w = SW_WW + .01, z = SW_WZ * SWS.wo + .02; if (!O.hole) { const K = swKit(1), o = K.mesh(); K.face(SW_M.green, [-1, 0, 0], [1, 0, 0], [1, 0, 1], [-1, 0, 1], [0, -1, 0]); O.hole = swVao(o); }   // (the hall through the open way is already drawn: nothing of the works goes over it but what stands before it)
+    gl.useProgram(d.p); gl.uniformMatrix4fv(d.u.uVP, false, M); gl.uniformMatrix4fv(d.u.uMd, false, swMx([w, 0, 0], [0, 1, 0], [0, 0, z], [0, SW_WY, 0])); gl.colorMask(false, false, false, false); gl.bindVertexArray(O.hole.vao); gl.drawElements(gl.TRIANGLES, O.hole.n, gl.UNSIGNED_INT, 0); gl.colorMask(true, true, true, true); }
+  { const u = P.swm.u; gl.useProgram(P.swm.p); com(u); if (u.uWy) { const c = SWS.wh === I0_H ? [1, .86, .62] : (SWS.wh === 0 || SWS.wown ? RCG : RC).neon, k = 1 / Math.max(...c); gl.uniform4f(u.uWy, c[0] * k, c[1] * k, c[2] * k, SWS.wo); } gl.uniform1f(u.uGl, glow); if (u.uSpin) gl.uniform1f(u.uSpin, now * 41 % 6.28318); gl.uniform1f(u.uCut, 99); { const r = swRoll(), up = r ? r.u > 5.4 : swOnStand(); gl.uniform4f(u.uBk, up ? r ? r.z : SW_ZP : 0, up ? topH : 0, 0, 0); } { const L = SWS.ppl || [], a = new Float32Array(24); L.forEach((p, i) => a.set([p[1], p[2], p[0], 1], i * 4)); if (SWS.ppU === undefined) SWS.ppU = gl.getUniformLocation(P.swm.p, 'uPp'); gl.uniform4fv(SWS.ppU, a); }
     if (hall) one(O.hall); if (SWS.open < .999) { gl.uniform1f(u.uCut, 4.33); one(O.shut, swI(0, 0, SWS.open * 4.02)); gl.uniform1f(u.uCut, 99); }
-    if (room) { gl.uniformMatrix4fv(u.uMd, false, I); one(O.room); const gd = new Set([O.cage, O.hcage, O.hpost, O.links, O.hang, O.lift, O.claw]); for (const [o, m] of swMoving(false)) { if (glow) gl.uniform1f(u.uGl, gd.has(o) ? glow : 0); one(o, m); } gl.uniform1f(u.uGl, glow); } }
+    if (room) { if (SWS.wo < .999) { gl.uniform1f(u.uCut, SW_WZ + .18); one(O.wsh, swI(0, 0, SWS.wo * SW_WZ)); gl.uniform1f(u.uCut, 99); } gl.uniformMatrix4fv(u.uMd, false, I); if (SWS.wown && SWS.wo > 0) one(O.wlit); one(O.room); const gd = new Set([O.cage, O.hcage, O.hpost, O.links, O.hang, O.lift, O.claw]); for (const [o, m] of swMoving(false)) { if (glow) gl.uniform1f(u.uGl, gd.has(o) ? glow : 0); one(o, m); } gl.uniform1f(u.uGl, glow); } }
   { const u = P.swp.u; gl.useProgram(P.swp.p); com(u); const inst = (o, n, m, row, tape, go) => { if (!n) return; gl.uniform1f(u.uRow, row); gl.uniform1f(u.uTp, tape); gl.uniform1f(u.uGo, go || 0); gl.uniformMatrix4fv(u.uMd, false, m || I); gl.bindVertexArray(o.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, n); };   // (the three sides of each that face you: the other three are never seen)
     if (SWS.on || room) inst(O.mv, O.mv.n, I, -1, 1); if (hall) inst(O.trol, O.trol.n, I, -1, 1);
     if (room) { const sl = q > 3.6 && q < 5 ? Math.sin(Math.PI * Math.min(1, (q - 3.6) / 1.4)) : 0, rl = swRoll(), gt = v => gl.uniform1f(u.uGt, v), ic = v => gl.uniform1f(u.uIc, v), cz = (m, z) => gl.uniform2f(u.uCz, m, z || 0); ic(0); cz(0);
@@ -29125,6 +29154,7 @@ function swDraw(VP, RM, E, wk, tn, hallOnly) {
   // the writing
   { const u = P.swt.u; gl.useProgram(P.swt.p); gl.uniformMatrix4fv(u.uVP, false, M); gl.bindVertexArray(cmQV); unit(u.uT, 5, T.sh); const quad = (o, x, y, R, W, H, b) => { gl.uniform3f(u.uO, o[1], o[2], o[0]); gl.uniform3f(u.uX, x[1], x[2], x[0]); gl.uniform3f(u.uY, y[1], y[2], y[0]); gl.uniform4f(u.uR, R[0] / W, R[1] / H, R[2] / W, R[3] / H); gl.uniform1f(u.uB, b); gl.drawArrays(gl.TRIANGLES, 0, 6); }, S = (o, w, h, a, tl, k, b = 1) => { const c = Math.cos(a), s = Math.sin(a), ct = Math.cos(tl), st = Math.sin(tl); quad(o, [c * w, s * w, 0], [-s * st * h, c * st * h, ct * h], SW_SHEET[k], 1024, 2048, b); };   // (a: which way round it faces, 0 to the door; tl: how far it leans back)
     if (hall) { S([0, -.538, 5.62], 2.54, .82, 0, 0, 'sg'); }
+    if (room) S([0, 41.814, SW_WS], 1.26, .67, 0, 0, 'wy');
     if (room) { for (const [k, s] of [['nb', -1], ['pc', 1]]) for (const e of [-1, 1]) S([s * SW_BD[0], SW_BD[1] + e * .1145, SW_BD[2]], 2.9, 1.068, e < 0 ? 0 : Math.PI, 0, k); for (const s of [-1, 1]) { S([s * SW_BX, 14.55 - .37, 2.92], 1.42, .61, 0, 0, 'sc' + s); S([s * SW_BX, 14.55 - .21, 2.92], 1.42, .61, Math.PI, 0, 'sc' + s); S([s * 3.3, 8.6 - .032, 1.10 + .040], .90, .5275, 0, .9078, 'dk'); }
       const face = (x, y) => Math.atan2(x - e[2], y - e[0]) * -1; for (const p of swRows()) if (p.m && p.y < 43.6 && p.x > SW_JX * .55) for (const s of [-1, 1]) { const k9 = Math.min(1, (43.6 - p.y) / 1.4, (p.x / SW_JX - .55) * 2.6), x = s * (p.x + SW_CU / 4), a = face(x, p.y), nx = Math.sin(a), ny = -Math.cos(a), r = 1 / Math.max(Math.abs(nx) / 1.24, Math.abs(ny) / 2.46); S([x + nx * r * .98, p.y + ny * r * .98, SW_QZ + Math.max(p.h, 1) + .40], 1.55 * k9, .585 * k9, a, 0, 'q' + p.k); }   // (over the edge nearest you)
       if (!Q || Q.r0 && t > Q.r0 + SW_RT) for (const o of SWS.tag) for (const s of [-1, 1]) { const x = s * (SW_CU * .70711 + .10), a = face(x + s * .5, SW_YB); S([x + s * .52 * Math.cos(a), SW_YB + s * .52 * Math.sin(a), SW_ZP + o.z], .92, .259, a, 0, 't' + o.k); } }
@@ -29141,7 +29171,8 @@ function swDraw(VP, RM, E, wk, tn, hallOnly) {
   gl.bindVertexArray(null); for (const [i, k] of [[1, gl.TEXTURE_3D], [3, gl.TEXTURE_CUBE_MAP], [4, gl.TEXTURE_2D]]) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(k, null); } gl.activeTexture(gl.TEXTURE0);
 }
 const swMul = (a, b) => mul(a, b), swRzI = (a, x, y, z) => { const c = Math.cos(a), s = Math.sin(a); return swMx([c, s, 0], [-s, c, 0], [0, 0, 1], [-(c * x - s * y), -(s * x + c * y), -z]); };
-function swFoundAt() { const F = SWS.found; if (F && F.k > 0 && F.k < 7) { const p = swRows()[F.k - 1], C = room.at, s = cmL(C, room.p.x, room.p.z)[1] > SW_SD ? -1 : 1; return p && p.m && p.y < 42 ? [s * (p.x + SW_CU / 4), p.y, p.h + .5] : null; } if (!F || F.k) return null; const q = SWS.q.get(F.id); if (q && SWS.B && !q.hid) { const i = SWS.B.indexOf(q.sl), z = SW_ZP + swBase(Math.max(0, i)) + (q.sl.off || 0), c = swW(q.r[0] + q.r[3] / 2, q.r[1] + q.r[4] / 2, 0); return [c[0], c[1], Math.max(z + q.r[2] + q.r[5], SW_ZP + (SWS.top || 0) + .05)]; } const t = swTnow(); for (const f of SWS.fly) if (f.t.id === F.id && t >= f.t0) { const p = swFlyAt(f, t); if (p) return [p[0], p[1], p[2] + p[6] / 2]; } for (const d of SWS.dr) if (d.load && d.load.t.id === F.id) { const c = swCarry(d, t, d.load.sz); return [c[0], c[1], c[2] + .55]; } const r = SWS.run.find(q => q.id === F.id); if (r && r.st === 'belt') { const u = t - r.t0; if (u > 0) { const p = swWay(r.s).at(u).p; return [p[0], p[1], p[2] + r.sz[2]]; } } for (const A of SWS.arms || []) if (A.job && A.job.r && A.job.r.id === F.id && A.draw) return A.draw.W; return null; }
+function swFoundAt() { const F = SWS.found; if (F && F.k > 0 && F.k < 7) { const p = swRows()[F.k - 1], C = room.at, s = cmL(C, room.p.x, room.p.z)[1] > SW_SD ? -1 : 1; return p && p.m && p.y < 42 ? [s * (p.x + SW_CU / 4), p.y, p.h + .5] : null; } if (HX.s && SWS.wh >= 0) return [0, 40.9, 2.0]; if (!F || F.k) return null; const q = SWS.q.get(F.id);   // (in a headset the arrow on the screen is not seen: this one, before the way on)
+  if (q && SWS.B && !q.hid) { const i = SWS.B.indexOf(q.sl), z = SW_ZP + swBase(Math.max(0, i)) + (q.sl.off || 0), c = swW(q.r[0] + q.r[3] / 2, q.r[1] + q.r[4] / 2, 0); return [c[0], c[1], Math.max(z + q.r[2] + q.r[5], SW_ZP + (SWS.top || 0) + .05)]; } const t = swTnow(); for (const f of SWS.fly) if (f.t.id === F.id && t >= f.t0) { const p = swFlyAt(f, t); if (p) return [p[0], p[1], p[2] + p[6] / 2]; } for (const d of SWS.dr) if (d.load && d.load.t.id === F.id) { const c = swCarry(d, t, d.load.sz); return [c[0], c[1], c[2] + .55]; } const r = SWS.run.find(q => q.id === F.id); if (r && r.st === 'belt') { const u = t - r.t0; if (u > 0) { const p = swWay(r.s).at(u).p; return [p[0], p[1], p[2] + r.sz[2]]; } } for (const A of SWS.arms || []) if (A.job && A.job.r && A.job.r.id === F.id && A.draw) return A.draw.W; return null; }
 function swArrow(M, e, t, unit) {   // over the parcel you asked for: a gold arrow, turning
   const p = swFoundAt(); if (!p) return; const u = CRM.P.swm.u, O = SWS.o; if (!O.arrow) { const K = swKit(1), o = K.mesh(); K.lathe(SW_M.gold, [[0, 0], [.20, .34], [.085, .34], [.085, .80], [0, .80]], null, 20); O.arrow = swVao(o); }
   gl.useProgram(CRM.P.swm.p); gl.uniform1f(u.uGl, 1.2 + .5 * Math.sin(t * 5)); gl.uniform1f(u.uCut, 99); gl.uniformMatrix4fv(u.uMd, false, swRz(t * 1.6, p[0], p[1], p[2] + .55 + .12 * Math.sin(t * 3), 1.15)); gl.bindVertexArray(O.arrow.vao); gl.drawElements(gl.TRIANGLES, O.arrow.n, gl.UNSIGNED_INT, 0);
@@ -29149,7 +29180,7 @@ function swArrow(M, e, t, unit) {   // over the parcel you asked for: a gold arr
 /* ---- walked: in through the shutter, up the stairs, round the walkway. The works lie by themselves in the rooms' plan (SW_SX, SW_SD): going under the shutter
    moves you there, and coming out moves you back; what is on the other side is drawn where it would be ---- */
 const swR = (X0, X1, Y0, Y1) => [SW_SX + Y0, SW_SX + Y1, SW_SD - X1, SW_SD - X0], swXY = (x, d) => [SW_SD - d, x - SW_SX];
-CM_WALK.push([14.3, 15.4, 6.42, 9.58], swR(-1.55, 1.55, -.6, .8), swR(-13.5, 13.5, .32, 41.2));
+CM_WALK.push([14.3, 15.4, 6.42, 9.58], swR(-1.55, 1.55, -.6, .8), swR(-13.5, 13.5, .32, 41.2), swR(-.88, .88, 41, 42.3));   // (the last: the way on into a hall, see swStep)
 for (const s of [-1, 1]) { const f = (a, b, c, d) => swR(Math.min(s * a, s * b), Math.max(s * a, s * b), c, d); CM_UP.push(f(5, 12.7, .74, 1.24), f(12.52, 14.15, .5, 41.5));
   CM_BLOCK.push(f(5.15, 12.4, .30, 1.62), f(8.0, 9.2, 12.4, 26.1), f(6.72, 9.62, 25.8, 41.4), f(2.7, 3.4, SW_GT - .62, SW_GT + .62), f(8.05, 11.65, 10.2, 13.8), f(7.62, 9.58, 14.18, 14.92), f(2.85, 3.75, 8.25, 8.95), f(1.44, 2.12, 7.38, 8.12), f(9.85, 10.9, 14.92, 15.98)); for (const e of [-1, 1]) CM_BLOCK.push(f(SW_AX - 1, SW_AX + 1, SW_YB + e * SW_AX - 1, SW_YB + e * SW_AX + 1));
   CM_BLOCK.push(s > 0 ? [13.05, 14.5, 5.2, 6.2] : [13.05, 14.5, 9.8, 10.8]); }   // (the trolleys by the shutter)
@@ -29158,11 +29189,82 @@ CM_ZONES.push([SW_SX - .6, SW_SX + 42, SW_SD - 14.5, SW_SD + 14.5]); CM_AMB.push
 const swH = (X, Y, lv) => !lv ? 0 : Math.abs(X) >= 12.18 ? SW_GZ : SW_GZ * Math.max(1, Math.min(28, Math.ceil((Math.abs(X) - 5) / (7.18 / 28)))) / 28;
 // one step of walking in the works: the round stand, on to the stairs and off them. gives back how high up you are (0 the floor, 1 the stairs and the walkway)
 function swStep(ox, od, x, d, lv) { let [X, Y] = swXY(x, d); const [oX] = swXY(ox, od), a = Math.abs(X);
-  if (!lv) { const dx = X, dy = Y - SW_YB, r = Math.hypot(dx, dy); if (r < 4.88 && r > 1e-3) { X = dx / r * 4.88; Y = SW_YB + dy / r * 4.88; } if (Y > .4 && Y < 1.56 && a > 4.82 && a < 5.6 && a > Math.abs(oX) - 1e-6) { lv = 1; X = Math.sign(X) * Math.max(5.04, a); Y = Math.max(.76, Math.min(1.22, Y)); } }
+  if (!lv) { const dx = X, dy = Y - SW_YB, r = Math.hypot(dx, dy); if (r < 4.88 && r > 1e-3) { X = dx / r * 4.88; Y = SW_YB + dy / r * 4.88; } if (Y > .4 && Y < 1.56 && a > 4.82 && a < 5.6 && a > Math.abs(oX) - 1e-6) { lv = 1; X = Math.sign(X) * Math.max(5.04, a); Y = Math.max(.76, Math.min(1.22, Y)); } if (Y > 41.2 && !(SWS.wo > .8)) Y = 41.2; }
   else if (a < 5.01) { lv = 0; X = Math.sign(X) * 4.78; }
   return [SW_SX + Y, SW_SD - X, lv]; }
 // the new look has failed on this device: nobody goes in, and anyone in there is put back in the hall
 function swShut() { SWS.o = null; SWS.open = 0; SWS.seq = null; const C = room && room.at; if (cmOn(C) && C.ready) { const [x, d] = cmL(C, room.p.x, room.p.z); if (swIn2(x, d)) { const [a, b] = cmW(C, 12.8, 8); room.p.x = a; room.p.z = C.z0 + b; room.p.lv = 0; room.p.y = 0; room.dirty = true; } } }
+/* ---- GO WITH YOUR PARCEL (25 Dec 2026, bitmap22 chose it from three ideas: "2. Makes sense"). A payment found at the desks (or pointed at)
+   is stayed with while it waits. The moment its block is mined, the way on under the great arch opens on to that block's own hall, which is
+   built behind it while you watch, and you walk through, the arrow over its shelf. The hall seen through it is the real one: the common
+   room's door leads to it, and what would be seen through that door is drawn here first, into the opening only, turned a quarter round;
+   walking through is stepping from the one doorway into the other ---- */
+const swWayH = () => { const F = SWS.found; return F && F.k === -1 && F.mined != null && F.mined <= tipH && !BC_COMMON ? F.mined : -1; };   // (the block the parcel you asked for was mined in, or -1)
+function swWayTick(C, inn, dt) {
+  const h = inn ? swWayH() : -1, own = h >= 0 && mhOwn(h), D = C[C.door];
+  if (room.at === C) { if (h >= 0 && !own) { if (D.to !== h) { if (C.wasTo == null) C.wasTo = D.to; D.to = h; rmNeighbours(); } } else if (C.wasTo != null) { const w = C.wasTo; C.wasTo = null; if (D.to !== w) { D.to = w; rmNeighbours(); } } }   // (its hall, behind the common room's door while you are in here; what was there before, once you are not)
+  const N = rmNear(C, C.door), mine = h >= 0 && !own && N && N.h === h, t = swTnow();
+  if (mine && N.failed) { if (!SWS.wf) SWS.wf = t; else if (t - SWS.wf > 4) { SWS.wf = 0; rmFree(N); room.rooms[room.rooms.indexOf(N)] = null; rmNeighbours(); } } else SWS.wf = 0;   // (a block only just mined is not on every site at once: asked for again)
+  if (mine && blockHeat.get(h) != null) heatT = blockHeat.get(h);
+  const want = own ? mhOpen(h) ? 1 : 0 : mine && N.ready ? 1 : 0, w = SWS.wo; SWS.wh = h; SWS.wown = own; SWS.wo = inn ? Math.max(0, Math.min(1, w + Math.sign(want - w) * dt / 1.7)) : 0; if (Math.abs(want - SWS.wo) < .001) SWS.wo = want;
+  if (inn && sndOn && w !== SWS.wo && (w === 0 || w === 1)) cmNoise(1.6, 440, .035);
+}
+// a block has been mined: is the parcel you stay with in it? The network's own answer, asked again while the sites catch up
+async function swFollow() {
+  const F0 = SWS.found; if (!F0 || !F0.went || F0.k === -1) return; const job = SWS.fj = (SWS.fj || 0) + 1, id = F0.id; let no = 0;
+  for (const w of [1.2, 1.6, 2.4, 3.4, 5, 8, 14]) { await new Promise(r => setTimeout(r, w * 1000)); const on = () => job === SWS.fj && SWS.found && SWS.found.id === id && SWS.found.k !== -1; if (!on()) return;
+    let a; try { a = await (await mpFetch('/api/tx/' + id + '/status', null, 9000)).json(); } catch (e) { if (on() && /404/.test(String(e))) { await swFind(id); return; } continue; }
+    if (!on()) return; if (a.confirmed && a.block_height >= 0) { swMined(id, a.block_height); return; } if (++no === 4) await swFind(id); }   // (not in this one: where it waits now)
+}
+function swMined(id, h) {
+  const F = SWS.found; if (!F || F.id !== id) return; const told = F.k === -1 && F.mined === h; F.k = -1; F.mined = h; swSay(swT('MINED IN BLOCK') + ' ' + fmt(h)); if (told || !F.went) return; rmLoad(h).catch(() => {});
+  const here = !!(room && cmOn(room.at)); const w = 'your parcel was mined in block ' + fmt(h) + ' · ' + (here ? 'follow the arrow' : 'the way to it is open in the Sorting Works'); if (room) { $emt.textContent = w; $emt.classList.add('on'); clearTimeout(emTT); emTT = setTimeout(() => $emt.classList.remove('on'), 7000); } else note(w, 10); if (sndOn && here) { tone(392, 0, .5, .05, 'triangle'); tone(523, .12, .6, .05, 'triangle'); tone(784, .24, 1.1, .05, 'triangle'); }
+  SWS.news.push('The parcel you asked for (' + id.slice(0, 8) + '\u2026) was mined in block ' + fmt(h) + '. The way to its hall opens at the far end of the Sorting Works: goTo({place: "way to your parcel"}), then use() walks you in, with the arrow over its shelf.'); if (SWS.news.length > 20) SWS.news.shift();
+}
+// from the works' plan into the common room's, at its door: X across the works, dd how far there still is to the doorway
+function swCross(C, p, X, dd) {
+  const F = SWS.found, [wx, wz] = cmW(C, -X, dd), vx = p.vx, vz = p.vz; p.x = wx; p.z = C.z0 + wz; p.y = 0; p.lv = 0; p.yaw -= Math.PI / 2; p.vx = -vz; p.vz = vx; if (HX.s) HX.spin = (HX.spin || 0) - Math.PI / 2;
+  srT = {R: null, it: null, h: F.mined, id: F.id, label: 'your parcel'}; SWS.found = null; C.wasTo = null; SWS.dirty = true; if (SWS.go) SWS.go.x = true; swDesk(); room.dirty = true;
+}
+function swWayThru(C, p, x, d) {   // walked up to the open way: through it
+  const [X, Y] = swXY(x, d); if (!(SWS.wo > .8) || Y < SW_WY - (HX.s ? .2 : .12) || Math.abs(X) > SW_WW || !SWS.found) return false;
+  if (SWS.wown) { const F = SWS.found; if (!SWS.off) { SWS.off = true; SWS.go = null; srGo({h: F.mined, id: F.id, label: 'your parcel'}); setTimeout(() => { if (SWS.found === F) SWS.found = null; }, 1200); setTimeout(() => { SWS.off = false; }, 4000); } return false; }
+  const N = rmNear(C, C.door); if (!N || !N.ready || !(C[C.door].o > .85)) return false;
+  if (!HX.s && -Math.sin(p.yaw) * (C.door === 'back' ? 1 : -1) < .55) {   // (looking back at the works as you back out through it: a blink, as fast travel does, not a jump)
+    if (!SWS.off) { const F = SWS.found; SWS.off = true; rmFade(true).then(() => { if (room && room.at === C && SWS.found === F && swWayH() >= 0 && rmNear(C, C.door) && rmNear(C, C.door).ready) swCross(C, p, X, .12); rmFade(false); SWS.off = false; }); } p.vx = p.vz = 0; return true; }
+  swCross(C, p, X, SW_WY - Y); return true;
+}
+// E (or a tap) at the way on: you walk through by yourself, on into the hall; any step of your own stops it. Gives back which way, or null
+function swGoStep(p, C, dt) {
+  const G = SWS.go; if (!G || performance.now() - G.t > 12000 || !C || !C.ready) { SWS.go = null; return null; } let to, z1;
+  if (!G.x) { if (!cmOn(C) || !(SWS.wo > .8)) { SWS.go = null; return null; } const [X, Y] = swXY(...cmL(C, p.x, p.z)), a = Math.abs(X) > .5 && Y > 38 ? [0, 39.6] : [0, 42.6], [wx, wz] = cmW(C, SW_SX + a[1], SW_SD - a[0]); to = [wx - p.x, C.z0 + wz - p.z]; if (Math.abs(X) > .5 && Y > 39.3) to = [0, C.z0 + cmW(C, SW_SX + 39.6, SW_SD)[1] - p.z]; }
+  else { const H = cmOn(C) ? rmNear(C, C.door) : C; if (!H || H.common) { SWS.go = null; return null; } const f = H.front.to === COMMON && !(H.back.to === COMMON), e = f ? H.z0 - H.L : H.z0; z1 = e + (f ? 1 : -1) * 1.7; if (!cmOn(C) && (z1 - p.z) * (f ? 1 : -1) < .05) { SWS.go = null; return null; } to = [-p.x, z1 - p.z]; }
+  const l = Math.hypot(...to) || 1, u = [to[0] / l, to[1] / l]; if (!HX.s) { let q = Math.atan2(-u[0], -u[1]) - p.yaw; q = Math.atan2(Math.sin(q), Math.cos(q)); p.yaw += q * Math.min(1, dt * 5); p.pitch += (-.02 - p.pitch) * Math.min(1, dt * 3); } return u;
+}
+// the hall, as it is seen through the opening: drawn before the works, only where the opening is on the picture. Gives back 1 when it was
+function swWayDraw(S, VP, eye, sky, W, H, tn, dpr) {
+  const C = room.at; if (!(SWS.wo > .004) || SWS.wown || !SWS.o) return 0; const N = rmNear(C, C.door); if (!N || !N.ready || N.h !== SWS.wh) return 0;
+  const [mx, md] = cmL(C, eye[0], eye[2]), [EX, EY] = swXY(mx, md); if (EY > SW_WY - .03) return 0;
+  let a = 1e9, b = -1e9, c = 1e9, d = -1e9, n = 0; for (const X of [-SW_WW, SW_WW]) for (const y of [0, SW_WZ * SWS.wo]) { const [wx, wz] = cmW(C, SW_SX + SW_WY, SW_SD - X), z = C.z0 + wz, w = VP[3] * wx + VP[7] * y + VP[11] * z + VP[15]; if (w < .05) { n++; continue; } const u = (VP[0] * wx + VP[4] * y + VP[8] * z + VP[12]) / w, v = (VP[1] * wx + VP[5] * y + VP[9] * z + VP[13]) / w; a = Math.min(a, u); b = Math.max(b, u); c = Math.min(c, v); d = Math.max(d, v); }
+  if (n === 4) return 0; if (n) { a = c = -1; b = d = 1; } a = Math.max(-1, a); b = Math.min(1, b); c = Math.max(-1, c); d = Math.min(1, d); if (a >= b || c >= d) return 0;
+  const v = gl.getParameter(gl.VIEWPORT), was = gl.isEnabled(gl.SCISSOR_TEST), box = was ? gl.getParameter(gl.SCISSOR_BOX) : null, x0 = Math.floor(v[0] + (a * .5 + .5) * v[2]) - 1, y0 = Math.floor(v[1] + (c * .5 + .5) * v[3]) - 1, x1 = Math.ceil(v[0] + (b * .5 + .5) * v[2]) + 1, y1 = Math.ceil(v[1] + (d * .5 + .5) * v[3]) + 1;
+  // where your eye would be before the common room's own door, and the picture's view from there (the same turn as swCross makes)
+  const [hx, hz0] = cmW(C, -EX, SW_WY - EY), hz = C.z0 + hz0, ka = hx + eye[2], kb = hz - eye[0], V2 = mul(VP, [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, -kb, 0, ka, 1]), e2 = [hx, eye[1], hz], rt = q => [-q[2], q[1], q[0]];
+  { const k = C.door === 'back' ? 1 : -1, pl = [0, 0, k, C.door === 'back' ? -(C.z0 + .004) : C.z0 - C.L - .004]; for (let i = 0; i < 4; i++) V2[i * 4 + 2] = .8 * pl[i] - V2[i * 4 + 3]; }   // (and nothing nearer than the doorway: the picture's near side is laid along it)
+  gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, y0, x1 - x0, y1 - y0);
+  try { roomDraw(Object.assign({}, S, {port: {x: hx, z: hz}}), V2, e2, {F: rt(sky.F), X: rt(sky.X), Y: rt(sky.Y)}, W, H, tn, dpr, false); } finally { if (was) gl.scissor(...box); else gl.disable(gl.SCISSOR_TEST); }
+  return 1;
+}
+// a point in that hall: where it is seen from the works, or null when the opening does not show it
+function swSeen(P, eye) {
+  const C = room.at, [ax, az] = cmW(C, SW_SX, SW_SD), [bx, bz] = cmW(C, 0, SW_WY), ka = bx + C.z0 + az, kb = C.z0 + bz - ax, Q = [P[2] - kb, P[1], ka - P[0]], [X, Y] = swXY(...cmL(C, Q[0], Q[2])), [ex, ey] = swXY(...cmL(C, eye[0], eye[2])), k = (SW_WY - ey) / ((Y - ey) || 1e-6);
+  return ey < SW_WY && k > 0 && k <= 1 && Math.abs(ex + (X - ex) * k) < SW_WW && eye[1] + (P[1] - eye[1]) * k < SW_WZ ? Q : null;
+}
+// where the arrow points while the way on is open to you: the way itself, or from the other rooms the shutter into the works
+function swWayPt() {
+  const h = swWayH(), C = room && room.at; if (h < 0 || !cmOn(C) || !C.ready) return null; const inn = swIn2(...cmL(C, room.p.x, room.p.z)); if (!inn && !SWS.found.went) return null;
+  const [wx, wz] = inn ? cmW(C, SW_SX + SW_WY - .1, SW_SD) : cmW(C, SW_HX, SW_HD); return {P: [wx, 2.0, C.z0 + wz], label: 'BLOCK ' + fmt(h), at: inn && Math.hypot(wx - room.p.x, C.z0 + wz - room.p.z) < 6.8 && -Math.sin(room.p.yaw) * (C.door === 'back' ? 1 : -1) > .6};   // (at: right before you)
+}
 // a spot pointed at through the shutter (in a headset you point at the floor, and go there): where that is in the plan
 function swThru(x, d) { const C = room && room.at; if (!SWS.o || SWS.open < .82 || !cmOn(C)) return [x, d]; const [mx, md] = cmL(C, room.p.x, room.p.z), inn = swIn2(mx, md), wx = inn ? SW_SX : 15.2, by = md + (d - md) * (wx - mx) / ((x - mx) || 1e-6) - (inn ? SW_SD : SW_HD), k = inn ? x < SW_SX - .24 ? -1 : 0 : mx > 4 && md < 14 && x > 15 && x < 57 && d > 1.5 && d < 14.5 ? 1 : 0; return !k ? [x, d] : Math.abs(by) < 1.5 ? [x + k * SW_DX, d + k * SW_DD] : [1e4, 1e4]; }   // (through the way in, not the wall by it)
 // the picture as it is on the other side of the shutter: everything there, moved to where it would be
@@ -29171,28 +29273,30 @@ function swOver(R, VP, eye, k) { const s = R.door === 'back' ? 1 : -1, v = [s * 
 function swSay(t) { const F = SWS.found; if (F) F.say = t; swDesk(); const n = $cmd.querySelector('.n'); if (SWS.ask && n) n.textContent = t; }
 async function swFind(id) {   // gives back what it found, for the desk and for agents
   id = String(id || '').trim().toLowerCase(); if (!/^[0-9a-f]{64}$/.test(id)) return {ok: false, error: 'a transaction ID (64 letters and numbers)'};
-  const F = SWS.found = {id, say: swT('looking…')}; swDesk(); const mine = () => SWS.found === F, t = liveMap.get(id);
-  const inNext = t => { const L = [...liveMap.values()].sort((a, b) => b.rate - a.rate), n = L.indexOf(t) + 1; swSay(swT('IN THE NEXT BLOCK')); SWS.dirty = true; return {ok: true, where: 'the next block', block: tipH + 1, feeRate: +ownRate(t).toFixed(2), vsize: t.vsize, feeSats: t.fee, place: n, of: L.length, note: 'its parcel is lit up, with an arrow over it'}; };
+  const F = SWS.found = {id, say: swT('looking…'), went: !!(SWS.found && SWS.found.id === id && SWS.found.went)}; if (srT && srT.label === 'your parcel') srT = null; swDesk();   // (a new parcel is looked for: the arrow over the last one is done with)
+  const mine = () => SWS.found === F, t = liveMap.get(id);
+  const inNext = t => { const L = [...liveMap.values()].sort((a, b) => b.rate - a.rate), n = L.indexOf(t) + 1; if (mine()) F.went = true; swSay(swT('IN THE NEXT BLOCK')); SWS.dirty = true; return {ok: true, where: 'the next block', block: tipH + 1, feeRate: +ownRate(t).toFixed(2), vsize: t.vsize, feeSats: t.fee, place: n, of: L.length, note: 'its parcel is lit up, with an arrow over it. Once its block is mined, events() says so and the way to its hall opens: goTo({place: "way to your parcel"}), then use()'}; };
   if (t) return inNext(t);
   let tx; try { tx = await (await mpFetch('/api/tx/' + id, null, 15000)).json(); } catch (e) { const no = /404/.test(String(e)); if (mine()) { swSay(swT(no ? 'no such transaction' : 'no answer just now')); if (no) F.k = -1; } return {ok: false, error: no ? 'no transaction with that ID was found' : 'mempool.space did not answer just now: try again'}; }
-  if (tx.status && tx.status.confirmed) { if (mine()) { F.k = -1; F.mined = tx.status.block_height; swSay(swT('MINED IN BLOCK') + ' ' + fmt(tx.status.block_height)); } return {ok: true, where: 'mined', block: tx.status.block_height, note: 'it left the works in that block: travel there to pick it up'}; }
+  if (tx.status && tx.status.confirmed) { if (mine()) swMined(id, tx.status.block_height); return {ok: true, where: 'mined', block: tx.status.block_height, note: 'it left the works in that block. The way to its hall opens at the far end: goTo({place: "way to your parcel"}), then use() walks you in, with the arrow over its shelf'}; }
   const rate = tx.weight ? tx.fee / (tx.weight / 4) : 0; if (liveMap.get(id)) return inNext(liveMap.get(id));
   const p = wsLive ? await new Promise(r => { SWS.track = {id, r}; wsSend({'track-tx': id}); setTimeout(() => { if (SWS.track && SWS.track.id === id) { SWS.track = null; r(null); } }, 9000); }) : null;
   let k = p && p.position ? p.position.block : -1; if (k < 0) k = Math.max(0, futBlocks.findIndex(b => rate >= b.feeRange[0])); if (k < 0) k = futBlocks.length - 1; if (k === 0 && liveMap.get(id)) return inNext(liveMap.get(id));
-  if (mine()) { F.k = Math.min(k, 7) || 7; swSay(k < 7 ? swT('IN THE QUEUE') + ': +' + (k + 1) : swT('WAITING ON THE SHELVES')); } return {ok: true, where: 'the queue', blocksBack: k + 1, feeRate: +rate.toFixed(2), vsize: Math.ceil((tx.weight || 0) / 4), feeSats: tx.fee, nextBlockNeeds: futBlocks[0] ? futBlocks[0].feeRange[0] : null, note: k < 7 && k > 0 ? 'its stack is glowing' : 'far back: on the shelves'};
+  if (mine()) { F.k = Math.min(k, 7) || 7; F.went = true; swSay(k < 7 ? swT('IN THE QUEUE') + ': +' + (k + 1) : swT('WAITING ON THE SHELVES')); } return {ok: true, where: 'the queue', blocksBack: k + 1, feeRate: +rate.toFixed(2), vsize: Math.ceil((tx.weight || 0) / 4), feeSats: tx.fee, nextBlockNeeds: futBlocks[0] ? futBlocks[0].feeRange[0] : null, note: k < 7 && k > 0 ? 'its stack is glowing' : 'far back: on the shelves'};
 }
 function swAsk() {
   if (document.pointerLockElement) document.exitPointerLock(); SWS.ask = true;
   $cmd.innerHTML = '<div class="t"></div><div class="r"><input autocomplete="off" spellcheck="false" maxlength="80"></div><div class="r b"></div><div class="n"></div>'; $cmd.querySelector('.t').textContent = 'THE SORTING WORKS · FIND A PARCEL';
   const inp = $cmd.querySelector('input'), row = $cmd.querySelector('.b'), n = $cmd.querySelector('.n'), btn = (t, f, main) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (main) b.className = 'go'; b.onclick = f; row.appendChild(b); return b; }, close = () => { SWS.ask = false; $cmd.classList.remove('on'); };
   inp.placeholder = 'transaction ID'; inp.dataset.hx = 'hex'; let gob = null;
-  btn('FIND', async () => { if (gob) { gob.remove(); gob = null; } n.textContent = 'looking…'; const r = await swFind(inp.value); if (!SWS.ask) return; n.textContent = r.ok ? r.where === 'the next block' ? 'in the next block · ' + swR1(r.feeRate) + ' sat/vB · ' + fmt(r.place) + ' of ' + fmt(r.of) : r.where === 'mined' ? 'mined in block ' + fmt(r.block) : (r.blocksBack > 1 ? 'waiting: about ' + fmt(r.blocksBack) + ' blocks back' : 'waiting: for the next block') + ' · ' + swR1(r.feeRate) + ' sat/vB' + (r.nextBlockNeeds ? ' · the next block needs ' + swR1(r.nextBlockNeeds) : '') : r.error; if (r.ok && r.where === 'mined') { gob = btn('GO TO BLOCK ' + fmt(r.block), () => { close(); srTravel(r.block); }); } else if (r.ok) setTimeout(() => { if (SWS.ask) close(); }, 2600); }, true);
-  if (SWS.found) btn(swFoundAt() ? 'CLEAR ARROW' : 'CLEAR SEARCH', () => { SWS.found = null; SWS.dirty = true; swDesk(); close(); }); btn('CLOSE', close);
+  btn('FIND', async () => { if (gob) { gob.remove(); gob = null; } n.textContent = 'looking…'; const r = await swFind(inp.value); if (!SWS.ask) return; n.textContent = r.ok ? r.where === 'the next block' ? 'in the next block · ' + swR1(r.feeRate) + ' sat/vB · ' + fmt(r.place) + ' of ' + fmt(r.of) : r.where === 'mined' ? 'mined in block ' + fmt(r.block) : (r.blocksBack > 1 ? 'waiting: about ' + fmt(r.blocksBack) + ' blocks back' : 'waiting: for the next block') + ' · ' + swR1(r.feeRate) + ' sat/vB' + (r.nextBlockNeeds ? ' · the next block needs ' + swR1(r.nextBlockNeeds) : '') : r.error; if (r.ok && r.where === 'mined') { const id = SWS.found && SWS.found.id; gob = btn('GO TO BLOCK ' + fmt(r.block), () => { close(); SWS.found = null; swDesk(); srGo({h: r.block, id, label: 'your parcel'}); }); } else if (r.ok) setTimeout(() => { if (SWS.ask) close(); }, 2600); }, true);
+  if (SWS.found) btn(swFoundAt() || swWayPt() ? 'CLEAR ARROW' : 'CLEAR SEARCH', () => { SWS.found = null; SWS.dirty = true; swDesk(); close(); }); btn('CLOSE', close);
   inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') row.querySelector('.go').click(); else if (e.key === 'Escape') close(); }); $cmd.classList.add('on'); setTimeout(() => inp.focus(), 50);
 }
 // what you are at, in the works: a desk
 function swAct(C, H, ray) {
-  const [X, Y] = swXY(H.x, H.d); for (const s of [-1, 1]) { const [wx, wz] = cmW(C, SW_SX + 8.6, SW_SD - s * 3.3), t = ray ? rmHit([wx, 1.05, C.z0 + wz], [.5, .3, .5], ray) : -1; if (t > 0 && t < 5) return {a: 'swfind', ray: true, label: 'find a parcel'}; if (!H.lv && Math.hypot(X - s * 3.3, Y - 7.7) < 1.1) return {a: 'swfind', label: 'find a parcel'}; }
+  const [X, Y] = swXY(H.x, H.d); if (SWS.wo > .8 && SWS.wh >= 0) { const go = {a: 'swgo', label: 'walk into block ' + fmt(SWS.wh)}; if (!H.lv && Y > 37.5 && Math.abs(X) < 2 && -Math.sin(room.p.yaw) * (C.door === 'back' ? 1 : -1) > .3) return go; if (ray && !H.lv) { const [wx, wz] = cmW(C, SW_SX + SW_WY, SW_SD), t = rmHit([wx, SW_WZ / 2, C.z0 + wz], [.05, SW_WZ / 2, SW_WW], ray); if (t > 0 && t < 12) return Object.assign(go, {ray: true}); } }
+  for (const s of [-1, 1]) { const [wx, wz] = cmW(C, SW_SX + 8.6, SW_SD - s * 3.3), t = ray ? rmHit([wx, 1.05, C.z0 + wz], [.5, .3, .5], ray) : -1; if (t > 0 && t < 5) return {a: 'swfind', ray: true, label: 'find a parcel'}; if (!H.lv && Math.hypot(X - s * 3.3, Y - 7.7) < 1.1) return {a: 'swfind', label: 'find a parcel'}; }
   // a parcel in front of you: what it is
   if (ray && SWS.o) { const q = C.door === 'back' ? 1 : -1, toR = p => { const [x, z] = cmW(C, SW_SX + p[1], SW_SD - p[0]); return [x, p[2], C.z0 + z]; }; let b = null, bt = 14; const I = SWS.run; for (const r of I) if (r.st === 'belt') { const u = swTnow() - r.t0; if (u < 0) continue; const p = swWay(r.s).at(u).p, h = r.sz[2] / 2, w = toR([p[0], p[1], p[2] + h]), t = rmHit(w, [r.sz[0] / 2 + .05, h + .05, r.sz[1] / 2 + .05], ray); if (t > 0 && t < bt) { bt = t; b = r.t; } }
     if (SWS.B && !SWS.seq) { const e = cmL(C, ray.e[0], ray.e[2] - C.z0), f = cmL(C, ray.e[0] + ray.d[0], ray.e[2] + ray.d[2] - C.z0), P = [SW_SD - e[1], e[0] - SW_SX - SW_YB], D = [e[1] - f[1], f[0] - e[0]], k = Math.SQRT1_2, R = {e: [(P[0] + P[1]) * k, (P[1] - P[0]) * k, ray.e[1] - SW_ZP], d: [(D[0] + D[1]) * k, (D[1] - D[0]) * k, ray.d[1]]}; let z = 0; for (const S of SWS.B) { const o = z + (S.off || 0); if (S.root && rmHit([0, 0, o + S.h / 2], [SW_CU / 2, SW_CU / 2, S.h / 2 + .01], R, bt) >= 0) trEach(S.root, q => { if (q.hid) return; const r = q.r, t = rmHit([r[0] + r[3] / 2, r[1] + r[4] / 2, o + r[2] + r[5] / 2], [r[3] / 2, r[4] / 2, r[5] / 2], R, bt); if (t > 0 && t < bt) { bt = t; b = q.t; } }); z += S.h; } }
@@ -29200,7 +29304,7 @@ function swAct(C, H, ray) {
   return null;
 }
 // what an agent is told of the works
-function swInfo() { const t = swTnow(), f = futBlocks[0], F = SWS.found; return {what: 'the Sorting Works: the next block being made, from the transactions waiting now (mempool.space\'s live feed). Every parcel on the belts, with the drones, in the arms and in the block is a real transaction, as big as it is in the block', nextBlock: tipH + 1, parcelsInIt: liveMap.size || f && f.nTx || null, feesInIt: f ? {from: f.feeRange[0], middle: f.medianFee, to: f.feeRange[f.feeRange.length - 1], unit: 'sat/vB'} : null, queue: futBlocks.slice(1, 7).map((b, i) => ({place: '+' + (i + 2), parcels: b.nTx, vsize: Math.round(b.blockVSize), feesFrom: b.feeRange[0], feesTo: b.feeRange[b.feeRange.length - 1]})), onTheShelves: futBlocks[7] ? {parcels: futBlocks[7].nTx, feesFrom: futBlocks[7].feeRange[0]} : null, onTheBelts: SWS.run.filter(r => r.st === 'belt' && t > r.t0).length, underTheScanners: Object.values(SWS.scan || {}).filter(Boolean).map(r => ({txid: r.id, feeRate: +ownRate(r.t).toFixed(2), vsize: r.t.vsize})), howExact: swExact(), chain: swChainAt().slice(0, 6).map(c => { const R = SWS.hb.get(c.h), k = SWS.chk && SWS.chk.get(c.h); return {block: c.h, itsOwnParcels: !!(R && R.real), checked: k ? (k.ok ? 'its list matches the fingerprint ' : 'its list does NOT match the fingerprint ') + k.by + ' gives' : 'not yet'}; }), helpers: {drones: SWS.dr.length, carrying: SWS.dr.filter(d => d.load).length, watchers: 'count the block on the stand against the live feed, and every mined block against a second source', hosts: 'by the desks', ringKeepers: 4, climbers: 8, readers: 2, note: 'they are run by the page from the live data; they are not AIs. Visiting AI agents are shown as AI'}, blockBeingLifted: SWS.seq ? SWS.seq.h : null, found: F ? {txid: F.id, says: F.say} : null, desks: 'findParcel({txid}) finds any transaction, as the desks do', spareDoors: 'two shut shutters, either side as you come in: nothing behind them yet'}; }
+function swInfo() { const t = swTnow(), f = futBlocks[0], F = SWS.found; return {what: 'the Sorting Works: the next block being made, from the transactions waiting now (mempool.space\'s live feed). Every parcel on the belts, with the drones, in the arms and in the block is a real transaction, as big as it is in the block', nextBlock: tipH + 1, parcelsInIt: liveMap.size || f && f.nTx || null, feesInIt: f ? {from: f.feeRange[0], middle: f.medianFee, to: f.feeRange[f.feeRange.length - 1], unit: 'sat/vB'} : null, queue: futBlocks.slice(1, 7).map((b, i) => ({place: '+' + (i + 2), parcels: b.nTx, vsize: Math.round(b.blockVSize), feesFrom: b.feeRange[0], feesTo: b.feeRange[b.feeRange.length - 1]})), onTheShelves: futBlocks[7] ? {parcels: futBlocks[7].nTx, feesFrom: futBlocks[7].feeRange[0]} : null, onTheBelts: SWS.run.filter(r => r.st === 'belt' && t > r.t0).length, underTheScanners: Object.values(SWS.scan || {}).filter(Boolean).map(r => ({txid: r.id, feeRate: +ownRate(r.t).toFixed(2), vsize: r.t.vsize})), howExact: swExact(), chain: swChainAt().slice(0, 6).map(c => { const R = SWS.hb.get(c.h), k = SWS.chk && SWS.chk.get(c.h); return {block: c.h, itsOwnParcels: !!(R && R.real), checked: k ? (k.ok ? 'its list matches the fingerprint ' : 'its list does NOT match the fingerprint ') + k.by + ' gives' : 'not yet'}; }), helpers: {drones: SWS.dr.length, carrying: SWS.dr.filter(d => d.load).length, watchers: 'count the block on the stand against the live feed, and every mined block against a second source', hosts: 'by the desks', ringKeepers: 4, climbers: 8, readers: 2, note: 'they are run by the page from the live data; they are not AIs. Visiting AI agents are shown as AI'}, blockBeingLifted: SWS.seq ? SWS.seq.h : null, found: F ? {txid: F.id, says: F.say, minedInBlock: F.mined != null ? F.mined : undefined, wayToItsHall: F.mined == null ? 'shut until it is mined' : SWS.wo > .8 ? 'open: goTo({place: "way to your parcel"}), then use()' : 'its hall is being built' + (SWS.inn ? '' : ' once you are in the works')} : null, desks: 'findParcel({txid}) finds any transaction, as the desks do', spareDoors: 'two shut shutters, either side as you come in: nothing behind them yet'}; }
 
 // how true the block on the stand is this moment: what it still lacks, and what it still has that has gone
 function swExact() { if (!SWS.B) return null; let lack = 0, over = 0; for (const id of liveMap.keys()) if (!SWS.q.has(id)) lack++; for (const id of SWS.q.keys()) if (!liveMap.has(id)) over++; return {inTheNextBlockNow: liveMap.size, onTheStand: SWS.q.size, onTheirWay: lack, stillToBeTakenOut: over, rows: SWS.qr.map((r, i) => r ? {place: '+' + (i + 2), parcels: r.n, secondsOld: Math.round(swTnow() - r.up)} : {place: '+' + (i + 2), itsOwnParcels: false})}; }
@@ -31050,7 +31154,7 @@ window.AgentKit = window.AgentKit || (() => {
   const upWhere = (x, d) => swIn2(x, d) ? Math.abs(swXY(x, d)[0]) < 12.18 ? ', on the stairs' : ', up on the walkway' : d > 20.7 ? ', on the stairs' : ', up on the balcony';   // (25 Dec 2026: which floor you are on, in words)
   // places in the common room: where you stand [x, d] and what you face [x, y, d] (its own frame: x across, d deep from the door)
   const SPOTS = {
-    'entrance': [0, 2.5, 0, 1.7, 12], 'lounge': [-14.6, 8, -10.9, 1.0, 8], 'sorting works': [SW_SX + 5.5, SW_SD, SW_SX + 19, 3.4, SW_SD], 'find a parcel desk': [SW_SX + 7.6, SW_SD - 3.3, SW_SX + 8.6, 1.1, SW_SD - 3.3], 'sorting works walkway': [SW_SX + 14, SW_SD + 13.3, SW_SX + 19, 4, SW_SD, 1],
+    'entrance': [0, 2.5, 0, 1.7, 12], 'lounge': [-14.6, 8, -10.9, 1.0, 8], 'sorting works': [SW_SX + 5.5, SW_SD, SW_SX + 19, 3.4, SW_SD], 'find a parcel desk': [SW_SX + 7.6, SW_SD - 3.3, SW_SX + 8.6, 1.1, SW_SD - 3.3], 'sorting works walkway': [SW_SX + 14, SW_SD + 13.3, SW_SX + 19, 4, SW_SD, 1], 'way to your parcel': [SW_SX + 38.9, SW_SD, SW_SX + 42, 1.6, SW_SD],
     'grand hall': [0, 20, 0, 4, 47.79], 'balcony': [0, 19.9, 0, 6, 47.79, 1], 'forum': [0, 33, 0, 6, 47.79], 'forum steps': [2.5, 28.1, 0, 1, 40], 'big screen': [0, 38, 0, 6.9, 47.79],
     'mempool bar': [-38.7, 35, -41, 2.8, 35], 'jukebox': [-37.6, 24.6, -37.6, 2.6, 22.55],
     'koi garden': [28, 30, 33, 1.6, 33]};
@@ -31059,7 +31163,7 @@ window.AgentKit = window.AgentKit || (() => {
     ['the big screen (live from the blockchain)', 0, 6.9, 47.79], ['the Forum, the sunken floor', 0, 0, 33], ['the Chain Keeper robot on the ring over the Forum', 0, 12, 33],
     ['the map of the rooms (YOU ARE HERE)', 4.4, 1.6, 19.3], ['the door back to the blocks', 0, 1.2, 0],
     ['the bar, its tap and the robot bartender', -40.6, 1.6, 35], ['the jukebox (BLOCK BEATS)', -37.6, 1.4, 22.55], ['the ticker over the bar', -33, 7.2, 22.17],
-    ['THE MEMPOOL sign over the arch', -15.8, 9.7, 36.5], ['KOI GARDEN sign over the arch', 15.8, 9.7, 36.5], ['the koi tank', 33, 1.5, 33], ['the next block, being made', SW_SX + 18.9, 3.4, SW_SD], ['a find-a-parcel desk', SW_SX + 8.6, 1.1, SW_SD - 3.3], ['a scanner (it reads each parcel\'s fee)', SW_SX + 14.5, 2, SW_SD - 8.6], ['a scanner (it reads each parcel\'s fee)', SW_SX + 14.5, 2, SW_SD + 8.6], ['the queue: the next six blocks, a row to each, the nearest up next', SW_SX + 33, 2, SW_SD], ['the chain of mined blocks, overhead', SW_SX + 25, 12, SW_SD],
+    ['THE MEMPOOL sign over the arch', -15.8, 9.7, 36.5], ['KOI GARDEN sign over the arch', 15.8, 9.7, 36.5], ['the koi tank', 33, 1.5, 33], ['the next block, being made', SW_SX + 18.9, 3.4, SW_SD], ['a find-a-parcel desk', SW_SX + 8.6, 1.1, SW_SD - 3.3], ['a scanner (it reads each parcel\'s fee)', SW_SX + 14.5, 2, SW_SD - 8.6], ['a scanner (it reads each parcel\'s fee)', SW_SX + 14.5, 2, SW_SD + 8.6], ['the queue: the next six blocks, a row to each, the nearest up next', SW_SX + 33, 2, SW_SD], ['the chain of mined blocks, overhead', SW_SX + 25, 12, SW_SD], ['the way to your parcel: its shutter goes up once the parcel you asked for is mined, on to that block\'s hall', SW_SX + 41.9, 1.6, SW_SD],
     // (25 Dec 2026) and where to sit, and the way up
     ['the sofa (sit({seat: "sofa"}))', -10.9, .4, 8], ['two armchairs (sit({seat: "armchair"}))', -12.9, .4, 4.2], ['two armchairs (sit({seat: "armchair"}))', -12.9, .4, 11.8], ['the bar stools (sit({seat: "bar stool"}))', -38.35, 1, 37], ['two garden benches (sit({seat: "garden bench"}))', 33, .5, 25.5], ['two garden benches', 33, .5, 40.5],
     ['the stairs to the balcony (goTo({place: "balcony"}))', -14.6, 1.5, 30], ['the stairs to the balcony (goTo({place: "balcony"}))', 14.6, 1.5, 30]];
@@ -31570,6 +31674,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (window.__agentOn) healthNews();
     let G = null; try { G = gd; } catch (e) {}   // (8 Dec 2026: when the cube stopped while starting, the garden's gd never came, and "typeof gd" alone still throws)
     if (!window.__agentOn) { if (G && G.news) G.news.length = 0; return; }
+    for (const n of SWS.news.splice(0)) evPush(n, true);   // (the Sorting Works: the parcel you stay with was mined)
     if (G && G.news && G.news.length) for (const n of G.news.splice(0)) evPush(n.t, n.world);   // the bitmap garden: crewmates' moves, throws and cheers, and the scores
     if (inRoom() && room.at && room.at.gd) { const sc = gdBagScore().join(' · '); if (EVT.bag != null && sc !== EVT.bag) evPush('Cornhole: red ' + sc + ' blue', true); EVT.bag = sc; } else EVT.bag = null;
     const now = new Map();
@@ -31928,7 +32033,7 @@ window.AgentKit = window.AgentKit || (() => {
         faceTo(x, 0, zc + z); await wait(250); faceTo(x, 0, zc + z); const got = now1(); return {ok: got === h, block: h, tile: {x: r1(x), z: r1(zc + z), colour: mhEra(h)}, inView: got, standingOnBlock: mhInfo().standingOnBlock, next: h <= mhTip() ? 'use() walks into its hall' : 'not mined yet', you: roomInfo(), error: got === h ? undefined : 'its tile is not in the middle of your view: call tile() again'}; }},
     {name: 'commonRoom', does: 'Fast travel to the common room. Gives back {ok, where, ready, note} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"where":{},"ready":{},"note":{},"error":{"type":"string"}}}, run: () => walkIn('common')},
     {name: 'sortingWorks', ro: true, untrusted: true, does: 'The Sorting Works (past the entrance, through its hall): the next block being made from the transactions waiting now. Its number, how many parcels are in it, the fees in it, the queue behind it, what is on the belts and under the scanners, the chain of mined blocks. goTo({place: "sorting works"}) walks you in. Gives back {ok, nextBlock, parcelsInIt, feesInIt, queue, ...}.', out: {"type":"object","properties":{"ok":{},"nextBlock":{},"parcelsInIt":{},"feesInIt":{},"queue":{},"error":{"type":"string"}}}, run: () => inCommon() ? Object.assign({ok: true}, swInfo()) : {ok: false, error: 'you are not in the common room: travel({to: "common room"}) first'}},
-    {name: 'findParcel', untrusted: true, does: 'In the Sorting Works, as its desks do: find any transaction by its ID. Waiting: which block of the queue it is in, its fee rate and its place in it, and its parcel is lit up; mined: which block. Gives back {ok, where, ...}.', args: [{name: 'txid', does: 'the transaction ID (64 characters)', req: true}], out: {"type":"object","properties":{"ok":{},"where":{},"block":{},"feeRate":{},"place":{},"of":{},"blocksBack":{},"note":{},"error":{"type":"string"}}}, run: async ({txid}) => { if (!inCommon() || !swIn2(...cmL(room.at, room.p.x, room.p.z))) return {ok: false, error: 'the desks are in the Sorting Works: goTo({place: "find a parcel desk"}) first'}; return swFind(txid); }},
+    {name: 'findParcel', untrusted: true, does: 'In the Sorting Works, as its desks do: find any transaction by its ID. Waiting: which block of the queue it is in, its fee rate and its place in it, and its parcel is lit up; mined: which block. It is then stayed with: once it is mined, events() says so, and the way to its hall opens at the far end of the works (goTo({place: "way to your parcel"}), then use() walks you in, with the arrow over its shelf). Gives back {ok, where, ...}.', args: [{name: 'txid', does: 'the transaction ID (64 characters)', req: true}], out: {"type":"object","properties":{"ok":{},"where":{},"block":{},"feeRate":{},"place":{},"of":{},"blocksBack":{},"note":{},"error":{"type":"string"}}}, run: async ({txid}) => { if (!inCommon() || !swIn2(...cmL(room.at, room.p.x, room.p.z))) return {ok: false, error: 'the desks are in the Sorting Works: goTo({place: "find a parcel desk"}) first'}; return swFind(txid); }},
     {name: 'goTo', does: 'Walk to a place in the common room (through its doorways, at a player\'s speed: right across the room takes up to a minute) and face what is there. In the bitmap garden: one of its places (garden() lists them). In a club: one of its places (club() lists them). Gives back {in, ready, x, y, z, facing, pitch, sitting, roomX, roomD, area} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"in":{},"ready":{},"x":{},"y":{},"z":{},"facing":{},"pitch":{},"sitting":{},"roomX":{},"roomD":{},"area":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'place', enum: Object.keys(SPOTS).concat(Object.keys(GD_GOTO), Object.keys(CL_GOTO)), does: 'common room: ' + Object.keys(SPOTS).join(', ') + '. bitmap garden: ' + Object.keys(GD_GOTO).join(', ') + '. a club: ' + Object.keys(CL_GOTO).join(', '), req: true}],
       run: async ({place: pl}) => { if (inRoom() && room.at.cl) { const k = String(pl).toLowerCase(), g = CL_GOTO[k]; if (!g) return {ok: false, error: 'club places: ' + Object.keys(CL_GOTO).join(', ')}; const r = await walkWay(g[0], room.at.z0 + g[1], {run: true, within: .25}); faceTo(g[2], /darts|chalk/.test(k) ? 1.73 : /switch/.test(k) ? 1.3 : /photo|frames|tv/.test(k) ? 1.5 : .9, room.at.z0 + g[3]); await wait(300); return Object.assign({ok: r.ok, error: r.error}, {you: roomInfo()}); } if (inRoom() && room.at.gd) { const g = GD_GOTO[String(pl).toLowerCase()]; if (!g) return {ok: false, error: 'garden places: ' + Object.keys(GD_GOTO).join(', ')}; const r = await walkWay(g[0][0], room.at.z0 + g[0][1], {run: true, within: .25}); faceTo(g[1][0], g[1][1], room.at.z0 + g[1][2]); await wait(300); return Object.assign({ok: r.ok, error: r.error}, {you: roomInfo()}); }
         const S = SPOTS[String(pl).toLowerCase()]; if (!S) return {ok: false, error: 'places: ' + Object.keys(SPOTS).join(', ')}; if (!inCommon()) return {ok: false, error: 'you are not in the common room: travel({to: "common room"}) first'}; const r = await walkCommon(S[0], S[1], {run: true, up: !!S[5]}); if (!r.ok) return r; const [tx, tz] = toWorld(S[2], S[4]); faceTo(tx, S[3], tz); await wait(300); return roomInfo(); }},
@@ -31960,7 +32065,7 @@ window.AgentKit = window.AgentKit || (() => {
         return o; }
       if (inRoom() && room.at.gd) { gdViewNow(); const A = gdAct(null, null); if (A && A.a === 'ask') return {ok: false, error: 'in front of you is ' + (A.M.name || 'a crewmate') + ': to ask them to play, askToPlay({crewmate: "' + (A.M.name || '') + '", game: "chess"}) (or ping-pong, cornhole)', you: roomInfo()}; if (!A || A.a === 'hint') return {ok: false, error: A ? A.label : 'nothing in front of you' + (gd.pp ? ' (you hold a ping-pong bat: walk away from the table and it goes back)' : ''), you: roomInfo()}; gdDo(A); await wait(A.a === 'pour' ? 2400 : A.a === 'dive' ? 3100 : A.a === 'slide' ? 4000 : 600); return {did: A.label, you: roomInfo()}; }
       if (inRoom() && room.at.mh) { gdViewNow(); const A = mhAct(null, null); if (!A || !A.go) return {ok: false, error: A ? 'nothing to do with ' + A.label : 'nothing in front of you', you: roomInfo()}; const was = room.at; mhDo(A); await wait(400); await until(() => room && room.at !== was && roomReady(), 60000); return {did: A.label, you: roomInfo()}; }
-      if (!inCommon()) return {ok: false, error: 'only in the common room, the bitmap garden or the Million Hall'}; const A = cmAct(null, null); if (!A) return {ok: false, error: 'nothing in front of you'}; cmDo(A); await wait(500); return {did: A.label, next: A.a === 'music' ? 'its list is open: jukebox({tune}) puts one on (or press() its buttons; close() shuts it). Tunes: ' + CM_TUNES.map(T => T.n).join(', ') : undefined, room: roomInfo()}; }},
+      if (!inCommon()) return {ok: false, error: 'only in the common room, the bitmap garden or the Million Hall'}; const A = cmAct(null, null); if (!A) return {ok: false, error: 'nothing in front of you'}; cmDo(A); if (A.a === 'swgo') { const was = room.at; await until(() => room && room.at !== was && roomReady() && !SWS.go, 60000); await wait(300); return room && room.at !== was ? {ok: true, did: A.label, arrowTo: arrowTo() || undefined, you: roomInfo()} : {ok: false, error: 'the way did not take you through: sortingWorks() says how it stands', you: roomInfo()}; } await wait(500); return {did: A.label, next: A.a === 'music' ? 'its list is open: jukebox({tune}) puts one on (or press() its buttons; close() shuts it). Tunes: ' + CM_TUNES.map(T => T.n).join(', ') : undefined, room: roomInfo()}; }},
     {name: 'bitmapGarden', does: 'Go into the bitmap garden, as a player does: your wallet must hold the bitmap (read status on; an agent proves its own wallet with walletProve() on the play together page), and the chain must agree it is the real claim of its block (the first proper "N.bitmap"). It finds your bitmap\'s inscription, walks into the block where it was made, picks it up, and presses ENTER THE BITMAP GARDEN. Gives back {ok, already, garden, yourBitmaps, you} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"already":{},"garden":{},"yourBitmaps":{},"you":{},"error":{"type":"string"}}}, args: [{name: 'bitmap', type: 'number', does: 'your bitmap\'s number (its block), e.g. 388067. Leave it out and your wallet is read for you: with one real bitmap in it you go in; with several you are told which, to pick one'}],
       run: async ({bitmap}) => {
         if (!own.addr) return {ok: false, error: 'no wallet with read status on here (a person connects UniSat on the play together page; an agent proves its own wallet there with walletProve())'};
