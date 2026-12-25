@@ -31385,7 +31385,7 @@ window.AgentKit = window.AgentKit || (() => {
         const p = room.p, [mx, md] = cmL(room.at, p.x, p.z), myZ = zoneIx(mx, md), big = new Set([0, 1, 2]);
         const M = MARKS.map(([what, x, y, d], k) => { const [tx, tz] = toWorld(x, d), dx = tx - p.x, dz = tz - p.z, off = ((deg(Math.atan2(-dx, -dz)) - deg(p.yaw)) + 540) % 360 - 180, z = zoneIx(x, d), same = z === myZ || (big.has(k) && myZ === 3) || (k === 7 && (myZ === 4 || myZ === 5)); return {what, d: Math.hypot(dx, dz), off, same}; }).filter(o => o.same).sort((a, b) => a.d - b.d);
         if (M.length) L.push('In this room: ' + M.map(o => o.what + ' ' + K.bearing(o.off) + ', ' + Math.round(o.d) + ' m').join('; ') + '.');
-        const ways = DOORS.filter(([u, v]) => u === myZ || v === myZ).map(([u, v, a, b]) => { const other = u === myZ ? v : u, pt = u === myZ ? a : b, [tx, tz] = toWorld(pt[0], pt[1]), dx = tx - p.x, dz = tz - p.z; return 'the way to ' + ZONES[other] + ' ' + K.bearing(deg(Math.atan2(-dx, -dz)) - deg(p.yaw)) + ', ' + Math.round(Math.hypot(dx, dz)) + ' m'; });
+        const ways = DOORS.filter(([u, v]) => u === myZ || v === myZ).map(([u, v, a, b]) => { const other = u === myZ ? v : u, pt = u === myZ ? a : b, [tx, tz] = toWorld(pt[0], pt[1]), dx = tx - p.x, dz = tz - p.z; return (/^the (way|passage) /.test(ZONES[other]) ? '' : 'the way to ') + ZONES[other] + ' ' + K.bearing(deg(Math.atan2(-dx, -dz)) - deg(p.yaw)) + ', ' + Math.round(Math.hypot(dx, dz)) + ' m'; });
         if (ways.length) L.push('Doorways: ' + ways.join('; ') + '.');
         if (myZ === 0) { const w = toWorld(0, -1.3), D = room.at[room.at.door]; if (D && D.to >= 0) L.push('The door back to the blocks leads to block ' + fmtN(D.to) + ': walkTo({x: ' + r1(w[0]) + ', z: ' + r1(w[1]) + '}) walks you through it.'); }
       } else if (room.at.cl) {   // a members' club: what it is, where each place is from where you stand, how the games stand
@@ -31686,14 +31686,15 @@ window.AgentKit = window.AgentKit || (() => {
     // through a doorway: to the middle of it, out of it, and on from the other side
     const end = hall ? (z > R.z0 - .3 ? 1 : z < R.z0 - R.L + .3 ? -1 : 0) : R.gal && z > R.z0 - .3 ? 1 : 0;
     if (end) {
-      const to = hall ? (end > 0 ? R.back : R.front).to : 0, zd = end > 0 ? R.z0 : R.z0 - R.L; if (hall && (to === NODOOR || to == null)) return {ok: false, error: 'there is no door at that end of the hall (look() says where the doors are)'};
+      const to = hall ? (end > 0 ? R.back : R.front).to : 0, zd = end > 0 ? R.z0 : R.z0 - R.L; if (hall && !(to >= 0 || to === COMMON)) return {ok: false, error: 'there is no door at that end of the hall (look() says where the doors are)'};
       const a = await walkWay(0, zd - end * .9, Object.assign({}, opt, {within: .35, stopWhen: null})); if (!a.ok) return a;
       const b = await walkPoint(0, zd + end * 1.3, Object.assign({}, opt, {within: .3, stopWhen: () => room.at !== R})); if (!b.ok) return b;
       if (room.at === R && hall) return {ok: false, error: 'the door did not open: the ' + (to === COMMON ? 'common room' : 'hall') + ' behind it is not ready yet (try again in a moment)'};
-      const N = room.at; if (N === R || !hall) return b; await wait(100); return cmOn(N) ? Math.hypot(x - room.p.x, z - room.p.z) < 1.5 ? {ok: true} : walkCommon(...cmL(N, x, z), opt) : Math.hypot(x - room.p.x, z - room.p.z) < .6 ? {ok: true} : walkWay(x, z, opt);
+      if (!hall) { await until(() => room && room.at !== R && roomReady(), 20000); await wait(200); return room && room.at !== R ? {ok: true} : {ok: false, error: 'the door did not open yet: try again in a moment'}; }
+      const N = room.at; if (N === R) return b; await wait(100); return cmOn(N) ? Math.hypot(x - room.p.x, z - room.p.z) < 1.5 ? {ok: true} : walkCommon(...cmL(N, x, z), opt) : Math.hypot(x - room.p.x, z - room.p.z) < .6 ? {ok: true} : walkWay(x, z, opt);
     }
     if (hall || R.gd || R.cl || R.gal || R.mh) {
-      const can = wayCan(R), pts = wayPath(R, x, z) || [], L = pts[pts.length - 1], off = L && !can(x, z) ? Math.hypot(L[0] - x, L[1] - z) : 0;
+      const can = wayCan(R), pts = wayPath(R, x, z) || [], L = pts[pts.length - 1], off = can(x, z) ? 0 : L ? Math.hypot(L[0] - x, L[1] - z) : 99;
       if (off > 3 && !R.mh) return {ok: false, error: R.gd && gdInPoolXZ(x, z - R.z0, 0) ? 'that is in the pool: goTo({place: "pool"}), then use() gets you in' : NOT_THERE};
       for (const [a, b] of pts) { if (Math.hypot(a - x, b - z) < .3) break; const r = await walkPoint(a, b, Object.assign({}, opt, {within: .3, on: true})); if (!r.ok) return r; if (room.at !== R || (opt.stopWhen && opt.stopWhen())) return r; }
       if (off && !R.mh) return {ok: true, note: 'a wall or a thing is on that spot: this is the nearest to it you can stand'};
