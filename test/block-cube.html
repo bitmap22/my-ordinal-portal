@@ -21056,8 +21056,8 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
       BASE.boneIdx = Object.fromEntries(bones.map((b, i) => [b.name, i]));
       if (an) ANIM = readAnims(an);
       await compile();
-      const hd = await pack('head.bin.gz').catch(() => null); if (hd) headInit(hd);
-      if (hd && ANIM) { const C = ANIM.clips; for (const [n, k, f] of [['idle', 'stand', 0], ['idleF', 'stand', 1], ['walk', 'walk', 0], ['walkF', 'walk', 1], ['run', 'run', 0], ['runF', 'run', 1]]) C[n] = ownMoves(k, f); for (const id in GAIT) Object.defineProperty(OWNM, id, {get: () => { const v = ['stand', 'walk', 'run'].map(k => ownMoves(k, id[0] === 'f', GAIT[id])); Object.defineProperty(OWNM, id, {value: v}); return v; }, configurable: true}); }
+      await headUp().catch(() => 0);   // (did not arrive: asked for again with the first person)
+      if (ANIM) { const C = ANIM.clips; for (const [n, k, f] of [['idle', 'stand', 0], ['idleF', 'stand', 1], ['walk', 'walk', 0], ['walkF', 'walk', 1], ['run', 'run', 0], ['runF', 'run', 1]]) C[n] = ownMoves(k, f); for (const id in GAIT) Object.defineProperty(OWNM, id, {get: () => { const v = ['stand', 'walk', 'run'].map(k => ownMoves(k, id[0] === 'f', GAIT[id])); Object.defineProperty(OWNM, id, {value: v}); return v; }, configurable: true}); }
       return BASE;
     })();
     return ready;
@@ -21308,17 +21308,17 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
   }
   async function buildModel(look) {
     await ready;
-    const C = await pack('c_' + look.id + '.bin.gz'), cm = C.meta, hp = HEAD && !look.hair ? await pack('h_' + look.id + '.bin.gz').catch(() => null) : null;
+    const C = await pack('c_' + look.id + '.bin.gz'), cm = C.meta, hp = await pack('h_' + look.id + '.bin.gz'); await headUp();
     const N = BASE.N, P = new Float32Array(N * 3), d = C.A.d;
     for (let i = 0; i < N * 3; i++) P[i] = BASE.base[i] + d[i] * cm.scale;
     // the skeleton at rest
     const mean = idx => { const r = [0, 0, 0]; for (const i of idx) { r[0] += P[i * 3]; r[1] += P[i * 3 + 1]; r[2] += P[i * 3 + 2]; } return r.map(x => x / idx.length); };
     const rest = BASE.bones.map(b => { const h = mean(b.head), t = mean(b.tail); return {h, t, R: restFrame(h, t, b.kind)}; });
     const person = {look, meta: cm, P, rest, parts: [], hipsH: rest[BASE.boneIdx.Hips].h[1]};
-    const want = hp ? [['teeth', 'teeth_base'], ['tongue', 'tongue01']] : [['eyes', 'high-poly'], ['eyebrows', look.brows || cm.brows], ['eyelashes', look.lashes || cm.lashes], ['teeth', 'teeth_base'], ['tongue', 'tongue01'], ['hair', look.hair || cm.hair]];
+    const want = [['teeth', 'teeth_base'], ['tongue', 'tongue01']];
     for (const c of (look.clothes || [])) want.push(['clothes', typeof c === 'string' ? c : c.id, typeof c === 'string' ? null : c]);   // (a piece by name, or {id, c: [3 colours], p: pattern, ps: its size, pa: its strength})
-    const pr = await Promise.all(want.filter(w => w[1]).map(([k, id]) => pack(`p_${k}_${id}.bin.gz`).catch(() => null)));
-    const hr = hp ? await pack('hair_' + look.id + '.bin.gz').catch(() => null) : null;
+    const pr = await Promise.all(want.filter(w => w[1]).map(([k, id]) => pack(`p_${k}_${id}.bin.gz`)));   // (any piece that did not arrive: the whole person is tried again in a few seconds, never shown without it)
+    const hr = await pack('hair_' + look.id + '.bin.gz');
     const styles = want.filter(w => w[1]).map(w => w[2] || null);
     // body vertices hidden under clothes
     const hide = new Uint8Array(N);
@@ -21357,6 +21357,7 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
   // face moves), h_<who>.bin.gz = one person's own: face, eyes and lashes. The skull, the neck and everything below are the
   // same size as before, so every hat, collar and hood still fits.
   let HEAD = null;
+  const headUp = async () => { if (HEAD) return; const p = await pack('head.bin.gz'); if (!HEAD) headInit(p); };
   function headInit(p) {
     const A = p.A, U = BASE.units, NU = U.length, mv = new Int32Array(p.meta.places).fill(-1), at = new Map(p.meta.units.map(u => [u.n, u])); let k = 0;
     for (const u of U) if (at.has(u)) for (const v of A['ui:' + u]) if (mv[v] < 0) mv[v] = k++;
@@ -21591,8 +21592,7 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
     const mor = faceMorphs('body', refs, null, n);
     soleNote(person, pos, B.j, B.w, n); limbNote(person, pos, B.j, B.w, n); roomNote(person, pos, B.j, B.w, n, true);
     const g = upload(pos, nor, B.uv, B.j, B.w, Uint16Array.from(keep), mor);
-    if (person.head) { g.kind = 9; g.tex = texture(`heads/${person.meta.id}_b.webp`); g.nm = texture('heads/pores.webp', {srgb: false, fill: [128, 128, 128, 255]}); g.fx = [.8, 1.08, 6, 1]; return g; }
-    g.kind = 0; g.tex = texture(`skins/${person.look.skin || person.meta.skin}_${person.look.texSize || '1k'}.webp`);
+    g.kind = 9; g.tex = texture(`heads/${person.meta.id}_b.webp`); g.nm = texture('heads/pores.webp', {srgb: false, fill: [128, 128, 128, 255]}); g.fx = [.8, 1.08, 6, 1];
     return g;
   }
   // One wardrobe piece next to another: where two overlap, one goes inside the other (its cloth drawn in close to the body
@@ -21731,7 +21731,6 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
     if (person.head && LIFT[m.id]) { const nr = normals(pos, idx, n), y0 = person.rest[BASE.boneIdx.Spine2].h[1]; for (let v = 0; v < n; v++) { const k = LIFT[m.id] * Math.min(1, Math.max(0, (pos[v * 3 + 1] - y0) / .06)); if (k > 0) for (let c = 0; c < 3; c++) pos[v * 3 + c] += nr[v * 3 + c] * k; } }
     if (person.head && m.kind === 'clothes' && ctx) { if (!/^shoes/.test(m.id || '') && !(m.fab && /shoes|hat|gloves/.test(m.fab.slot))) { let lo = 9; for (let v = 0; v < n; v++) lo = Math.min(lo, pos[v * 3 + 1]); ctx.hem = Math.min(ctx.hem ?? 9, lo); }
       else if (ctx.hem < .2 && !m.fab && /^shoes/.test(m.id || '')) { const keep = [], hi = i => pos[i * 3 + 1] > ctx.hem + .045; for (let i = 0; i < idx.length; i += 3) if (!(hi(idx[i]) && hi(idx[i + 1]) && hi(idx[i + 2]))) keep.push(idx[i], idx[i + 1], idx[i + 2]); idx = new idx.constructor(keep); } }
-    if (m.kind === 'hair' && ctx && ctx.hat) idx = hatHair(person, pos, n, idx, ctx.hat);
     if (person.head && ctx && m.fab && m.fab.slot === 'hat') { if (m.fab.hl) { const Q = person.scalp, pt = v => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], F = pt(m.fab.hl[0]), K = pt(m.fab.hl[1]), L = pt(m.fab.hl[2]), R = pt(m.fab.hl[3]), C = [0, 1, 2].map(k => (F[k] + K[k] + L[k] + R[k]) / 4), sd = nrm(vsub(L, R)); let up = nrm(cross(vsub(F, K), sd)); if (up[1] < 0) up = up.map(x => -x); const fw = nrm(cross(sd, up)), S = [];   // (no cloth inside the head: any that dips in is eased out to lie on it)
         const at = (a, o) => { const x = a[o] - C[0], y = a[o + 1] - C[1], z = a[o + 2] - C[2]; return [x * sd[0] + y * sd[1] + z * sd[2], x * up[0] + y * up[1] + z * up[2], x * fw[0] + y * fw[1] + z * fw[2]]; };
         for (let o = 0; o < Q.length; o += 3) { const [x, h, z] = at(Q, o); if (h > -.15) S.push(Math.atan2(x, z), h, Math.hypot(x, z)); }
@@ -21757,7 +21756,7 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
       for (let v = 0; v < n; v++) if (Math.sign(pos[v * 3]) === sg) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[v * 3 + k]); hi[k] = Math.max(hi[k], pos[v * 3 + k]); }
       person[side] = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + (hi[1] - lo[1]) / 2];   // (the ball's centre: its radius back from the front)
     }
-    g.tex = m.kind === 'eyes' && (person.look.eyes || person.meta.eyes) ? texture(`eyes/${person.look.eyes || person.meta.eyes}.webp`) : m.tex ? texture(m.tex) : null; g.meta = m.fab ? Object.assign({}, m, {double: true}) : m;
+    g.tex = m.tex ? texture(m.tex) : null; g.meta = m.fab ? Object.assign({}, m, {double: true}) : m;
     return g;
   }
 
@@ -21813,12 +21812,10 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
     m2: {up: .035, tilt: 0, sway: .6, calm: 1.5, blink: 4.8, look: .35, eye: .8, arm: 1, warm: .05, nod: .7, gest: 1, fid: ['fold', 'chin']},               // Kofi: sure of himself
     m3: {up: .01, tilt: -.03, sway: .9, calm: .7, blink: 3, look: .9, eye: .5, arm: .8, warm: .12, nod: 1.2, gest: .9, fid: ['chin', 'watch', 'shift']},    // Ren: curious
     m4: {up: .02, tilt: .01, sway: .5, calm: 1.8, blink: 4.4, look: .3, eye: .7, arm: .7, warm: 0, nod: .6, gest: .6, fid: ['watch', 'fold', 'chin']},      // Marco: composed
-    m5: {up: -.035, tilt: .04, sway: 1.4, calm: .55, blink: 2.7, look: .8, eye: .45, arm: 1, warm: .08, nod: 1, gest: 1.2, fid: ['shift', 'watch', 'fold']}, // Sam: restless
     f1: {up: .01, tilt: .06, sway: 1, calm: 1, blink: 3.3, look: .55, eye: .7, arm: .85, warm: .28, nod: 1.2, gest: 1, fid: ['fold', 'shift', 'chin']},     // Mia: warm
     f2: {up: .04, tilt: -.02, sway: .7, calm: 1.4, blink: 4.6, look: .4, eye: .8, arm: .8, warm: .08, nod: .7, gest: .8, fid: ['fold', 'chin']},            // Zara: poised
     f3: {up: -.025, tilt: .05, sway: .8, calm: .9, blink: 2.9, look: .7, eye: .3, arm: .65, warm: .15, nod: 1.3, gest: .5, fid: ['shift', 'chin', 'fold']}, // Yuki: shy
     f4: {up: .03, tilt: .03, sway: .6, calm: 1.6, blink: 4.2, look: .35, eye: .65, arm: .75, warm: .1, nod: .8, gest: .7, fid: ['chin', 'fold', 'watch']},  // Elena: measured
-    f5: {up: 0, tilt: -.05, sway: 1.3, calm: .6, blink: 3.1, look: .85, eye: .6, arm: 1, warm: .3, nod: 1.3, gest: 1.3, fid: ['shift', 'fold', 'watch']},   // Nia: lively
   };
   const SOC = new Set(), DBG = {};   // (everyone posed lately: where they are and whether they are talking, so people notice each other)
   // the one playing, when they are not drawn as a person (seen through their own eyes): where their feet are, so people notice them too
@@ -22642,15 +22639,15 @@ const PEOPLE_ROOT = /github\.io$|(^|\.)ordportal\.com$|^localhost$|^127\./.test(
 const PEOPLE_OWN = /github\.io$|(^|\.)ordportal\.com$|^localhost$|^127\./.test(location.hostname) ? 'people-own/' : CM_PORTAL + 'people-own/';   // (the eight's own faces, hair and skins, made for this app)
 // the eight, each with a number of their own that never changes (4 and 9 were Sam and Nia: a look saved with one of those is now Marco or Elena): name, their own skin and its tone (one of the five skin buttons), three outfits each (until the wardrobe), and a name-tag colour
 const PEOPLE = [
-  {id: 'm1', n: 'Leo', g: 1, skin: 'young_caucasian_male', tone: 0, glow: '#27e1ff', fits: [['male_casualsuit01', 'shoes01'], ['male_casualsuit05', 'shoes05'], ['toigo_male_suit_3', 'shoes01']], cols: ['#46597d', '#4b5046', '#252b3f']},
-  {id: 'm2', n: 'Kofi', g: 1, skin: 'young_african_male', tone: 3, glow: '#f7931a', fits: [['male_casualsuit03', 'shoes02'], ['toigo_male_double-breasted_suit', 'shoes02'], ['male_worksuit01', 'shoes02']], cols: ['#6b2b39', '#3e4460', '#6f93c4']},
-  {id: 'm3', n: 'Ren', g: 1, skin: 'young_asian_male', tone: 1, glow: '#7dff4a', fits: [['male_casualsuit01', 'shoes03'], ['toigo_suit_with_dinner_jacket', 'shoes01'], ['male_casualsuit05', 'shoes04']], cols: ['#46597d', '#e2e2e2', '#4b5046']},
-  {id: 'm4', n: 'Marco', g: 1, skin: 'middleage_caucasian_male', tone: 1, glow: '#ffd23f', fits: [['male_elegantsuit01', 'shoes01'], ['male_casualsuit03', 'shoes01'], ['male_worksuit01', 'shoes02']], cols: ['#26262a', '#6b2b39', '#6f93c4']},
+  {id: 'm1', n: 'Leo', g: 1, tone: 0, glow: '#27e1ff', fits: [['male_casualsuit01', 'shoes01'], ['male_casualsuit05', 'shoes05'], ['toigo_male_suit_3', 'shoes01']], cols: ['#46597d', '#4b5046', '#252b3f']},
+  {id: 'm2', n: 'Kofi', g: 1, tone: 3, glow: '#f7931a', fits: [['male_casualsuit03', 'shoes02'], ['toigo_male_double-breasted_suit', 'shoes02'], ['male_worksuit01', 'shoes02']], cols: ['#6b2b39', '#3e4460', '#6f93c4']},
+  {id: 'm3', n: 'Ren', g: 1, tone: 1, glow: '#7dff4a', fits: [['male_casualsuit01', 'shoes03'], ['toigo_suit_with_dinner_jacket', 'shoes01'], ['male_casualsuit05', 'shoes04']], cols: ['#46597d', '#e2e2e2', '#4b5046']},
+  {id: 'm4', n: 'Marco', g: 1, tone: 1, glow: '#ffd23f', fits: [['male_elegantsuit01', 'shoes01'], ['male_casualsuit03', 'shoes01'], ['male_worksuit01', 'shoes02']], cols: ['#26262a', '#6b2b39', '#6f93c4']},
   {gone: 3},   // (was Sam)
-  {id: 'f1', n: 'Mia', g: 0, skin: 'young_caucasian_female', tone: 0, glow: '#ff2fb4', fits: [['female_elegantsuit01', 'shoes04'], ['toigo_camisole_dress_with_full_skirt', 'shoes01'], ['toigo_female_suit_2', 'shoes01']], cols: ['#6b2b39', '#8576b4', '#c63cb4']},
-  {id: 'f2', n: 'Zara', g: 0, skin: 'young_african_female', tone: 4, glow: '#b06bff', fits: [['toigo_female_suit', 'shoes04'], ['toigo_keyhole_neck_dress', 'shoes06'], ['dress_knee01', 'shoes01']], cols: ['#2a2a2e', '#8c8c8c', '#ececec']},
-  {id: 'f3', n: 'Yuki', g: 0, skin: 'young_asian_female', tone: 1, glow: '#ff2d55', fits: [['toigo_bodice_dress_with_lace_ruffle_skirt', 'shoes03'], ['toigo_shift_dress', 'shoes01'], ['female_sportsuit01', 'shoes05']], cols: ['#e0666a', '#2a2a2e', '#3d5ea6']},
-  {id: 'f4', n: 'Elena', g: 0, skin: 'middleage_caucasian_female', tone: 1, glow: '#9fe8ff', fits: [['toigo_female_double-breasted_suit', 'shoes04'], ['toigo_halter_dress_knee_length', 'shoes06'], ['toigo_cut_out_dress', 'shoes06']], cols: ['#58585e', '#7b2a33', '#8f6c42']},
+  {id: 'f1', n: 'Mia', g: 0, tone: 0, glow: '#ff2fb4', fits: [['female_elegantsuit01', 'shoes04'], ['toigo_camisole_dress_with_full_skirt', 'shoes01'], ['toigo_female_suit_2', 'shoes01']], cols: ['#6b2b39', '#8576b4', '#c63cb4']},
+  {id: 'f2', n: 'Zara', g: 0, tone: 4, glow: '#b06bff', fits: [['toigo_female_suit', 'shoes04'], ['toigo_keyhole_neck_dress', 'shoes06'], ['dress_knee01', 'shoes01']], cols: ['#2a2a2e', '#8c8c8c', '#ececec']},
+  {id: 'f3', n: 'Yuki', g: 0, tone: 1, glow: '#ff2d55', fits: [['toigo_bodice_dress_with_lace_ruffle_skirt', 'shoes03'], ['toigo_shift_dress', 'shoes01'], ['female_sportsuit01', 'shoes05']], cols: ['#e0666a', '#2a2a2e', '#3d5ea6']},
+  {id: 'f4', n: 'Elena', g: 0, tone: 1, glow: '#9fe8ff', fits: [['toigo_female_double-breasted_suit', 'shoes04'], ['toigo_halter_dress_knee_length', 'shoes06'], ['toigo_cut_out_dress', 'shoes06']], cols: ['#58585e', '#7b2a33', '#8f6c42']},
   {gone: 8}   // (was Nia)
 ];
 const ppWho = i => { i = Math.max(0, Math.min(PEOPLE.length - 1, i | 0)); return PEOPLE[i].gone ?? i; };
@@ -22662,15 +22659,8 @@ function ppStart() {
   PP.st = 1;
   BCH.init(gl, PEOPLE_ROOT, {own: PEOPLE_OWN}).then(() => { PP.st = 2; }, e => { PP.st = -1; console.warn('people:', e && e.message); });
 }
-// a skin tone that isn't the person's own: their skin picture (or the nearest of the light and dark ones), coloured to the tone
-function ppTone(P, k) {
-  if (k === P.tone) return {};
-  if (BCH.own) return {skinTone: k};   // (the app's own people: their own skin, moved to the tone picked)
-  const dark = k >= 3, own = (P.tone >= 3) === dark;
-  const skin = own ? P.skin : P.g ? (dark ? 'young_african_male' : 'young_caucasian_male') : (dark ? 'young_african_female' : 'young_caucasian_female');
-  const from = own ? P.tone : dark ? (P.g ? 3 : 4) : 0, a = chCol(CH_SKIN[k]), b = chCol(CH_SKIN[from]);
-  return {skin, skinTint: a.map((x, i) => Math.max(.25, Math.min(1.8, x / Math.max(b[i], .005))))};
-}
+// a skin tone that isn't the person's own: their own skin, moved to the tone picked
+const ppTone = (P, k) => k === P.tone ? {} : {skinTone: k};
 // what a look [who, outfit, skin tone, wardrobe choice] is made of (the wardrobe's pieces go on over the ready-made outfit)
 function ppLook(l) {
   const P = PEOPLE[ppWho(l[0])];
