@@ -31585,7 +31585,7 @@ window.AgentKit = window.AgentKit || (() => {
         if (dist < best - .2) { best = dist; bestT = performance.now(); } else if (performance.now() - bestT > (opt.giveUp || 8000)) return {ok: false, error: 'blocked: something stands on that spot or in the way (' + Math.round((opt.giveUp || 8000) / 1000) + ' seconds without getting nearer)', at: {x: r1(p.x), z: r1(p.z)}, left: r1(dist)};
         if (performance.now() - t0 > maxMs) return {ok: false, error: 'took too long', left: r1(dist)};
         p.yaw = Math.atan2(-dx, -dz); room.dirty = true; p.pitch += (-.03 - p.pitch) * .18;   // (eyes on the way ahead, as a person walks: not still on the floor or the shelf last looked at)
-        rmPad.x = 0; rmPad.y = -Math.min(1, .35 + dist / 1.2); rmKeys.shift = !!opt.run && dist > (opt.on ? .8 : 2);
+        rmPad.x = 0; rmPad.y = -Math.min(1, .35 + dist / 1.2); rmKeys.shift = !!opt.run && dist > (opt.on === 2 ? 0 : opt.on ? .8 : 2);   // (on: a point on the way: run on through it, a little slower round a sharp corner)
         await wait(60);
         if (performance.now() - lastT > 1500) {
           if (Math.hypot(p.x - last[0], p.z - last[1]) < .05) {   // stuck on something: a sidestep, as a player would, then on again
@@ -31674,6 +31674,7 @@ window.AgentKit = window.AgentKit || (() => {
     const solid = R.gal || plainHall(R) ? (a, b) => !hxFree(R, a, b, .05) || (!R.gal && !hxClear(R, a, b, .05)) : null;
     return gridPath(wayG.P, wayG.G, can, room.p.x, room.p.z, x, z, solid) || gridPath(wayG.P, wayG.F, can, room.p.x, room.p.z, x, z, solid);   // (a gap only just wide enough, as by the club's sofa: through it all the same)
   }
+  const onward = (pts, i, x0, z0) => { const A = i ? pts[i - 1] : [x0, z0], B = pts[i], C = pts[i + 1]; if (!C) return 1; const a = Math.atan2(B[1] - A[1], B[0] - A[0]), b = Math.atan2(C[1] - B[1], C[0] - B[0]), t = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))); return t < .75 ? 2 : 1; };
   const NOT_THERE = 'no one can stand there: it is outside this room, or inside a wall or a thing (state() gives where you are; look() says what is where)';
   // (25 Dec 2026) out of the pool, as a player gets out: to the nearest side, facing it, and up
   async function climbOut() {
@@ -31700,7 +31701,7 @@ window.AgentKit = window.AgentKit || (() => {
     if (hall || R.gd || R.cl || R.gal || R.mh) {
       const can = wayCan(R), pts = wayPath(R, x, z) || [], L = pts[pts.length - 1], far = L ? Math.hypot(L[0] - x, L[1] - z) : 99, off = can(x, z) && (far < .6 || !L) ? 0 : far;
       if (off > 3 && !R.mh) return {ok: false, error: R.gd && gdInPoolXZ(x, z - R.z0, 0) ? 'that is in the pool: goTo({place: "pool"}), then use() gets you in' : NOT_THERE};
-      for (const [a, b] of pts) { if (Math.hypot(a - x, b - z) < .3) break; const r = await walkPoint(a, b, Object.assign({}, opt, {within: .3, on: true})); if (!r.ok) return r; if (room.at !== R || (opt.stopWhen && opt.stopWhen())) return r; }
+      for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i]; if (Math.hypot(a - x, b - z) < .3) break; const r = await walkPoint(a, b, Object.assign({}, opt, {within: .3, on: onward(pts, i, p.x, p.z)})); if (!r.ok) return r; if (room.at !== R || (opt.stopWhen && opt.stopWhen())) return r; }
       if (off && !R.mh) return {ok: true, note: 'a wall or a thing is on that spot: this is the nearest to it you can stand'};
     }
     return walkPoint(x, z, opt);
@@ -31713,7 +31714,7 @@ window.AgentKit = window.AgentKit || (() => {
       const t0 = performance.now(); while (SWS.open < .9 && performance.now() - t0 < 6000) await wait(100); try { while (swIn2(...cmL(C, room.p.x, room.p.z)) === a && performance.now() - t0 < 14000) { rmPad.x = 0; rmPad.y = -1; await wait(50); } } finally { stopPad(); } await wait(150); if (swIn2(...cmL(C, room.p.x, room.p.z)) === a) return {ok: false, error: 'the shutter did not go up'}; } }
     { const q = cmL(room.at, room.p.x, room.p.z), [X] = swXY(tx, td), [x0] = swXY(...q); if (opt.up && room.p.lv && swIn2(...q) && swIn2(tx, td) && (X < 0) !== (x0 < 0)) { const r = await walkCommon(SW_SX + 1, SW_SD - (x0 < 0 ? -1 : 1) * 4.3, {run: opt.run}); if (!r.ok) return r; } }   // (25 Dec 2026: from one side's walkway to the other's: down, across and up again)
     if (swIn2(...cmL(room.at, room.p.x, room.p.z)) && !!opt.up !== !!room.p.lv) {   // (the works' stairs, by the wall you come in by: on that side of it)
-      const [X] = swXY(tx, td), [x0] = swXY(...cmL(room.at, room.p.x, room.p.z)), g = (opt.up ? X : x0) < 0 ? -1 : 1, at = (a, b) => toWorld(SW_SX + b, SW_SD - g * a); if (opt.up) { const r = await walkCommon(SW_SX + 1, SW_SD - g * 4.3, {run: opt.run}); if (!r.ok) return r; const [a, b] = at(12.9, 1); const q = await walkPoint(a, b, {within: .35, seconds: 30}); if (!q.ok) return q; } else { let q = await walkCommon(SW_SX + 1, SW_SD - g * 13, {up: true, run: opt.run}); if (!q.ok) return q; const [a, b] = at(4.2, 1); q = await walkPoint(a, b, {within: .4, seconds: 30}); if (!q.ok) return q; } }
+      const [X] = swXY(tx, td), [x0] = swXY(...cmL(room.at, room.p.x, room.p.z)), g = (opt.up ? X : x0) < 0 ? -1 : 1, at = (a, b) => toWorld(SW_SX + b, SW_SD - g * a); if (opt.up) { const r = await walkCommon(SW_SX + 1, SW_SD - g * 4.3, {run: opt.run}); if (!r.ok) return r; const [a, b] = at(12.9, 1); const q = await walkPoint(a, b, {within: .35, seconds: 30}); if (!q.ok) return q; } else { let q = await walkCommon(SW_SX + 1, SW_SD - g * 13, {up: true, run: opt.run, within: .18}); if (!q.ok) return q; const [a, b] = at(4.2, 1); q = await walkPoint(a, b, {within: .4, seconds: 30}); if (!q.ok) return q; } }
     const C = room.at, here = () => cmL(C, room.p.x, room.p.z), upNow = () => !!room.p.lv, wantUp = !!opt.up;   // (lv: on the stairs or the balcony; the bar's raised floor is not that)
     const [x0, d0] = here(), legs = [];
     if (upNow() === wantUp) legs.push({to: [tx, td], up: wantUp});
@@ -31730,7 +31731,7 @@ window.AgentKit = window.AgentKit || (() => {
         if (!pts) { if (go) return {ok: false, error: 'no way to walk there from here was found', stoppedAt: roomInfo()}; pts = route(zoneIx(cx, cd), zoneIx(g.to[0], g.to[1])).concat([g.to]); }   // (no way found on the plan: the doorway to doorway way, once)
         for (let i = 0; i < pts.length; i++) {
           const last = lastLeg && i === pts.length - 1, [wx, wz] = toWorld(pts[i][0], pts[i][1]);
-          const r = await walkPoint(wx, wz, Object.assign({}, opt, {within: last ? opt.within || .5 : .35, giveUp: go < 3 ? 2600 : 8000, on: !last, stopWhen: lastLeg ? opt.stopWhen : null}));
+          const r = await walkPoint(wx, wz, Object.assign({}, opt, {within: last ? opt.within || .5 : .35, giveUp: go < 3 ? 2600 : 8000, on: last ? 0 : onward(pts, i, cx, cd), stopWhen: lastLeg ? opt.stopWhen : null}));
           if (!r.ok) { bad = r; break; }
           if (lastLeg && opt.stopWhen && opt.stopWhen()) return {ok: true};
         }
