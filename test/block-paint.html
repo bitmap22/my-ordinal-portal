@@ -3756,11 +3756,13 @@ window.AgentKit = window.AgentKit || (() => {
   }
   async function walkPoint(x, z, opt = {}) {
     const within = opt.within || .5, t0 = performance.now(), maxMs = (opt.seconds || 120) * 1000;
-    let e = B().eye, last = [e[0], e[2]], lastT = performance.now(), side = 'a', tries = 0;
+    let e = B().eye, last = [e[0], e[2]], lastT = performance.now(), side = 'a', tries = 0, best = Infinity, bestT = performance.now(); const here = lvl();
     try {
       while (true) {
         e = B().eye; const dx = x - e[0], dz = z - e[2], dist = Math.hypot(dx, dz);
+        if (lvl() !== here) return {ok: true, moved: true};   // (through a way out: these numbers are the last place's)
         if (dist < within) return {ok: true};
+        if (dist < best - .2) { best = dist; bestT = performance.now(); } else if (performance.now() - bestT > 8000) { const iw = inTheWay(deg(Math.atan2(-dx, -dz))); return {ok: false, error: 'blocked' + (iw ? ' by ' + iw : '') + ' (8 seconds without getting nearer)', inTheWay: iw, at: {x: r1(e[0]), z: r1(e[2])}, left: r1(dist)}; }
         if (performance.now() - t0 > maxMs) return {ok: false, error: 'took too long', left: r1(dist)};
         B().look(Math.atan2(-dx, -dz), B().BP.cam.pitch); hold('w', true, opt.run && dist > 2);
         await wait(80);
@@ -3863,11 +3865,13 @@ window.AgentKit = window.AgentKit || (() => {
     N = {x0, z0, W, H, g, feet}; NAV.set(key, N); return N;
   }
   const cellOf = (N, x, z) => [Math.max(0, Math.min(N.W - 1, Math.round((x - N.x0) / CELL))), Math.max(0, Math.min(N.H - 1, Math.round((z - N.z0) / CELL)))];
-  const free = (N, i, j) => i >= 0 && j >= 0 && i < N.W && j < N.H && !N.g[j * N.W + i];
+  const free = (N, i, j) => i >= 0 && j >= 0 && i < N.W && j < N.H && !N.g[j * N.W + i] && !(N.out && N.out[j * N.W + i]);
+  const inExit = (e, x, z, m) => e.box ? x > e.box[0] - m && x < e.box[2] + m && z > e.box[1] - m && z < e.box[3] + m : Math.hypot(x - e.p[0], z - e.p[2]) < e.r + m;
+  function exitCells(N) { if (N.ex) return N.ex; const X = (lvl().def || {}).exits || [], a = new Uint8Array(N.W * N.H); for (let j = 0; j < N.H; j++) for (let i = 0; i < N.W; i++) if (X.some(e => inExit(e, N.x0 + i * CELL, N.z0 + j * CELL, .3))) a[j * N.W + i] = 1; return N.ex = a; }   // (stepping into one takes you to another place: kept clear of, unless that is where you are going)
   function nearestFree(N, i, j) { if (free(N, i, j)) return [i, j]; for (let r = 1; r < 12; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (Math.max(Math.abs(di), Math.abs(dj)) === r && free(N, i + di, j + dj)) return [i + di, j + dj]; return null; }
   function clear(N, a, b) { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2) + 1; for (let k = 0; k <= n; k++) { const i = Math.round(a[0] + (b[0] - a[0]) * k / n), j = Math.round(a[1] + (b[1] - a[1]) * k / n); if (!free(N, i, j)) return false; } return true; }
-  function findPath(x, z) {   // A* over the grid, then cut to the corners you have to turn at
-    const N = navGrid(), e = eyeP(), s = nearestFree(N, ...cellOf(N, e[0], e[2])), t = nearestFree(N, ...cellOf(N, x, z)); if (!s || !t) return null;
+  function findPath(x, z, viaExit) {   // A* over the grid, then cut to the corners you have to turn at
+    const N = navGrid(), e = eyeP(); N.out = viaExit ? null : exitCells(N); const s = nearestFree(N, ...cellOf(N, e[0], e[2])), t = nearestFree(N, ...cellOf(N, x, z)); if (!s || !t) return null;
     const W = N.W, idx = (i, j) => j * W + i, G = new Float32Array(W * N.H).fill(Infinity), from = new Int32Array(W * N.H).fill(-1), open = [[0, s[0], s[1]]], done = new Uint8Array(W * N.H);
     G[idx(...s)] = 0; const hh = (i, j) => Math.hypot(i - t[0], j - t[1]);
     while (open.length) {
@@ -3886,10 +3890,12 @@ window.AgentKit = window.AgentKit || (() => {
     return pts.slice(1).map(([i, j]) => [N.x0 + i * CELL, N.z0 + j * CELL]);
   }
   async function walkRoute(x, z, opt = {}) {
-    const P = findPath(x, z); if (!P) return Object.assign(await walkPoint(x, z, opt), {note: 'no way round found: walked straight'});
-    const place0 = lvl();
-    for (let k = 0; k < P.length; k++) { const last = k === P.length - 1, r = await walkPoint(last ? x : P[k][0], last ? z : P[k][1], Object.assign({}, opt, {within: last ? opt.within || .5 : .45})); if (lvl() !== place0) return {ok: true, note: 'went through to another place'}; if (!r.ok) return r; }
-    return {ok: true};
+    const X = (lvl().def || {}).exits || [], going = !!opt.exit || X.some(e => inExit(e, x, z, .1)), P = findPath(x, z, going) || findPath(x, z, true); if (!P) return Object.assign(await walkPoint(x, z, opt), {note: 'no way round found: walked straight'});
+    const place0 = lvl(), N = navGrid(), L = P[P.length - 1]; let note;
+    if (!going && L && !free(N, ...cellOf(N, x, z)) || x < N.x0 || z < N.z0 || x > N.x0 + (N.W - 1) * CELL || z > N.z0 + (N.H - 1) * CELL) {   // (a wall or a thing on that spot, or outside this place: the nearest you can stand, or a straight no)
+      const off = Math.hypot(L[0] - x, L[1] - z); if (off > 3) return {ok: false, error: 'no one can stand there: it is outside this place, or inside a wall or a thing (state() gives where you are; look() and goTo() know what is here)'}; if (!going && off > .3) { [x, z] = L; note = 'a wall or a thing is on that spot: this is the nearest to it you can stand'; } }
+    for (let k = 0; k < P.length; k++) { const last = k === P.length - 1, r = await walkPoint(last ? x : P[k][0], last ? z : P[k][1], Object.assign({}, opt, {within: last ? opt.within || .5 : .45})); if (lvl() !== place0) return going ? {ok: true, note: 'went through to another place'} : {ok: false, error: 'the way there went through a way out: you are in another place now'}; if (!r.ok) return r; }
+    return note ? {ok: true, note} : {ok: true};
   }
   // somewhere to go by name: a way out, a thing on a wall, or a wall
   function target(q) {
@@ -3954,7 +3960,7 @@ window.AgentKit = window.AgentKit || (() => {
     {name: 'walkTo', does: 'Walk to a spot in this place (x and z as state() gives them), as a player walks: at walking (or running) speed, and walls and things stop you. Gives back {ok, you{x, y, z, facing, pitch, torch}} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"you":{"type":"object","properties":{"x":{},"y":{},"z":{},"facing":{},"pitch":{},"torch":{}}},"error":{"type":"string"}}}, args: [{name: 'x', type: 'number', does: 'x', req: true}, {name: 'z', type: 'number', does: 'z', req: true}, {name: 'run', type: 'boolean', does: 'run (as with Shift)'}],
       run: async ({x, z, run}) => Object.assign(await walkRoute(+x, +z, {run}), {you: you()})},
     {name: 'goTo', does: 'Walk (round walls and things, at a player\'s speed) to something in this place by name and face it: a way out (e.g. "alley", "subway"), a thing on a wall (e.g. "departures board", "halving scoreboard", "block number screen", "poster", "graffiti piece") or a wall (e.g. "big wall", "billboard", or "nearest wall"). Walking into a way out takes you to that place. Gives back {ok, to, place, you{x, y, z, facing, pitch, torch}} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"ok":{},"to":{},"place":{},"you":{"type":"object","properties":{"x":{},"y":{},"z":{},"facing":{},"pitch":{},"torch":{}}},"error":{"type":"string"}}}, args: [{name: 'to', does: 'what to go to', req: true}, {name: 'run', type: 'boolean', does: 'run'}],
-      run: async ({to, run}) => { const t = target(to); if (!t) return {ok: false, error: 'nothing called "' + to + '" here: look() names what is in view'}; const r = await walkRoute(t.stand[0], t.stand[1], {run, within: t.exit ? .3 : .5}); if (!t.exit && r.ok) { const e = eyeP(), dx = t.face[0] - e[0], dy = t.face[1] - e[1], dz = t.face[2] - e[2]; B().look(Math.atan2(-dx, -dz), Math.max(-1.45, Math.min(1.45, Math.atan2(dy, Math.hypot(dx, dz))))); await wait(150); } return Object.assign(r, {to: t.name, place: city().place, you: you()}); }},
+      run: async ({to, run}) => { const t = target(to); if (!t) return {ok: false, error: 'nothing called "' + to + '" here: look() names what is in view'}; const r = await walkRoute(t.stand[0], t.stand[1], {run, within: t.exit ? .3 : .5, exit: t.exit}); if (!t.exit && r.ok) { const e = eyeP(), dx = t.face[0] - e[0], dy = t.face[1] - e[1], dz = t.face[2] - e[2]; B().look(Math.atan2(-dx, -dz), Math.max(-1.45, Math.min(1.45, Math.atan2(dy, Math.hypot(dx, dz))))); await wait(150); } return Object.assign(r, {to: t.name, place: city().place, you: you()}); }},
     {name: 'walk', does: 'Walk for a while, as holding W, S, A or D: forward, back, left or right. If something stops you, it says what (inTheWay). Gives back {x, y, z, facing, pitch, torch} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"x":{},"y":{},"z":{},"facing":{},"pitch":{},"torch":{},"ok":{"type":"boolean"},"error":{"type":"string"}}}, args: [{name: 'direction', enum: ['forward', 'back', 'left', 'right'], does: 'which way', req: true}, {name: 'seconds', type: 'number', does: 'how long (default 1, most 10)'}, {name: 'run', type: 'boolean', does: 'run'}],
       run: async ({direction, seconds = 1, run}) => { const k = {forward: 'w', back: 's', left: 'a', right: 'd'}[direction]; if (!k) return {ok: false, error: 'forward, back, left or right'}; const t0 = performance.now(), ms = Math.min(10, +seconds) * 1000, turn = {w: 0, s: 180, a: 90, d: -90}[k]; let stuck = null, p0 = eyeP().slice(), t1 = t0; try { while (performance.now() - t0 < ms) { hold(k, true, run); await wait(150); if (performance.now() - t1 > 700) { const e = eyeP(); if (!stuck && Math.hypot(e[0] - p0[0], e[2] - p0[2]) < .08) stuck = inTheWay(deg(B().BP.cam.yaw) + turn) || 'something you cannot see named'; p0 = e.slice(); t1 = performance.now(); } } } finally { hold(k, false); } await wait(150); const o = you(); if (stuck) { o.blocked = true; o.inTheWay = stuck; } return o; }},
     {name: 'people', ro: true, untrusted: true, does: 'Every other painter at all times (each a player or an AI agent): which place, where, which way they face, what they are doing and saying, and which way, how far and whether they face you when they are with you. Also the townsfolk here (NPCs) with what they are doing. Gives back {note, place, painters[], townsfolk[{is, kind, doing, metresAway, where, facing}]} (or {ok: false, error} if it could not).', out: {"type":"object","properties":{"note":{},"place":{},"painters":{"type":"array"},"townsfolk":{"type":"array","items":{"type":"object","properties":{"is":{},"kind":{},"doing":{},"metresAway":{},"where":{},"facing":{}}}},"ok":{"type":"boolean"},"error":{"type":"string"}}}, run: () => people()},
