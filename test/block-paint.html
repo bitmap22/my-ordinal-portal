@@ -1712,31 +1712,32 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
   // step (up: the ball well on, the toe short of the next one; down: the heel clear of the one behind), stays exactly there while the
   // body goes on over it, then is lifted over the edge to the next. One, two or three steps at a time, whichever suits how fast they go.
   function stepsAhead(person, S, st, dt, sp, vx, vz) {
-    const q = st.stp || (st.stp = {w: 0, t: 0, run: 0, rise: 0, up: 1, su: 0, on: false}), fl = S.floor, ok = !!fl && person.head && !person.lite && !S.sit && !S.tilt && sp > .25 && st.dir > 0;
+    const q = st.stp || (st.stp = {w: 0, t: 0, run: 0, rise: 0, up: 1, su: 0, on: false}), fl = S.floor, ok = !!fl && person.head && !person.lite && !S.sit && !S.tilt && sp > .25;
     if (!ok) q.on = false;
     else if ((q.t -= dt) < 0) { q.t = .07; const hx = vx / sp, hz = vz / sp, a = S.at, E = []; let p = fl(a[0] - hx * .95, a[2] - hz * .95);
       for (let s = -.91; s < 1.36; s += .04) { const y = fl(a[0] + hx * s, a[2] + hz * s), d = y - p; if (Math.abs(d) > .03 && Math.abs(d) < .62) E.push([s, d]); p = y; }
       const near = E.filter(e => e[0] > -.55 && e[0] < .95); q.on = near.length > 0;
       if (q.on) { q.up = near.reduce((s, e) => s + e[1], 0) >= 0 ? 1 : -1; const R = E.filter(e => e[1] * q.up > 0); q.rise = R.reduce((s, e) => s + Math.abs(e[1]), 0) / Math.max(1, R.length); q.run = R.length > 2 ? (R[R.length - 1][0] - R[0][0]) / (R.length - 1) : 0; } }
     q.w += ((q.on ? 1 : 0) - q.w) * Math.min(1, dt * 11); if (!q.on && q.w < .01) { q.w = 0; st.sf = null; }
-    q.su += ((q.on ? q.up > 0 ? 1 : -.35 : 0) - q.su) * Math.min(1, dt * 5);
+    q.su += ((q.on && st.dir > 0 ? q.up > 0 ? 1 : -.35 : 0) - q.su) * Math.min(1, dt * 5);
     // how long a step to take: so many of the stairs' own steps, as quick feet as the speed asks for
     let L = Math.max(.42, Math.min(1.1, .34 + .21 * sp)); if (q.run > .15) { const most = Math.max(1, Math.floor((person.hem ? .46 : .62) / Math.max(.05, q.rise))); let n = 1; while (n < most && sp / (n * q.run) > 3.1 + .5 * sp + (q.rise > q.run * .62 ? .9 : 0)) n++; L = n * q.run; q.n = n; } else q.n = 1;
     return Math.max(.5, Math.min(2.6, sp / (2 * L) * (1 - Math.max(-.16, Math.min(.16, (q.m || 0) / L)))));   // (strides a second; a touch quicker or slower till their feet fall in with the steps)
   }
   function climb(person, X, S, st, dt) {
     const q = st.stp, fl = S.floor, a = S.at, c = Math.cos(st.by), s = Math.sin(st.by), v = Math.max(.3, S.vel ? Math.hypot(S.vel[0], S.vel[1]) : 0), T = 1 / st.pr, up = q.up > 0, K = person.hipsH / .914, r = person.rest, bi = BASE.boneIdx, F = st.sf || (st.sf = {}), nn = q.n || 1;
-    const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, f = [s, c], l = [c, -s], be = Math.max(up ? .32 : .24, Math.min(up ? .62 : .60, (up ? .66 : .58) * K / (v * T)));
+    const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, f = [s, c], l = [c, -s], bw = st.dir < 0, hd = S.vel && Math.hypot(S.vel[0], S.vel[1]) > .05 ? [S.vel[0] / Math.hypot(S.vel[0], S.vel[1]), S.vel[1] / Math.hypot(S.vel[0], S.vel[1])] : f, be = Math.max(up ? .32 : .24, Math.min(up ? .62 : .60, (up ? .66 : .58) * K / (v * T)));
     if (!person.solE) { let lo = 0, A = -.08, B = .16; const af = r[bi.LeftFoot].h; for (const o of person.soles || []) { const h = r[o.b].h, y = h[1] + o.d[1], z = h[2] + o.d[2] - af[2]; lo = Math.min(lo, y); A = Math.min(A, z); B = Math.max(B, z); } person.solE = [af[1] - lo, -A, B, r[bi.LeftToeBase].h[2] - af[2]]; } const [hA, hl, tl, bf] = person.solE;
     // where on its step a foot goes: whole on it if it is deep enough, else the toes right up to the next one (up) or the heel against the last (down)
     const tread = (x, z) => { const y = fl(x, z); let lo = -.60, hi = .60; for (let e = .02; e < .60; e += .02) if (Math.abs(fl(x + f[0] * e, z + f[1] * e) - y) > .03) { hi = e - .015; break; } for (let e = .02; e < .60; e += .02) if (Math.abs(fl(x - f[0] * e, z - f[1] * e) - y) > .03) { lo = .015 - e; break; }
-      const A = lo + hl + .012, B = hi - tl - .012, m = A <= B ? Math.max(A, Math.min(B, 0)) : up ? B : A; return {x: x + f[0] * m, z: z + f[1] * m, y, m, i: [x, z]}; };
+      const A = lo + hl + .012, B = hi - tl - .012, m = A <= B ? Math.max(A, Math.min(B, 0)) : up !== bw ? B : A; return {x: x + f[0] * m, z: z + f[1] * m, y, m, i: [x, z]}; };
     const go = be * v * T, ahead = up ? go * .5 + .09 * K : Math.min(go * .5, .27 * K), dc = Math.exp(-14 * dt);
     for (const g of X) {
-      const o = F[g.sd] || (F[g.sd] = {sw: -1}), ph = (((st.ph + (g.sg > 0 ? 0 : .5)) % 1) + 1) % 1, side = g.sg * .078 * K, spot = d => tread(a[0] + f[0] * d + l[0] * side, a[2] + f[1] * d + l[1] * side);
+      const o = F[g.sd] || (F[g.sd] = {sw: -1}), p1 = (((st.ph + (g.sg > 0 ? 0 : .5)) % 1) + 1) % 1, ph = bw ? 1 - p1 : p1, side = g.sg * .078 * K, spot = d => tread(a[0] + hd[0] * d + l[0] * side, a[2] + hd[1] * d + l[1] * side);
       let x, z, y, th, ev = false, nr = 1;
       if (ph < be) {   // down: where it was put, till it leaves
         if (o.sw || !o.p) { o.p = o.sw === 1 && o.n ? o.n : spot(ahead - v * T * ph); ev = o.sw === 1; o.sw = 0; o.n = null; }
+        { const dx = o.p.x - a[0] - l[0] * side, dz = o.p.z - a[2] - l[1] * side; if (Math.hypot(dx, dz) > .50 * K + .05 || Math.abs(dx * hd[1] - dz * hd[0]) > .20) { const n = spot(ahead - v * T * ph); if (Math.hypot(n.x - o.p.x, n.z - o.p.z) > .10) { o.p = n; ev = true; } } }   // (they turned round, or stopped short: the foot comes with them)
         const w = Math.min(.26, be * .55), e = sm((ph - be + w) / w); th = up ? .80 * e : .52 * e + .30 * (1 - sm(ph / .12)); x = o.p.x; z = o.p.z; y = o.p.y;
       } else {   // on its way to the next: up first and then on (up), on first and then down (down), clear of the edges between
         const u = (ph - be) / (1 - be); if (o.sw !== 1) { o.sw = 1; o.n = null; if (!o.p) o.p = spot(ahead - v * T * be); }
@@ -1749,7 +1750,7 @@ o0=vec4(FOG(c,vR),a2);o1=vec4(0.,0.,0.,a2);}`;
       // (a change of mind on the way, or a step that is not where it was thought to be: eased into, never a jump)
       if (o.o) { if (ev && o.l) { o.o = [o.l[0] - x, o.l[1] - y, o.l[2] - z]; if (Math.hypot(...o.o) > .7) o.o = [0, 0, 0]; } else o.o = o.o.map(e => e * dc); } else o.o = [0, 0, 0];
       x += o.o[0]; y += o.o[1]; z += o.o[2]; o.l = [x, y, z];
-      const ct = Math.cos(th), sn = Math.sin(th), fw = th >= 0 ? bf - bf * ct + hA * sn : -hl + hl * ct + hA * sn, hi = th >= 0 ? hA * ct + bf * sn : hA * ct - hl * sn; x += f[0] * fw; z += f[1] * fw; y += hi - .003;
+      if (bw) th *= .4; const ct = Math.cos(th), sn = Math.sin(th), fw = th >= 0 ? bf - bf * ct + hA * sn : -hl + hl * ct + hA * sn, hi = th >= 0 ? hA * ct + bf * sn : hA * ct - hl * sn; x += f[0] * fw; z += f[1] * fw; y += hi - .003;
       const dx = x - a[0], dz = z - a[2], P = [c * dx - s * dz, y - a[1], s * dx + c * dz]; g.p = [0, 1, 2].map(i => g.p[i] + (P[i] - g.p[i]) * q.w); g.C = {th, w: q.w, st: ph < be, nr: 1 - (1 - nr) * q.w};
     }
   }
