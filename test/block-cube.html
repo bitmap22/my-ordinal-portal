@@ -19023,6 +19023,7 @@ const ART = (() => {
     '#ary{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);max-width:calc(100% - 40px);text-align:center;font:700 12px/1.6 ' + MONO + ';letter-spacing:.18em;color:#ffd29a;pointer-events:none;opacity:0;transition:opacity .3s;padding:10px 16px;border-radius:14px;background:rgba(8,6,5,.84)}#ary.on{opacity:1}#ary small{display:block;margin-top:6px;font-weight:600;letter-spacing:.06em;color:#9a8a72}' +
     '#arf{position:absolute;left:50%;bottom:calc(68px + var(--sb));z-index:3;box-sizing:border-box;width:min(520px,calc(100% - 20px - var(--sl) - var(--sr)));max-height:calc(100% - 100px - var(--sb));overflow:auto;padding:16px 18px;border-radius:18px;border:1px solid rgba(255,255,255,.1);background:rgba(12,9,7,.92);' +
     'box-shadow:0 28px 90px rgba(0,0,0,.62);transform:translate(-50%,12px);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}#arf.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}' +
+    '#arf canvas{display:block;margin:0 auto 12px;border-radius:10px;max-width:100%;max-height:42vh}#arf canvas.px{image-rendering:pixelated}' +
     '#arf .r{display:flex;justify-content:space-between;align-items:baseline;gap:18px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)}#arf .r span{flex:none;font:600 10.5px/1.45 ' + MONO + ';letter-spacing:.14em;text-transform:uppercase;color:#9a8a72}' +
     '#arf .r b{min-width:0;font:600 12.5px/1.45 ' + MONO + ';color:#f3ead8;text-align:right;overflow-wrap:anywhere}#arf .l{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}' +
     '#arf .l a,#arf .l button{display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:17px;border:1px solid rgba(247,147,26,.45);background:rgba(247,147,26,.08);color:#ffd29a;font:700 11px/1 ' + MONO + ';letter-spacing:.08em;text-decoration:none;cursor:pointer}' +
@@ -19511,7 +19512,7 @@ o=vec4(c,1.);}`;
   /* ---- on a screen: drag to look, or move the phone; the loop runs only while the view is up and no headset has it ---- */
   function screenLoop() { A.raf = 0; if (!A.on || A.xr) return; drawOnce(); A.raf = requestAnimationFrame(screenLoop); }
   function drawOnce() {
-    A.drawn = performance.now();
+    A.drawn = performance.now(); steady(A.drawn); cardKeep();
     const W = $c.clientWidth, H = $c.clientHeight, dp = Math.min(devicePixelRatio || 1, 2), cw = Math.round(W * dp), ch = Math.round(H * dp);
     if ($c.width !== cw || $c.height !== ch) { $c.width = cw; $c.height = ch; }
     const yaw = A.yaw, pitch = A.pitch, eye = [0, 1.6, 0], V = viewOf(eye, yaw, pitch), Pm = persp(W < H ? 1.5 : 1.2, W / Math.max(1, H), .05, 60);
@@ -19528,9 +19529,16 @@ o=vec4(c,1.);}`;
     q = qm(q, [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]); q = qm(q, [0, 0, -Math.sin(or / 2), Math.cos(or / 2)]);
     const [x, y, z, w] = q, f = [-2 * (x * z + w * y), -2 * (y * z - w * x), -(1 - 2 * (x * x + y * y))];   // (where the camera looks: its -Z)
     const yaw = Math.atan2(f[0], -f[2]), pitch = Math.asin(Math.max(-1, Math.min(1, f[1])));
-    if (A.mo == null) A.mo = {y0: yaw, last: yaw, acc: 0};
+    if (A.mo == null) A.mo = {y0: yaw, last: yaw, acc: 0, sy: 0, sp: pitch, p: pitch, at: 0};
     let dy = yaw - A.mo.last; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI; A.mo.last = yaw; A.mo.acc += dy;   // (round and round: never jumps back at the half turn)
-    A.yaw = A.mo.acc + A.dyaw; A.pitch = Math.max(-1.35, Math.min(1.35, pitch)); A.moOn = true;
+    A.mo.p = Math.max(-1.35, Math.min(1.35, pitch)); A.moOn = true;   // (shown by steady(), picture by picture)
+  }
+  // (26 Dec 2026, bitmap22: "Art mode is shaky", "Still wobbly when holding upwards") the view follows the motion, not every tremble of it:
+  // the further behind it is the quicker it catches up, so a real turn is followed at once and a hand's wobble or a jumpy sensor hardly moves it
+  function steady(t) {
+    const M = A.mo; if (!A.moOn || !M) return; const dt = M.at ? Math.min(.1, Math.max(0, (t - M.at) / 1000)) : 0; M.at = t;
+    const go = (a, b) => a + (b - a) * (1 - Math.exp(-Math.min(30, 1.5 + 160 * Math.abs(b - a)) * dt));
+    M.sy = go(M.sy, M.acc); M.sp = go(M.sp, M.p); A.yaw = M.sy + A.dyaw; A.pitch = M.sp;
   }
   async function motionStart() {
     if (!('DeviceOrientationEvent' in window) || !matchMedia('(pointer: coarse)').matches) return;
@@ -19592,13 +19600,26 @@ o=vec4(c,1.);}`;
   }
   const links = p => [['ORDINALS.COM ↗', 'https://ordinals.com/inscription/' + p.id], ['PROVENANCE CHECK ↗', 'provenance-check.html?id=' + p.id], ['BLOCK MANIFEST ↗', 'block-manifest.html?block=' + p.h]];
   const canShow = p => (p.v === 'unchecked' || (p.v === 'ok' && window.FamilyGuard && FamilyGuard.strict())) && !A.showOk.has(p.id);
+  // (26 Dec 2026, bitmap22: "when you click an image it shows you the details but not the image") the picture itself, at the head of its
+  // facts, as big as fits: only one the Family Guard (or the person's own SHOW IT) lets be seen, drawn from the picture already read
+  function cardPic(p) {
+    if (p.kind !== 'pic' || !p.img || p.err || !shows(p)) return null;
+    const w = p.img.naturalWidth || p.img.width, h = p.img.naturalHeight || p.img.height; if (!(w > 0 && h > 0)) return null;
+    const k = Math.min(1, 2048 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    try { (DC.p3 ? c.getContext('2d', {colorSpace: 'display-p3'}) : c.getContext('2d')).drawImage(p.img, 0, 0, c.width, c.height); } catch (e) { return null; }
+    const fit = Math.min(($c.clientHeight || innerHeight) * .42 / h, (Math.min(520, ($c.clientWidth || innerWidth) - 20) - 38) / w); c.style.width = Math.max(1, Math.floor(w * fit)) + 'px'; c.style.height = 'auto'; c.classList.toggle('px', fit > 1 && Math.max(w, h) <= 256);
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'the picture'); return c;
+  }
+  // the card keeps up: its picture comes when it has been read, and goes at once if Family mode no longer lets it be seen
+  function cardKeep() { const p = A.sel; if (!p || A.xr || !$f.classList.contains('on') || p.kind !== 'pic') return; const ok = shows(p); if (A.cardPic ? !ok : ok && p.img && !p.err && !A.cardNo) pick(p); }
   function pick(p) {
-    if (!p) return; A.sel = p;
+    if (!p) return; A.sel = p; A.cardPic = A.cardNo = false;
     if (A.xr) return xrFacts(p);
     const E = vwEsc;
     $f.innerHTML = rows(p).map(([a, b]) => '<div class="r"><span>' + E(a) + '</span><b>' + E(b) + '</b></div>').join('') + '<div class="l">' + (canShow(p) ? '<button type="button" data-show="1">SHOW IT</button>' : '') + (holoCan(p) ? '<button type="button" data-holo="1">HOLOGRAM</button>' : '') + links(p).map(([a, u]) => '<a href="' + E(u) + '" target="_blank" rel="noopener noreferrer">' + E(a) + '</a>').join('') + '</div>';
     const sb = $f.querySelector('[data-show]'); if (sb) sb.onclick = () => { A.showOk.add(p.id); pick(p); };   // (the person's own choice, for this piece)
     const hb = $f.querySelector('[data-holo]'); if (hb) hb.onclick = () => holoGo(p);
+    const pc = cardPic(p); if (pc) { $f.prepend(pc); A.cardPic = true; } else if (p.img && shows(p)) A.cardNo = true;   // (could not be drawn: the facts alone, not tried again)
     $f.scrollTop = 0; $f.classList.add('on');
   }
   function unpick() { A.sel = null; $f.classList.remove('on'); if (A.xr) dropPanels(q => q.kind === 'facts'); }
