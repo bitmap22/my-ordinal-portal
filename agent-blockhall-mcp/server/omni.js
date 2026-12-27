@@ -16,7 +16,7 @@
   if (typeof module === 'object' && module.exports) module.exports = make(); else root.OmniRead = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const AT = {first: 249498, buyEnd: 255365, p2sh: 322000, opReturn: 395000};
   const EXO = '946cb2e08075bcbaf157e47bcb67eb2b2339d242', EXODUS = '1EXoDusjGwvnjZUyKkxZ4UHEf77z6A5S4P';
   // the tokens named here: [name, splits into hundred-millionths]. 1 and 2 are set in Omni's own code; the others by the message that made them
@@ -188,10 +188,10 @@
   }
   // [label, words, {raw: true} when they are someone's own words]. short(address) shortens an address; keep(name) marks a name, so a page in another language leaves it as it is
   function say(m, short, keep) {
-    const S = short || (a => a), N = keep || (a => a), nm = id => N(nameOf(id)), A = a => howMany(a) + (known(a.id) ? ' ' : ' of ') + nm(a.id), R = [], add = (k, v, raw) => R.push(raw ? [k, v, {raw: true}] : [k, v]), what = v => add('omni', v);
+    const S = short || (a => a), N = keep || (a => a), nm = id => known(id) ? N(nameOf(id)) : nameOf(id), A = a => howMany(a) + (known(a.id) ? ' ' : ' of ') + nm(a.id), R = [], add = (k, v, raw) => R.push(raw ? [k, v, {raw: true}] : [k, v]), what = v => add('omni', v);
     const text = (k, t) => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t) add(k, t.length > 300 ? t.slice(0, 299) + '\u2026' : t, true); };
     if (!m) return R;
-    const eco = m.test ? 'test ' : '', ms = [m.what, m.get].filter(Boolean);
+    const ms = [m.what, m.get].filter(Boolean);
     if (m.type === 'unread') { what('an Omni message that this transaction\u2019s own bytes do not explain on their own'); return R; }
     if (m.type === 'unknown') { what('an Omni message of a kind Omni does not know (number ' + comma(m.id) + ')'); return R; }
     if (m.type === 'too early') { what('an Omni message sent before Omni took its kind (from block ' + comma(m.from) + '), so it does nothing'); return R; }
@@ -201,7 +201,7 @@
       case 'mark': what('pays ' + btc(m.pays) + ' to Omni\u2019s marker address with no message Omni can read: this is how a token bought for bitcoin was paid for. Whether it paid for one is for Omni\u2019s ledger'); break;
       case 'send': what('sends ' + A(m.what)); break;
       case 'owners': what('shares out ' + A(m.what) + ' between everyone who holds ' + (m.holders != null ? nm(m.holders) : 'that token')); break;
-      case 'all': what('sends every ' + eco + 'token its address holds'); break;
+      case 'all': what('sends every token its address holds'); break;
       case 'send-unique': what('sends one-of-a-kind pieces ' + comma(m.from) + ' to ' + comma(m.until) + ' of ' + nm(m.token)); break;
       case 'offer': if (m.act === 'cancel') what('takes its ' + nm(m.what.id) + ' off sale'); else { what((m.act === 'change' ? 'changes its sale: ' : 'puts up for sale ') + A(m.what)); add('price', btc(m.wants)); add('time to pay', comma(m.blocks) + (m.blocks === 1 ? ' block' : ' blocks')); } break;
       case 'accept': what('agrees to buy ' + A(m.what) + ' for bitcoin'); break;
@@ -209,9 +209,9 @@
       case 'cancel-price': what('cancels its offers of ' + nm(m.what.id) + ' for ' + nm(m.get.id) + ' at one price'); break;
       case 'cancel-pair': what('cancels all its offers of ' + nm(m.token) + ' for ' + nm(m.other)); break;
       case 'cancel-all': what('cancels all its offers'); break;
-      case 'make-fixed': what('makes a new ' + eco + (m.unique ? 'one-of-a-kind token' : 'token') + ', with a supply that never changes'); add('supply', m.splits ? whole(m.makes) : comma(m.makes)); break;
-      case 'make-sale': what('makes a new ' + eco + 'token and sells it to anyone who sends ' + nm(m.wants)); if (m.ends > 0 && m.ends < 4e9) add('sale ends', new Date(m.ends * 1000).toISOString().slice(0, 10)); break;
-      case 'make-managed': what('makes a new ' + eco + (m.unique ? 'one-of-a-kind token' : 'token') + ' whose maker can add more or destroy some later'); break;
+      case 'make-fixed': what('makes a new token, with a supply that never changes'); add('supply', m.splits ? whole(m.makes) : comma(m.makes)); break;
+      case 'make-sale': what('makes a new token and sells it to anyone who sends ' + nm(m.wants)); if (m.ends > 0 && m.ends < 4e9) add('sale ends', new Date(m.ends * 1000).toISOString().slice(0, 10)); break;
+      case 'make-managed': what('makes a new token whose maker can add more or destroy some later'); break;
       case 'close-sale': what('closes the sale of ' + nm(m.token)); break;
       case 'grant': what('makes ' + (known(m.what.id) ? A(m.what) + ' more' : A(m.what) + ', new ones')); break;
       case 'revoke': what('destroys ' + A(m.what) + ' for good'); break;
@@ -228,7 +228,8 @@
       case 'feature-off': what('asks for an Omni rule to be turned off: it counts only when Omni\u2019s own team sends it'); break;
       case 'alert': what('a warning to everyone running Omni\u2019s software: it counts only when Omni\u2019s own team sends it'); break;
     }
-    if (m.name != null) { text('name', m.name); text('it is for', m.kind); text('website', m.site); text('description', m.text); if (!m.unique) add('it splits', m.splits ? 'yes, down to hundred-millionths' : 'no, whole ones only'); }
+    if (m.name != null) { text('its name', m.name); text('it is for', m.kind); text('its website', m.site); text('description', m.text); if (m.unique) add('it splits', 'no: each piece is one of a kind'); else add('it splits', m.splits ? 'yes, down to hundred-millionths' : 'no, whole ones only'); }
+    if (m.test) add('', 'on Omni\u2019s test side: test tokens, not real ones');
     if (m.sender) add('from', S(m.sender)); if (m.to) add('to', S(m.to));
     if (ms.some(a => !known(a.id) && a.q !== '0' && m.act !== 'cancel' && m.type !== 'cancel-price')) add('units', 'whether those are whole ones or hundred-millionths was set when the token was made: this message does not say which');
     return R;
