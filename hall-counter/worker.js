@@ -17,7 +17,7 @@ const SITES = ['btc', 'doge'];
 const STAY = ['30', '120', '600'], LOOK = ['10', '60'];
 const KINDS = new Set(['inscriptions', 'images', 'text', 'HTML', 'JSON', 'audio / video', '3D models', 'other files', 'delegates',
   'children', 'cursed', 'bitmaps', 'BRC-20', 'BRC-420', 'TAP', 'DMT mints', 'NAT', 'CRC-20 · LEAF', 'runes', 'runes etched',
-  'runes minted', 'runes moved', 'Alkanes', 'Atomicals', 'SRC-20', 'Stamps', 'Counterparty', 'CAT-21', 'Labitbu', 'OpenTimestamps',
+  'runes minted', 'runes moved', 'Alkanes', 'Atomicals', 'SRC-20', 'Stamps', 'Counterparty', 'Omni', 'CAT-21', 'Labitbu', 'OpenTimestamps',
   'with pictures', 'taproot', 'segwit', 'legacy', 'consolidations', 'batch payouts', 'multisig', 'messages', 'coinbase', 'regular',
   'dogemaps', 'names', 'DRC-20', 'dunes', 'dunes etched', 'dunes minted', 'dunes moved', 'pay to script', 'pay to address',
   'pay to key', 'OP_RETURN data', 'Lightning closes', 'big overpays']);
