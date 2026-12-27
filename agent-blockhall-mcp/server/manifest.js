@@ -11,7 +11,7 @@
   else root.BlockManifest = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.4';
+  const VERSION = '1.0.5';
   const U8D = new TextDecoder('utf-8'), L1D = new TextDecoder('latin1'), U8F = new TextDecoder('utf-8', {fatal: true});
 
   /* ---------- SHA-256 (for each transaction's id and the block's hash, worked out from the bytes themselves) ---------- */
@@ -67,7 +67,7 @@
     ['DMT mints', 'tokens', t => sc(t, TF.dmt)], ['NAT', 'tokens', t => t.nat === true], ['CRC-20 · LEAF', 'tokens', t => sc(t, TF.crc20)],
     ['runes', 'tokens', t => sc(t, TF.rune), t => op(t, 'runes')], ['runes etched', 'tokens', t => sc(t, TF.etch)], ['runes minted', 'tokens', t => sc(t, TF.rmint)],
     ['runes moved', 'tokens', t => sc(t, TF.rmove)], ['Alkanes', 'tokens', t => sc(t, TF.alkanes)], ['Atomicals', 'tokens', t => sc(t, TF.atom), t => op(t, 'Atomicals')],
-    ['SRC-20', 'tokens', t => t.src20 === true, t => op(t, 'SRC-20')], ['Stamps', 'tokens', t => sc(t, TF.stamps)], ['Counterparty', 'tokens', t => sc(t, TF.cp)],
+    ['SRC-20', 'tokens', t => t.src20 === true, t => op(t, 'SRC-20')], ['Stamps', 'tokens', t => sc(t, TF.stamps)], ['Counterparty', 'tokens', t => sc(t, TF.cp)], ['Omni', 'tokens', t => t.omni === true],
     ['CAT-21', 'tokens', t => t.cat21 === true, t => op(t, 'CAT-21')], ['Labitbu', 'tokens', t => t.labitbu === true, t => op(t, 'Labitbu')],
     ['OpenTimestamps', 'tokens', null, t => op(t, 'OpenTimestamps')],
     ['taproot', 'transactions', t => sc(t, TF.taproot)], ['segwit', 'transactions', t => sc(t, TF.segwit)], ['legacy', 'transactions', t => sc(t, TF.legacy)],
@@ -77,7 +77,7 @@
   // which part of the hall each kind's shelves are in: inscriptions, tokens or transactions
   const KIND_GROUPS = Object.assign(Object.fromEntries(KINDS.map(k => [k[0], k[1]])), {regular: 'transactions'});
   // the kinds that make a transaction more than a regular payment (the hall's "regular" shelf is everything without one)
-  const SPECIAL = new Set(['inscriptions', 'bitmaps', 'BRC-20', 'BRC-420', 'TAP', 'CRC-20 · LEAF', 'SRC-20', 'Stamps', 'Counterparty', 'CAT-21', 'Atomicals', 'Labitbu', 'OpenTimestamps', 'Alkanes', 'runes', 'DMT mints', 'NAT']);
+  const SPECIAL = new Set(['inscriptions', 'bitmaps', 'BRC-20', 'BRC-420', 'TAP', 'CRC-20 · LEAF', 'SRC-20', 'Stamps', 'Counterparty', 'Omni', 'CAT-21', 'Atomicals', 'Labitbu', 'OpenTimestamps', 'Alkanes', 'runes', 'DMT mints', 'NAT']);
 
   /* ---------- reading the block's bytes (the same reading as Agent Blockhall's halls) ---------- */
   const catB = list => { let n = 0; for (const a of list) n += a.length; const o = new Uint8Array(n); let k = 0; for (const a of list) { o.set(a, k); k += a.length; } return o; };
@@ -188,6 +188,9 @@
   const LAB_IN = '1 1 0 0 1 0 0 2 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 1 0 1 52 102 104 57 91 14 27 46 62 102 177 143 161 125 213 102 34 65 123 10 131 152 160 223 221 178 7 36 189 207 141 136 251 148 282 199 187 221 222 96 143 203 134 273 185 197 23 146 154 149 28 1 186 24 223 219 81 133 108 138 135 138 89 267 264 101 145 254 209 284 160'.split(' ').map(Number), labFirst = h => 1 + LAB_IN.slice(0, h - 908072).reduce((a, b) => a + b, 0);
   // (23 Dec 2026) what a Counterparty message asks for: the shared reader in this folder (counterparty.js); a page that has not loaded it goes without the words
   const CPR = () => { try { return typeof module === 'object' && module.exports ? require('./counterparty.js') : (typeof self !== 'undefined' && self.CParty) || null; } catch (e) { return null; } };
+  // (27 Dec 2026) and what an Omni message asks for (omni.js): where USDT began. Without that reader a page does not know Omni
+  const OMR = () => { try { return typeof module === 'object' && module.exports ? require('./omni.js') : (typeof self !== 'undefined' && self.OmniRead) || null; } catch (e) { return null; } };
+  const OM_EXO = '946cb2e08075bcbaf157e47bcb67eb2b2339d242'.match(/../g).map(h => parseInt(h, 16));   // (Omni's marker, the Exodus address: any payment to it is looked at)
   const LAB_KEY = '96053db5b18967b5a410326ecca687441579225a6d190f398e2180deec6e429e'.match(/../g).map(h => parseInt(h, 16));
   function words(u) {
     if (u.length < 3) return null;
@@ -261,14 +264,14 @@
     if (!(X instanceof Uint8Array) || X.length < 81) throw new Error('not a block');
     let p = 80;
     const vi = () => { const f = X[p++]; if (f < 253) return f; const n = f === 253 ? 2 : f === 254 ? 4 : 8; let v = 0; for (let i = 0; i < n; i++) v += X[p++] * 2 ** (8 * i); return v; };
-    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); const CP = CPR(); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
+    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); const CP = CPR(), OM = OMR(); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
     for (let t = 0; t < ntx && p < X.length; t++) {
       const r = {n: t, sc: 0, ins: [], a: p}, set = f => { r.sc |= 1 << f; };
       p += 4; let sw = 0; if (X[p] === 0 && X[p + 1] === 1) { sw = 1; p += 2; }
       r.s = p;
       const nin = vi(), key = X.slice(p, p + 32).reverse(), isc = [];
       for (let i = 0; i < nin; i++) { p += 36; const l = vi(); isc.push([p, p + l]); p += l + 4; }
-      const nout = vi(); let ms = null, mso = null, wsh = null, wsd = null, pay = 0, pkh = false;   // (pkh: it pays an ordinary address, whose hash can hold a Counterparty message. wsd: the P2WSH outputs after the first: SRC-20 and SRC-101 keep their words only in those)
+      const nout = vi(); let ms = null, mso = null, wsh = null, wsd = null, pay = 0, pkh = false, omi = false;   // (pkh: it pays an ordinary address, whose hash can hold a Counterparty message. wsd: the P2WSH outputs after the first: SRC-20 and SRC-101 keep their words only in those)
       for (let i = 0; i < nout; i++) {
         const vo = p; p += 8; const l = vi(), q = p; p += l;
         if (!t) { let v = 0; for (let k = 7; k >= 0; k--) v = v * 256 + X[vo + k]; cbOut += v; continue; }
@@ -288,6 +291,7 @@
             }
           } else if (l > 1) {
             const d = catB(pushes(X, q + 1, p).filter(x => x[1]).map(x => x[1])), k = d.length > 8 ? cpKind(key, [d]) : -1;
+            if (d[0] === 0x6f && d[1] === 0x6d && d[2] === 0x6e && d[3] === 0x69) omi = true;   // ("omni")
             if (k >= 0) set(k);
             else if (d.length === 8 && L1D.decode(d) === 'CNTRPRTY') set(TF.cp);
             else {
@@ -302,7 +306,7 @@
             const P = pushes(X, q + 1, p - 2); for (const x of P) if (x[1] && x[1].length === 33) (ms = ms || []).push(x[1].subarray(1, 32));
             (mso = mso || []).push(P.filter(x => x[1] && (x[1].length === 33 || x[1].length === 65)).map(x => x[1]));
           } else if (l === 34 && X[q] === 0 && X[q + 1] === 32) { const d = X.subarray(q + 2, p); (wsh = wsh || []).push(d); if (i) (wsd = wsd || []).push(d); }
-          else if (l === 25 && X[q] === 0x76) pkh = true;
+          else if (l === 25 && X[q] === 0x76) { pkh = true; if (X[q + 3] === 0x94 && OM_EXO.every((v, j) => X[q + 3 + j] === v)) omi = true; }
         }
       }
       if (ms) { const k = cpKind(key, ms); if (k >= 0) set(k); }
@@ -416,6 +420,11 @@
         if (m) { if (!sc(r, TF.stamps) && !r.src20 && !(r.token && /^SRC-/.test(r.token.protocol))) { set(TF.cp); if (r.message) { delete r.message; r.sc &= ~(1 << TF.msg); } }
           if (!r.token) { const L = CP.say(m), one = k => { const x = L.find(y => y[0] === k); return x ? s(x[1], 300) : null; };
             r.token = tok('Counterparty', {asset: m.what ? m.what.asset : m.asset || null, does: s(L.length ? L[0][1] : '', 300), to: m.to ? s(m.to, 100) : null, says: one('it says') || one('memo') || one('description')}, {op: m.type}); } } }   // (what it ASKS for: whether Counterparty counted it is for its ledger, which no single block holds)
+      // (27 Dec 2026) its Omni message, in words, the same reading as the halls
+      if (t && OM && omi && !sc(r, TF.cp)) { const m = OM.read(X.subarray(r.a, r.z), h);
+        if (m) { r.omni = true; if (r.message) { delete r.message; r.sc &= ~(1 << TF.msg); }
+          if (!r.token) { const L = OM.say(m), one = k => { const x = L.find(y => y[0] === k); return x ? s(x[1], 300) : null; };
+            r.token = tok('Omni', {asset: m.what ? OM.nameOf(m.what.id) : m.token != null ? OM.nameOf(m.token) : m.name ? s(m.name, 100) : null, does: s(L.length ? L[0][1] : '', 300), to: m.to ? s(m.to, 100) : null, says: one('description')}, {op: m.type}); } } }
       // its id (from the transaction without its witness data) and its size
       const base = 4 + (r.e - r.s) + 4, total = r.z - r.a;
       r.txid = hashHex(catB([X.subarray(r.a, r.a + 4), X.subarray(r.s, r.e), X.subarray(r.z - 4, r.z)]));
@@ -528,7 +537,7 @@
     const disagree = [], items = new Array(N);
     for (let i = 0; i < N; i++) {
       const r = txs[i], m = sum[i] || null, f = tagMap.get(r.txid);
-      const t = {sc: r.sc, dele: r.dele, nat: r.nat, src20: r.src20, cat21: r.cat21, labitbu: r.labitbu, op: null};
+      const t = {sc: r.sc, dele: r.dele, nat: r.nat, src20: r.src20, cat21: r.cat21, labitbu: r.labitbu, omni: r.omni, op: null};
       if (f != null) try { t.op = BigInt(f); if (o.height < RUNES_START) t.op &= ~(1n << 51n); } catch (e) {}
       if (r.bitmapClaim && o.bitmapFirst && o.bitmapFirst[r.bitmapClaim.number] === r.txid + 'i' + r.bitmapClaim.index) t.sc |= 1 << TF.bitmap;
       if (r.rune && r.rune.etched && made) { r.rune.made = made.has(r.rune.etched.replace(/•/g, '')); if (!r.rune.made) t.sc &= ~(1 << TF.etch); }
@@ -588,6 +597,7 @@
         runesEtched: etchTries ? (made ? {made: txs.filter(r => r.rune && r.rune.made).length, tried: etchTries, what: 'etchings against the runes ' + (o.ordSite || 'ordinals.com') + ' says this block made'} : {made: null, tried: etchTries, what: 'not checked: an etching only makes its rune if the name was free (one that chooses no name is given a reserved name, and always makes its rune)'}) : undefined,
         differences: disagree},
       counterparty: txs.some(r => r.token && r.token.protocol === 'Counterparty') ? 'A token whose protocol is Counterparty says what its message asks for, read from the transaction\'s own bytes. Whether Counterparty counted it is for its ledger, which no single block holds. An amount in "units" is of an asset the message does not say splits or not.' : undefined,
+      omni: txs.some(r => r.token && r.token.protocol === 'Omni') ? 'A token whose protocol is Omni says what its message asks for, read from the transaction\'s own bytes. Whether Omni counted it is for its ledger, which no single block holds. Only OMNI, Test OMNI, MaidSafeCoin and USDT are named; any other token is given by its number, its amount in "units".' : undefined,
       tap: txs.some(r => r.token && /^TAP/.test(r.token.protocol) && r.token.kind) ? 'A TAP token with a "kind" is a payout, a signer or a signed step: "does" says what it asks for, read from its own words. Whether TAP counted it is for its ledger, which no single block holds.' : undefined,
       sources: {bytes: o.rawSite, transactions: o.summarySite, tags: o.tags ? o.tagSite : null, inscriptions: o.ordIds ? o.ordSite : null},
       items

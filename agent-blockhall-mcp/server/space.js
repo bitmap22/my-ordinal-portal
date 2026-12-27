@@ -1,9 +1,10 @@
 /* Blockspace Share, by bitmap22. Always free. Part of Agent Blockhall: https://ordportal.com/block-cube.html
    How Bitcoin's blockspace splits between the kinds of use, as a share of the bytes, by day, week or month.
    - Every transaction is counted once, under the first of these kinds it is (in the halls a transaction can be several kinds
-     at once): Alkanes, runes, BRC-20, SRC-20, Stamps, Counterparty, CRC-20, DMT mints, NAT, TAP, BRC-420, Atomicals, CAT-21,
+     at once): Alkanes, runes, BRC-20, SRC-20, Stamps, Counterparty, Omni, CRC-20, DMT mints, NAT, TAP, BRC-420, Atomicals, CAT-21,
      Labitbu, inscriptions, messages, coinbase, consolidations, batch payouts, and payments by the coins they spend (multisig,
      taproot, segwit, legacy, other). From 2.0.0 (22 Nov 2026) every token is its own kind; every saved day was read again.
+     From 2.1.0 (27 Dec 2026) Omni is its own kind: a day saved before that says nothing about it (uncounted) until it is read again.
    - Its bytes are its size as the block holds it (its witness data included). The block's own header and transaction count
      are "block header". So the kinds add up to the block's exact size: every byte is counted once.
    - The kinds come from the Block Manifest's reader (manifest.js, in this folder) reading each block's own bytes, and from
@@ -19,7 +20,7 @@
   else root.BlockspaceShare = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '2.0.0';
+  const VERSION = '2.1.0';
   const PORTAL = 'https://ordportal.com/';
   const DATA_URLS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/space/index.json',
     'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@daily-data/space/index.json'];   // (the second is a copy that can be some hours old)
@@ -36,6 +37,7 @@
     ['SRC-20', 'SRC-20 tokens (written as Stamps, so they come before Stamps)', ['SRC-20']],
     ['Stamps', 'Bitcoin Stamps (data kept in the coins themselves)', ['Stamps']],
     ['Counterparty', 'Counterparty transactions that are not Stamps', ['Counterparty']],
+    ['Omni', 'Omni token messages, where USDT began (first called Mastercoin)', ['Omni']],
     ['CRC-20', 'CRC-20 tokens (LEAF), the covenant token protocol', ['CRC-20 · LEAF']],
     ['DMT mints', 'Digital Matter Theory mints (TAP dmt-mint, so they come before TAP and NAT)', ['DMT mints']],
     ['NAT', 'NAT, the TAP token of Digital Matter Theory', ['NAT']],
@@ -143,18 +145,19 @@
     for (const d of days || []) {
       const p = periodOf(d.day, period);
       let P = by.get(p.key);
-      if (!P) by.set(p.key, P = {period: p.key, from: p.from, to: p.to, daysExpected: Math.round((dayMs(p.to) - dayMs(p.from)) / DAY_MS) + 1, days: 0, blocks: 0, read: 0, notRead: 0, size: 0, bytes: {}, txs: {}, feesRead: 0, feesNotRead: 0, fees: 0, sats: {}});
+      if (!P) by.set(p.key, P = {unc: new Set(), period: p.key, from: p.from, to: p.to, daysExpected: Math.round((dayMs(p.to) - dayMs(p.from)) / DAY_MS) + 1, days: 0, blocks: 0, read: 0, notRead: 0, size: 0, bytes: {}, txs: {}, feesRead: 0, feesNotRead: 0, fees: 0, sats: {}});
       P.days++; P.blocks += d.blocks; P.read += d.read; P.notRead += (d.notRead || []).length; P.size += d.size; addInto(P.bytes, d.bytes); addInto(P.txs, d.txs);
-      const fr = d.feesRead || 0; P.feesRead += fr; P.feesNotRead += d.read - fr; P.fees += d.fees || 0; addInto(P.sats, d.sats);   // (a day saved before fees were counted has none)
+      const fr = d.feesRead || 0; P.feesRead += fr; P.feesNotRead += d.read - fr; P.fees += d.fees || 0; addInto(P.sats, d.sats); for (const k of NAMES) if (d.read && !(k in (d.bytes || {}))) P.unc.add(k);   // (a day saved before fees were counted has none)
     }
     const out = [...by.values()].sort((a, b) => a.from < b.from ? -1 : 1), ALL = namesOf(days);
     for (const P of out) {
+      P.uncounted = [...P.unc]; delete P.unc;   // (kinds some of its days were saved without: not known, never shown as none)
       P.whole = P.days === P.daysExpected && !P.notRead;
-      P.share = {}; for (const k of ALL) P.share[k] = P.size ? +(100 * (P.bytes[k] || 0) / P.size).toFixed(3) : null;
+      P.share = {}; for (const k of ALL) P.share[k] = P.size && !P.uncounted.includes(k) ? +(100 * (P.bytes[k] || 0) / P.size).toFixed(3) : null;
       if (!P.whole) P.note = (P.days < P.daysExpected ? P.days + ' of its ' + P.daysExpected + ' days are saved' : '') + (P.days < P.daysExpected && P.notRead ? '; ' : '') +
         (P.notRead ? P.notRead + ' block' + (P.notRead === 1 ? ' was' : 's were') + ' not read' : '') + ': its shares are of the bytes that were read.';
       for (const k of ALL) P.sats[k] = P.sats[k] || 0;
-      P.feeShare = {}; for (const k of ALL) P.feeShare[k] = P.fees ? +(100 * P.sats[k] / P.fees).toFixed(3) : null;
+      P.feeShare = {}; for (const k of ALL) P.feeShare[k] = P.fees && !P.uncounted.includes(k) ? +(100 * P.sats[k] / P.fees).toFixed(3) : null;
       P.feesWhole = P.whole && !P.feesNotRead;
       if (!P.feesRead) P.feeNote = 'no fees are saved for it';
       else if (!P.feesWhole) P.feeNote = (P.days < P.daysExpected ? P.days + ' of its ' + P.daysExpected + ' days are saved' : '') + (P.days < P.daysExpected && P.feesNotRead ? '; ' : '') +
