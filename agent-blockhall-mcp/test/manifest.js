@@ -69,4 +69,13 @@ const CF = require('./counterparty-fixtures.json').real, cpT = x => read(x.block
 ok('every saved message is read, marked and put in words', CF.every(x => { const r = cpT(x); return x.reads.stamp || /^SRC/.test((r.token || {}).protocol || '') || kindCp(r) && r.token && r.token.protocol === 'Counterparty' && r.token.op === x.reads.type && r.token.untrusted.does.length > 5; }), CF.filter(x => { const r = cpT(x); return !(x.reads.stamp || kindCp(r)); }).map(x => x.txid).slice(0, 4));
 ok('the ones of 2014, which were not scrambled, too', CF.filter(x => x.block < 333500).length > 8);
 
+// ---- Omni: from block 395,000 in an OP_RETURN that starts with "omni"; a real one (block 395,100, MaidSafeCoin)
+const OMN = Buffer.from('0100000001861e74d89646dd7a128a431d82e53ee6eaa8ac0a322768ffa2dce8c90ef13c2a000000008b483045022100e7bf081fffaa24c9f171c72c1d85f86a49b1c6803a5f55f77e410c03960d112802204d474e4f6254d1df8d75d8c4ae4bdff777a3b790f01e55d7415caf93b9ececc1014104fcf07bb1222f7925f2b7cc15183a40443c578e62ea17100aa3b44ba66905c95d4980aec4cd2f6eb426d1b1ec45d76724f26901099416b9265b76ba67c8b0b73dffffffff030000000000000000166a146f6d6e69000000000000000300000000000003de48fe0400000000001976a914fa0692278afe508514b5ffee8fe5e97732ce066988acaa0a0000000000001976a91405e417338cf84543ea535efda339e969b432dd2788ac00000000', 'hex');
+const om = read(395100, OMN)[0]; ok('an Omni send is read, marked and put in words', om.omni === true && !om.message && om.token.protocol === 'Omni' && om.token.untrusted.does === 'sends 990 MaidSafeCoin', om.token);
+ok('not before Omni read that kind', !read(394999, OMN)[0].omni);
+const BS = require('../server/space.js'), kinds = M.buildManifest ? true : false;
+ok('Blockspace Share puts it under Omni', kinds && BS.kindOf(['Omni', 'legacy']) === 'Omni' && BS.kindOf(['messages', 'legacy']) === 'messages');
+const D = (day, b) => ({day, blocks: 1, read: 1, notRead: [], size: 100, bytes: b, txs: {}, feesRead: 1, fees: 10, sats: {}}), all = Object.fromEntries(BS.NAMES.map(k => [k, 0])), old = Object.assign({}, all); delete old.Omni;
+ok('a day saved before Omni was counted says so, never none', BS.periods([D('2026-12-20', old)], 'day')[0].share.Omni === null && BS.periods([D('2026-12-29', all)], 'day')[0].share.Omni === 0 && BS.periods([D('2026-12-20', old), D('2026-12-29', all)], 'month')[0].share.Omni === null);
+
 console.log(bad ? bad + ' of ' + n + ' Block Manifest checks FAILED' : 'All ' + n + ' Block Manifest checks passed'); process.exit(bad ? 1 : 0);
