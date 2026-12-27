@@ -198,7 +198,7 @@
     if (m.bad) { what('an Omni message that is not in the shape Omni reads, so it does nothing'); return R; }
     switch (m.type) {
       case 'founding': what('pays ' + btc(m.pays) + ' to the Exodus address: the August 2013 sale that made the first Mastercoins (now called OMNI)'); break;
-      case 'mark': what('pays ' + btc(m.pays) + ' to Omni\u2019s marker address with no message: this is how a token bought for bitcoin was paid for. Whether it paid for one is for Omni\u2019s ledger'); break;
+      case 'mark': what('pays ' + btc(m.pays) + ' to Omni\u2019s marker address with no message Omni can read: this is how a token bought for bitcoin was paid for. Whether it paid for one is for Omni\u2019s ledger'); break;
       case 'send': what('sends ' + A(m.what)); break;
       case 'owners': what('shares out ' + A(m.what) + ' between everyone who holds ' + (m.holders != null ? nm(m.holders) : 'that token')); break;
       case 'all': what('sends every ' + eco + 'token its address holds'); break;
