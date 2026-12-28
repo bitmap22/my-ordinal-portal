@@ -12,6 +12,7 @@ const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const M = require(path.join(ROOT, 'agent-blockhall-mcp', 'server', 'index.js'));
 const BD = require(path.join(ROOT, '.github', 'daily-data', 'build-day.js'));
+const PK = require('./pick.js');
 const TC = require(path.join(ROOT, 'agent-blockhall-mcp', 'server', 'trade.js'));   // (the Authenticity Check's own judge)
 const T = Object.fromEntries(M.TOOLS.map(t => [t.name, t.run]));
 const VERSION = '1.0.0', PORTAL = 'https://ordportal.com/';
@@ -43,7 +44,8 @@ async function main() {
       else log.push('none ' + page + ': ' + e.message);
     }
   }
-  const btcDay = await T.dailyData({day: D}).catch(e => { log.push('no Daily Data for ' + D + ': ' + e.message); return null; });
+  // (28 Dec 2026: full: true. Since 24 Dec the tool answers in short unless asked, without each block's kinds, so seven facts found nothing and stayed on 21 December's)
+  const btcDay = await T.dailyData({day: D, full: true}).catch(e => { log.push('no Daily Data for ' + D + ': ' + e.message); return null; });
   const need = (x, what) => { if (!x) throw new Error(what + ' for ' + D + ' is not saved yet'); return x; };
   const blocksOf = x => (x.blocks || []).slice().sort((a, b) => a.height - b.height);
   const maxBy = (list, f) => list.reduce((a, b) => (f(b) > f(a) ? b : a), list[0]);
@@ -65,10 +67,11 @@ async function main() {
 
   /* ---------- reading blocks ---------- */
   await fact('block-manifest.html', 'Block Manifest', async () => {
-    // (23 Nov 2026: says only what was checked: a fee proven against the coinbase is said so; the words never claim more than the data)
-    const b = maxBy(blocksOf(need(btcDay, 'Daily Data')).filter(x => x.totalFees != null), x => x.totalFees);
-    return {text: 'Block ' + n0(b.height) + ' paid its miner the most fees yesterday: ' + btc(b.totalFees) + ' from ' + n0(b.transactions) + ' transactions' + (b.checked && b.checked.feesAgainstCoinbase === true ? ', its fees checked against what its coinbase pays out.' : '.'),
-      link: PORTAL + 'block-manifest.html?block=' + b.height, linkText: 'See every transaction', period: D};
+    // (28 Dec 2026, bitmap22: "yes": the most unusual of several kinds of fact, not the block with the most fees every day: pick.js)
+    const day = need(btcDay, 'Daily Data'), before = [], was = (old.facts && old.facts['block-manifest.html']) || {};
+    for (let i = 30; i >= 1; i--) { const d = new Date(Date.parse(D + 'T12:00:00Z') - i * 864e5).toISOString().slice(0, 10); await T.dailyData({day: d, full: true}).then(x => { if (x && x.blocks) before.push(Object.assign({}, x, {day: d})); }).catch(() => {}); }   // (a day not saved is left out)
+    const told = (was.kinds || (was.period ? ['fees'] : [])).slice(was.period === D ? 1 : 0), p = PK.pick(Object.assign({}, day, {day: D}), before, told); if (!p) throw new Error('nothing to tell');
+    return {text: p.text, link: PORTAL + 'block-manifest.html?block=' + p.height, linkText: 'See every transaction', period: D, kinds: [p.kind].concat(told).slice(0, 4)};   // (kinds: the kinds told lately, newest first)
   });
   await fact('daily.html', 'Daily Data', async () => {
     const t = need(btcDay, 'Daily Data').totals, K = t.checked || {}, whole = !K.notRead && !K.feesMissing;
