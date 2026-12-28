@@ -11,7 +11,7 @@
   else root.BlockManifest = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.5';
+  const VERSION = '1.0.6';
   const U8D = new TextDecoder('utf-8'), L1D = new TextDecoder('latin1'), U8F = new TextDecoder('utf-8', {fatal: true});
 
   /* ---------- SHA-256 (for each transaction's id and the block's hash, worked out from the bytes themselves) ---------- */
@@ -63,7 +63,7 @@
     ['JSON', 'inscriptions', t => sc(t, TF.json)], ['audio / video', 'inscriptions', t => sc(t, TF.media)], ['3D models', 'inscriptions', t => sc(t, TF.model)],
     ['other files', 'inscriptions', t => sc(t, TF.other)], ['delegates', 'inscriptions', t => t.dele === true], ['children', 'inscriptions', t => sc(t, TF.child)],
     ['cursed', 'inscriptions', t => sc(t, TF.cursed)], ['bitmaps', 'inscriptions', t => sc(t, TF.bitmap)],
-    ['BRC-20', 'tokens', t => sc(t, TF.brc20), t => op(t, 'BRC-20')], ['BRC-420', 'tokens', t => sc(t, TF.brc420)], ['TAP', 'tokens', t => sc(t, TF.tap)],
+    ['BRC-20', 'tokens', t => sc(t, TF.brc20), t => op(t, 'BRC-20')], ['CBRC-20', 'tokens', t => t.cbrc === true], ['BRC-420', 'tokens', t => sc(t, TF.brc420)], ['TAP', 'tokens', t => sc(t, TF.tap)],
     ['DMT mints', 'tokens', t => sc(t, TF.dmt)], ['NAT', 'tokens', t => t.nat === true], ['CRC-20 · LEAF', 'tokens', t => sc(t, TF.crc20)],
     ['runes', 'tokens', t => sc(t, TF.rune), t => op(t, 'runes')], ['runes etched', 'tokens', t => sc(t, TF.etch)], ['runes minted', 'tokens', t => sc(t, TF.rmint)],
     ['runes moved', 'tokens', t => sc(t, TF.rmove)], ['Alkanes', 'tokens', t => sc(t, TF.alkanes)], ['Atomicals', 'tokens', t => sc(t, TF.atom), t => op(t, 'Atomicals')],
@@ -77,7 +77,7 @@
   // which part of the hall each kind's shelves are in: inscriptions, tokens or transactions
   const KIND_GROUPS = Object.assign(Object.fromEntries(KINDS.map(k => [k[0], k[1]])), {regular: 'transactions'});
   // the kinds that make a transaction more than a regular payment (the hall's "regular" shelf is everything without one)
-  const SPECIAL = new Set(['inscriptions', 'bitmaps', 'BRC-20', 'BRC-420', 'TAP', 'CRC-20 · LEAF', 'SRC-20', 'Stamps', 'Counterparty', 'Omni', 'CAT-21', 'Atomicals', 'Labitbu', 'OpenTimestamps', 'Alkanes', 'runes', 'DMT mints', 'NAT']);
+  const SPECIAL = new Set(['inscriptions', 'bitmaps', 'BRC-20', 'CBRC-20', 'BRC-420', 'TAP', 'CRC-20 · LEAF', 'SRC-20', 'Stamps', 'Counterparty', 'Omni', 'CAT-21', 'Atomicals', 'Labitbu', 'OpenTimestamps', 'Alkanes', 'runes', 'DMT mints', 'NAT']);
 
   /* ---------- reading the block's bytes (the same reading as Agent Blockhall's halls) ---------- */
   const catB = list => { let n = 0; for (const a of list) n += a.length; const o = new Uint8Array(n); let k = 0; for (const a of list) { o.set(a, k); k += a.length; } return o; };
@@ -190,6 +190,8 @@
   const CPR = () => { try { return typeof module === 'object' && module.exports ? require('./counterparty.js') : (typeof self !== 'undefined' && self.CParty) || null; } catch (e) { return null; } };
   // (27 Dec 2026) and what an Omni message asks for (omni.js): where USDT began. Without that reader a page does not know Omni
   const OMR = () => { try { return typeof module === 'object' && module.exports ? require('./omni.js') : (typeof self !== 'undefined' && self.OmniRead) || null; } catch (e) { return null; } };
+  // (28 Dec 2026) and what a CBRC-20 note asks for (cbrc.js): its words are in the inscription's metaprotocol field, not in its file
+  const CBR = () => { try { return typeof module === 'object' && module.exports ? require('./cbrc.js') : (typeof self !== 'undefined' && self.CbrcRead) || null; } catch (e) { return null; } };
   const OM_EXO = '946cb2e08075bcbaf157e47bcb67eb2b2339d242'.match(/../g).map(h => parseInt(h, 16));   // (Omni's marker, the Exodus address: any payment to it is looked at)
   const LAB_KEY = '96053db5b18967b5a410326ecca687441579225a6d190f398e2180deec6e429e'.match(/../g).map(h => parseInt(h, 16));
   function words(u) {
@@ -264,7 +266,7 @@
     if (!(X instanceof Uint8Array) || X.length < 81) throw new Error('not a block');
     let p = 80;
     const vi = () => { const f = X[p++]; if (f < 253) return f; const n = f === 253 ? 2 : f === 254 ? 4 : 8; let v = 0; for (let i = 0; i < n; i++) v += X[p++] * 2 ** (8 * i); return v; };
-    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); const CP = CPR(), OM = OMR(); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
+    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); const CP = CPR(), OM = OMR(), CB = CBR(); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
     for (let t = 0; t < ntx && p < X.length; t++) {
       const r = {n: t, sc: 0, ins: [], a: p}, set = f => { r.sc |= 1 << f; };
       p += 4; let sw = 0; if (X[p] === 0 && X[p + 1] === 1) { sw = 1; p += 2; }
@@ -352,7 +354,7 @@
             if (tag !== 'ord') stt = P[k + 2][0] === 0;
             if (tag === 'atom') { set(TF.atom); continue; }
             if (tag !== 'ord') continue;
-            let j = k + 3, ct = '', cts = false, enc = false, par = false, del = false, dg = null, odd = i > 0 || ei > 0 || stt, encv = null, mp = null, pe = null; const body = [], meta = [], props = [], seen = new Set();
+            let j = k + 3, ct = '', cts = false, enc = false, par = false, del = false, dg = null, odd = i > 0 || ei > 0 || stt, encv = null, mp = null, pe = null; const body = [], meta = [], props = [], seen = new Set(); let cmp = null, cmn = 0; const cme = [];   // (cmp, cme: the metaprotocol, the first one, and the metadata, for CBRC-20)
             while (j < P.length && P[j][0] !== 0x68) {
               const [opc, d] = P[j];
               if (opc === 0) { for (j++; j < P.length && P[j][0] !== 0x68; j++) { const c = P[j][0], x = P[j][1] || (c === 0x4f ? Uint8Array.of(0x81) : c >= 0x51 && c <= 0x60 ? Uint8Array.of(c - 0x50) : null); if (x) body.push(x); if (!P[j][1]) odd = true; } break; }   // (ord counts OP_1NEGATE and OP_1..OP_16 as pushes too)
@@ -360,7 +362,8 @@
               if (ordOdd(P, j, seen)) odd = true;
               if (tg === 1) { if (!cts) { cts = true; if (v) ct = U8D.decode(v).slice(0, 80); } }   // (a file type, or the inscription a delegate shows, written twice: ord takes the first)
               else if (tg === 3) par = true; else if (tg === 9) { if (!enc) encv = v; enc = true; } else if (tg === 11) { if (!del) dg = delegateId(v); del = true; }
-              else if (onBody && v) { if (tg === 5) meta.push(v); else if (tg === 7) mp = v; else if (tg === 17) props.push(v); else if (tg === 19) pe = v; }
+              else if (v) { if (tg === 7 && !cmp) cmp = v; else if (tg === 5 && (cmn += v.length) <= 65536) cme.push(v); }
+              if (onBody && v) { if (tg === 5) meta.push(v); else if (tg === 7) mp = v; else if (tg === 17) props.push(v); else if (tg === 19) pe = v; }
               j += 2;
             }
             k = j;
@@ -401,6 +404,10 @@
                 }
               } catch (e) {}
             }
+            // (28 Dec 2026) its CBRC-20 note, in words, the same reading as the halls (a file that is a BRC-20 note too keeps that as its token: it is both kinds)
+            if (CB && cmp && !r.cbrc) { const m = CB.read(cmp, cme);
+              if (m) { r.cbrc = true; if (!r.token) r.token = tok('CBRC-20', {asset: m.tick ? s(m.tick, 40) : null, does: s(CB.say(m)[0][1], 300), max: m.max || null, limit: m.lim || null, decimals: m.dec || null,
+                to: m.to && m.to.length === 1 ? s(m.to[0].addr, 100) : null, payments: m.to && m.to.length > 1 ? m.to.slice(0, 500).map(t => ({to: s(t.addr, 100), amount: s(t.amt, 60)})) : null}, m.bad ? {} : {op: m.op}); } }
           }
           continue;
         }
@@ -537,7 +544,7 @@
     const disagree = [], items = new Array(N);
     for (let i = 0; i < N; i++) {
       const r = txs[i], m = sum[i] || null, f = tagMap.get(r.txid);
-      const t = {sc: r.sc, dele: r.dele, nat: r.nat, src20: r.src20, cat21: r.cat21, labitbu: r.labitbu, omni: r.omni, op: null};
+      const t = {sc: r.sc, dele: r.dele, nat: r.nat, src20: r.src20, cat21: r.cat21, labitbu: r.labitbu, omni: r.omni, cbrc: r.cbrc, op: null};
       if (f != null) try { t.op = BigInt(f); if (o.height < RUNES_START) t.op &= ~(1n << 51n); } catch (e) {}
       if (r.bitmapClaim && o.bitmapFirst && o.bitmapFirst[r.bitmapClaim.number] === r.txid + 'i' + r.bitmapClaim.index) t.sc |= 1 << TF.bitmap;
       if (r.rune && r.rune.etched && made) { r.rune.made = made.has(r.rune.etched.replace(/•/g, '')); if (!r.rune.made) t.sc &= ~(1 << TF.etch); }
@@ -598,6 +605,7 @@
         differences: disagree},
       counterparty: txs.some(r => r.token && r.token.protocol === 'Counterparty') ? 'A token whose protocol is Counterparty says what its message asks for, read from the transaction\'s own bytes. Whether Counterparty counted it is for its ledger, which no single block holds. An amount in "units" is of an asset the message does not say splits or not.' : undefined,
       omni: txs.some(r => r.token && r.token.protocol === 'Omni') ? 'A token whose protocol is Omni says what its message asks for, read from the transaction\'s own bytes. Whether Omni counted it is for its ledger, which no single block holds. Only OMNI, Test OMNI, MaidSafeCoin and USDT are named; any other token is given by its number, its amount in "units".' : undefined,
+      cbrc20: txs.some(r => r.token && r.token.protocol === 'CBRC-20') ? 'A token whose protocol is CBRC-20 says what its note asks for, read from the inscription\'s own metaprotocol field. Whether CBRC-20 counted it is for its ledger, which no single block holds.' : undefined,
       tap: txs.some(r => r.token && /^TAP/.test(r.token.protocol) && r.token.kind) ? 'A TAP token with a "kind" is a payout, a signer or a signed step: "does" says what it asks for, read from its own words. Whether TAP counted it is for its ledger, which no single block holds.' : undefined,
       sources: {bytes: o.rawSite, transactions: o.summarySite, tags: o.tags ? o.tagSite : null, inscriptions: o.ordIds ? o.ordSite : null},
       items

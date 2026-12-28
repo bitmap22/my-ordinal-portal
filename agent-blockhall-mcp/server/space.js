@@ -1,10 +1,11 @@
 /* Blockspace Share, by bitmap22. Always free. Part of Agent Blockhall: https://ordportal.com/block-cube.html
    How Bitcoin's blockspace splits between the kinds of use, as a share of the bytes, by day, week or month.
    - Every transaction is counted once, under the first of these kinds it is (in the halls a transaction can be several kinds
-     at once): Alkanes, runes, BRC-20, SRC-20, Stamps, Counterparty, Omni, CRC-20, DMT mints, NAT, TAP, BRC-420, Atomicals, CAT-21,
+     at once): Alkanes, runes, BRC-20, CBRC-20, SRC-20, Stamps, Counterparty, Omni, CRC-20, DMT mints, NAT, TAP, BRC-420, Atomicals, CAT-21,
      Labitbu, inscriptions, messages, coinbase, consolidations, batch payouts, and payments by the coins they spend (multisig,
      taproot, segwit, legacy, other). From 2.0.0 (22 Nov 2026) every token is its own kind; every saved day was read again.
-     From 2.1.0 (27 Dec 2026) Omni is its own kind: a day saved before that says nothing about it (uncounted) until it is read again.
+     From 2.1.0 (27 Dec 2026) Omni is its own kind: a day saved before that says nothing about it (uncounted) until it is read again. From
+     2.2.0 (28 Dec 2026) CBRC-20 is its own kind too, the same way.
    - Its bytes are its size as the block holds it (its witness data included). The block's own header and transaction count
      are "block header". So the kinds add up to the block's exact size: every byte is counted once.
    - The kinds come from the Block Manifest's reader (manifest.js, in this folder) reading each block's own bytes, and from
@@ -20,7 +21,7 @@
   else root.BlockspaceShare = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '2.1.0';
+  const VERSION = '2.2.0';
   const PORTAL = 'https://ordportal.com/';
   const DATA_URLS = ['https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/space/index.json',
     'https://cdn.jsdelivr.net/gh/bitmap22/my-ordinal-portal@daily-data/space/index.json'];   // (the second is a copy that can be some hours old)
@@ -34,6 +35,7 @@
     ['Alkanes', 'Alkanes token transactions (they ride inside a rune message, so they come before runes)', ['Alkanes']],
     ['runes', 'rune etchings, mints and moves', ['runes', 'runes etched', 'runes minted', 'runes moved']],
     ['BRC-20', 'BRC-20 token inscriptions', ['BRC-20']],
+    ['CBRC-20', 'CBRC-20 token notes, kept in an inscription\'s own metaprotocol field, not in its file', ['CBRC-20']],
     ['SRC-20', 'SRC-20 tokens (written as Stamps, so they come before Stamps)', ['SRC-20']],
     ['Stamps', 'Bitcoin Stamps (data kept in the coins themselves)', ['Stamps']],
     ['Counterparty', 'Counterparty transactions that are not Stamps', ['Counterparty']],
