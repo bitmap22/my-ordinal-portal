@@ -91,7 +91,7 @@ Later the same day, four more free scans over the whole portal, every warning ch
 | [CodeQL](https://codeql.github.com) 2.27.7 (GitHub's code scanner, its full security rules, run twice: the second time treating what sites, blocks and other players send as hostile) | The code in every page, tool and timed job | 1 real, small (fixed): Claim Race showed the next block's fee as the data site sent it. It is now always a number. The rest were false alarms. A hand check of all 193 places where a page builds its own HTML found no others |
 | [zizmor](https://zizmor.sh) 1.33.1 | The 23 GitHub workflows | Nothing an outsider can use |
 | [Retire.js](https://retirejs.github.io/retire.js/) 6.1.3 and npm audit | The outside code the pages use | None with a known weakness |
-| [SSL Labs](https://www.ssllabs.com/ssltest/) | ordportal.com's secure connection | B: it still accepts the old TLS 1.0 and 1.1 |
+| [SSL Labs](https://www.ssllabs.com/ssltest/) | ordportal.com's secure connection | A+ (B at first: it still accepted the old TLS 1.0 and 1.1, switched off the same day) |
 
 Every network request the tool makes goes to its own fixed list of sites. Addresses found inside an inscription are only listed, never fetched.
 
