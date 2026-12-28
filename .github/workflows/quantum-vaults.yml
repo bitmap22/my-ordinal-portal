@@ -5,6 +5,8 @@
 # for up to 50 minutes and saves; it runs every hour, catches up with the newest block, then keeps up. It only writes to the
 # quantum-vaults branch. The keeper (keeper.yml) also starts it when it has not run for 75 minutes.
 # It says which design a lock has, never that a lock is safe. © 2026 bitmap22. All rights reserved.
+# (28 Dec 2026) It keeps one save: each new one takes the place of the last, as Source Health's does. record.json holds every vault
+# ever found, so no old copy is needed, and they were growing by 10 to 18 MB a year. A shorter list is never saved over a longer one.
 name: Quantum Vault Record
 
 on:
@@ -32,24 +34,37 @@ jobs:
       # the reader must pass its own checks first (real vaults read as vaults, nothing else is), or nothing is read or saved
       - name: Check the quantum vault reader
         run: node agent-blockhall-mcp/test/vault.js
-      - name: Open the quantum-vaults branch
+      - name: Get the last save
+        id: last
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
-          if git fetch origin quantum-vaults:quantum-vaults; then git worktree add data quantum-vaults; else
-            git worktree add --detach data && cd data && git checkout --orphan quantum-vaults && git rm -rfq . && cd ..; fi
+          mkdir -p data
+          # if the branch is there but can't be read, stop: starting the record again would lose it
+          if git fetch -q --depth 1 origin quantum-vaults; then
+            git show FETCH_HEAD:record.json > data/record.json
+            had=$(jq -r '[(.vaults | length), (.inscriptions | length), .upTo] | join(" ")' data/record.json)
+            echo "The last save: $had (vaults, inscriptions, the last block read)"
+            echo "HAD=$had" >> "$GITHUB_ENV"; echo "WAS=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+          else h=$(git ls-remote --heads origin quantum-vaults) || { echo "Couldn't read the last save, so nothing is read or saved this time. The keeper tries again."; exit 1; }
+            [ -z "$h" ] || { echo "Couldn't read the last save, so nothing is read or saved this time. The keeper tries again."; exit 1; }; fi
       - name: Read the blocks
         id: read
         run: node .github/quantum-vaults/build.js data 50
-      - name: Save it
-        if: always()
+      - name: Save it in place of the last save
+        if: always() && steps.last.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd data
           [ -f record.json ] || exit 0
-          jq empty record.json
-          git add -A
-          git commit -qm "Quantum Vault Record: up to block $(node -e "console.log(require('./record.json').upTo)")" || exit 0
-          git push origin quantum-vaults
+          # the record only ever grows: one with fewer vaults or inscriptions, or read less far, must never take the place of the last
+          jq -e --arg had "${HAD:-0 0 0}" '($had | split(" ") | map(tonumber)) as $h | (.vaults | length) >= $h[0] and (.inscriptions | length) >= $h[1] and .upTo >= $h[2]' record.json > /dev/null || { echo "::error::This record is shorter than the last one ($HAD), so it is not saved."; exit 1; }
+          git init -q -b quantum-vaults
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add record.json
+          git commit -qm "Quantum Vault Record: up to block $(jq .upTo record.json)"
+          # (only if nothing else was saved there since the last save was read above)
+          git push -q --force-with-lease="quantum-vaults:${WAS:-}" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" quantum-vaults
       # while it is still catching up, it starts its next run itself as soon as this one has saved, on GitHub alone (as the Bitmap
       # Record does). Once within 12 blocks it waits for the hourly timer
       - name: Keep going if still behind
