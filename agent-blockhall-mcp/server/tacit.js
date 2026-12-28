@@ -49,8 +49,9 @@
     0x27: c => { const tick = name(c), dec = places(c), max = c.u64(), lim = c.u64(); must(max > 0n && lim > 0n && lim <= max && max % lim === 0n); const from = c.u32(), until = c.u32(); must(!(from && until && until <= from)); return {type: 'open', tick, dec, max, lim, from, until, pic: picture(c)}; },
     0x28: c => { const asset = c.id(); c.skip(65); const q = c.u64(); must(q > 0n && c.some(32)); c.end(); return {type: 'mint', asset, q}; },
     0x29: first('mixer in'), 0x2A: first('mixer out'),
-    0x2B: (c, b) => { const asset = c.id(); if (b.length === 161) return {type: 'to-eth', asset}; const max = c.u64(), lim = c.u64(); must(max > 0n); if (!lim) { c.skip(128); c.end(); return {type: 'drop-back', asset, q: max}; }
+    0x2B: (c, b) => { const asset = c.id(); if (b.length === 161 && b[85] !== 9) return {type: 'to-eth', asset}; const max = c.u64(), lim = c.u64(); must(max > 0n); if (!lim) { c.skip(128); c.end(); return {type: 'drop-back', asset, q: max}; }
       must(max % lim === 0n); c.skip(36); const n = c.u8(); must(n <= 16); const tick = n ? c.text(n) : null, dec = places(c), i = c.u8(); must(i >= 1 && i <= 16); c.skip(64); c.end(); return {type: 'drop', asset, tick, dec, max, lim}; },
+    // (161 bytes is a move to Ethereum; a drop is that long only when its token's name has 9 letters, which its 86th byte says)
     0x2C: c => { const asset = c.id(); c.skip(65); const q = c.u64(); must(q > 0n); c.skip(32); proof(c); c.end(); return {type: 'claim', asset, q}; },
     0x2D: c => { const v = c.u8(); must(v <= 1); const m = pair(v ? 'pool-open' : 'pool-add', c); m.q = c.u64(); m.q2 = c.u64(); c.skip(8 + 33 + 32 + 169 + 160); return m; },
     0x2E: c => { const m = pair('pool-out', c); c.skip(8); m.q = c.u64(); m.q2 = c.u64(); c.skip(2 * 234 + 128); const l = c.u16(); must(l); c.skip(l); c.end(); return m; },
@@ -80,13 +81,13 @@
     try { return Object.assign({code}, f(cur(b), b)); } catch (e) { return {type: 'broken', code, bad: true}; }
   }
   const comma = s => { const [a, b] = String(s).split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b ? '.' + b : ''); };
-  const nameOf = id => KNOWN[id] || (id ? 'token ' + id.slice(0, 8) + '…' : 'a token');
+  const nameOf = (id, N) => { const n = N || (a => a); return KNOWN[id] ? n(KNOWN[id]) : id ? 'token ' + n(id.slice(0, 8) + '…') : 'a token'; };
   const shown = (q, d) => { if (!d) return comma(q); const s = String(q).padStart(d + 1, '0'); return comma((s.slice(0, -d) + '.' + s.slice(-d)).replace(/\.?0+$/, '')); };
   // an amount written openly, in whole tokens when its decimals are known, else in the smallest units
-  function amount(q, id, dec, tick, N) { const n = N || (a => a); return dec != null ? shown(q, dec) + ' ' + n(tick || nameOf(id)) : KNOWN[id] ? shown(q, 8) + ' ' + KNOWN[id] : comma(q) + ' units of ' + nameOf(id); }
+  function amount(q, id, dec, tick, N) { const n = N || (a => a); return dec != null ? shown(q, dec) + ' ' + n(tick || nameOf(id)) : KNOWN[id] ? shown(q, 8) + ' ' + n(KNOWN[id]) : comma(q) + ' units of ' + nameOf(id, n); }
   // [label, words]
   function say(m, keep) {
-    if (!m) return []; const N = keep || (a => a), R = [], add = (k, v) => R.push([k, v]), T = i => N(nameOf(i)), A = (q, i) => amount(q, i, null, null, N), hid = () => add('how many', 'hidden, on purpose: Tacit never writes it in the open');
+    if (!m) return []; const N = keep || (a => a), R = [], add = (k, v) => R.push([k, v]), T = i => nameOf(i, N), A = (q, i) => amount(q, i, null, null, N), hid = () => add('how many', 'hidden, on purpose: Tacit never writes it in the open');
     const t = m.type, one = v => add('Tacit', v);
     if (t === 'unknown') one('a Tacit message of a kind this reader does not know (number ' + m.code + ')');
     else if (m.bad) one('a Tacit message that is not in the shape Tacit reads, so it does nothing');
@@ -120,9 +121,9 @@
     'pool-fee': 'pool fees', farm: 'new farm', 'farm-in': 'farm', 'farm-out': 'farm', 'farm-take': 'farm', 'farm-back': 'farm', attest: 'statement', lock: 'bitcoin locked', unlock: 'bitcoin unlocked', 'eth-call': 'to Ethereum', 'eth-said': 'from Ethereum', proof: 'proof', 'old-lock': 'bitcoin locked', 'old-bridge': 'Ethereum'};
   // the box: a: the token (or Tacit), b: what happens to it
   function word(m) {
-    if (!m) return {a: '', b: ''}; if (m.bad) return {a: 'TACIT', b: m.type === 'unknown' ? 'unknown kind' : 'not counted'};
-    const a = m.tick || (m.asset ? KNOWN[m.asset] || m.asset.slice(0, 8) : 'TACIT'), q = m.type === 'drop' ? m.max : m.q, d = m.tick ? m.dec : KNOWN[m.asset] ? 8 : null;
-    const B = {burn: ' destroyed', mint: ' minted', bid: ' sold', drop: ' to claim', 'drop-back': ' taken back', claim: ' claimed'}[m.type]; return {a, b: B ? (d != null ? shown(q, d) : comma(q) + ' units') + B : SHORT[m.type]};
+    if (!m) return {a: '', b: ''}; if (m.bad) return {a: '', b: m.type === 'unknown' ? 'unknown kind' : 'not counted'};
+    const a = m.tick || (m.asset ? KNOWN[m.asset] || m.asset.slice(0, 8) : ''), q = m.type === 'drop' ? m.max : m.q, d = m.tick ? m.dec : KNOWN[m.asset] ? 8 : null;
+    const B = {burn: ' destroyed', mint: ' minted', bid: ' sold', drop: ' to claim', 'drop-back': ' taken back', claim: ' claimed'}[m.type]; if (!a) return {a: SHORT[m.type], b: ''}; return {a, b: B ? (d != null ? shown(q, d) : comma(q) + ' units') + B : SHORT[m.type]};
   }
   const NOTE = 'what it asks for, from its own bytes. Whether Tacit counted it is not in the block';
   return {VERSION, NOTE, KNOWN, payloadOf, read, say, word, nameOf, amount};
