@@ -1,4 +1,4 @@
-// Hall Counter: counts what visitors do in Agent Blockhall and Doge Cube, as anonymous daily totals.
+// Hall Counter: counts what visitors do in Agent Blockhall, as anonymous daily totals.
 // It runs on Cloudflare at ordportal.com/hall-count. Nothing personal is kept: no IP address, no cookie, no browser
 // name, no visitor id. (22 Nov 2026) Against fake counts: each visitor may count at most LIMIT things a minute (Cloudflare's
 // own rate limiter counts them by address for that minute and forgets it; this counter never sees or keeps it). More are
@@ -11,7 +11,7 @@
 // from one visitor, and if the database doesn't answer the halls carry on as normal.
 // © 2026 bitmap22. All rights reserved.
 
-const SITES = ['btc', 'doge'];
+const SITES = ['btc'];
 // e: walk (walked into a block, or the common room), stay (stayed in it at least t seconds),
 //    hold (picked up a parcel of kind k), look (held it at least t seconds)
 const STAY = ['30', '120', '600'], LOOK = ['10', '60'];
@@ -19,11 +19,11 @@ const KINDS = new Set(['inscriptions', 'images', 'text', 'HTML', 'JSON', 'audio 
   'children', 'cursed', 'bitmaps', 'BRC-20', 'BRC-420', 'TAP', 'DMT mints', 'NAT', 'CRC-20 · LEAF', 'runes', 'runes etched',
   'runes minted', 'runes moved', 'Alkanes', 'Atomicals', 'SRC-20', 'Stamps', 'Counterparty', 'Omni', 'CAT-21', 'Labitbu', 'OpenTimestamps',
   'with pictures', 'taproot', 'segwit', 'legacy', 'consolidations', 'batch payouts', 'multisig', 'messages', 'coinbase', 'regular',
-  'dogemaps', 'names', 'DRC-20', 'dunes', 'dunes etched', 'dunes minted', 'dunes moved', 'pay to script', 'pay to address',
+  'names', 'pay to script', 'pay to address',
   'pay to key', 'OP_RETURN data', 'Lightning closes', 'big overpays']);
-// the highest block a count may be for: a little above where each chain could be by now (Bitcoin makes about 144 blocks a day,
-// Dogecoin about 1,440; the allowance is more, and moves on by itself). On 29 Nov 2026 Bitcoin was at block 978,064.
-const TIP = {btc: [978064, 160], doge: [8000000, 1600]}, TIP_AT = Date.UTC(2026, 10, 29);
+// the highest block a count may be for: a little above where each chain could be by now (Bitcoin makes about 144 blocks a day;
+// the allowance is more, and moves on by itself). On 29 Nov 2026 Bitcoin was at block 978,064.
+const TIP = {btc: [978064, 160]}, TIP_AT = Date.UTC(2026, 10, 29);
 const maxBlock = s => TIP[s][0] + 5000 + Math.ceil(Math.max(0, Date.now() - TIP_AT) / 864e5) * TIP[s][1];
 // the first day the counter counted (no day before it, or after today, is looked up)
 const FIRST_DAY = '2026-11-22';

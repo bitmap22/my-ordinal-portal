@@ -113,7 +113,7 @@ function keepTruthLeague(src, out) {
 }
 
 function keepSafetyScan(src, out) {
-  for (const chain of ['btc', 'doge']) {
+  for (const chain of ['btc']) {
     const dir = path.join(src, 'safety-scan', chain, 'blocks');
     let files = [];
     try { files = fs.readdirSync(dir).filter(f => /^\d+\.json$/.test(f)); } catch (e) {
@@ -128,7 +128,7 @@ function keepSafetyScan(src, out) {
       const b = readJson(path.join(dir, f));
       if (!b || !Number.isInteger(b.height) || !b.time) continue;
       const d = b.time.slice(0, 10), file = path.join(out, 'safety-scan', chain, d + '.json');
-      const day = days[d] || (days[d] = readJson(file) || {tool: 'Safety Scan', chain: chain === 'btc' ? 'Bitcoin' : 'Dogecoin', day: d, blocks: []});
+      const day = days[d] || (days[d] = readJson(file) || {tool: 'Safety Scan', chain: 'Bitcoin', day: d, blocks: []});
       const keep = {height: b.height, hash: b.hash, time: b.time, readFrom: b.readFrom || null, inscriptions: b.inscriptions,
         pictures: b.pictures, films: b.films, models: b.models, sounds: b.sounds, text: b.text, notLooked: b.notLooked,
         tally: b.tally || {}, found: b.found || [], scannedAt: b.scannedAt || null};
@@ -172,8 +172,6 @@ function index(out) {
     'safety-scan': {name: 'Safety Scan (Bitcoin)', page: PAGES['safety-scan'], file: raw + 'safety-scan/btc/<day>.json', days: list('safety-scan/btc')},
     highlights: {name: 'Highlights', page: PAGES.highlights, file: raw + 'highlights/<day>.json', days: list('highlights')}
   };
-  const doge = list('safety-scan/doge');
-  if (doge.length) tools['safety-scan-doge'] = {name: 'Safety Scan (Dogecoin)', page: PAGES['safety-scan'], file: raw + 'safety-scan/doge/<day>.json', days: doge};
   // (made only changes when a new day is added, so a run that keeps nothing new changes nothing)
   const old = readJson(path.join(out, 'index.json'));
   const same = old && JSON.stringify(old.tools) === JSON.stringify(tools);

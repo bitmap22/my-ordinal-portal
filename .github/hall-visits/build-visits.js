@@ -4,7 +4,7 @@
 // Test counts (from the test copies) are left out. © 2026 bitmap22. All rights reserved.
 const fs = require('fs'), path = require('path');
 const DIR = process.argv[2] || 'hv', START = '2026-11-22', API = 'https://ordportal.com/hall-count/day?d=';
-const NOTE = 'Anonymous daily totals of what visitors did in Agent Blockhall (btc) and Doge Cube (doge), from the portal\'s own counter. ' +
+const NOTE = 'Anonymous daily totals of what visitors did in Agent Blockhall (btc), from the portal\'s own counter. ' +
   'Each thing is counted once a visit: walking into a block (or the common room), staying at least 30, 120 or 600 seconds, picking up ' +
   'a parcel of a kind, and holding it at least 10 or 60 seconds. "agent" means the visitor was an AI agent: it started the agent kit, ' +
   'or its browser says it is automated (headless browsers, WebDriver). Everyone else is "person". Nothing personal is kept.';
@@ -24,7 +24,7 @@ function build(d, counts) {
     else if (e === 'look') { const L = P.looks[k] = P.looks[k] || {}; (L[t + 's'] = L[t + 's'] || pw())[w] += n; }
   }
   const out = {day: d, note: NOTE};
-  for (const site of ['btc', 'doge']) {
+  for (const site of ['btc']) {
     const s = S[site] || {places: {}, totals: {walks: pw(), holds: pw()}}, all = s.places;
     const blocks = Object.keys(all).filter(b => b !== 'common').map(b => Object.assign({block: Number(b)}, all[b]))
       .sort((a, b) => (b.walks.person + b.walks.agent) - (a.walks.person + a.walks.agent) || a.block - b.block);
@@ -41,7 +41,7 @@ function build(d, counts) {
 const KEEP_DAYS = 90, TOP = 100;
 function thin(j) {
   if (j.thinned) return false;
-  for (const site of ['btc', 'doge']) {
+  for (const site of ['btc']) {
     const H = j[site], before = H.blocks.length;
     H.blocks = H.blocks.filter(b => b.walks.person + b.walks.agent >= 2 || Object.values(b.looks || {}).some(L => L['60s'] && L['60s'].person + L['60s'].agent > 0));
     H.blocksDropped = before - H.blocks.length;
@@ -51,7 +51,7 @@ function thin(j) {
 }
 function month(m, days) {
   const out = {month: m, note: 'The best of the month: the ' + TOP + ' most visited blocks, the kinds picked up, and the totals, each split into person and agent. Kept for good.', days: days.length};
-  for (const site of ['btc', 'doge']) {
+  for (const site of ['btc']) {
     const T = {walks: pw(), holds: pw()}, B = {}, K = {}, K60 = {}, C = {walks: pw()};
     for (const j of days) {
       const H = j[site]; if (!H) continue;
@@ -84,6 +84,8 @@ if (require.main === module) (async () => {
   }
   const files = fs.readdirSync(path.join(DIR, 'days')).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
   const read = f => JSON.parse(fs.readFileSync(path.join(DIR, 'days', f)));
+  // (28 Dec 2026: Doge Cube is off the portal, so its part of the older days goes)
+  for (const q of [...files.map(f => path.join(DIR, 'days', f)), ...fs.readdirSync(path.join(DIR, 'months')).map(f => path.join(DIR, 'months', f))]) { const j = JSON.parse(fs.readFileSync(q)); if (j.doge) { delete j.doge; if (j.day) j.note = NOTE; fs.writeFileSync(q, JSON.stringify(j, null, 1)); } }
   // the best of each finished month, made once, from the days while they still have every detail
   const thisMonth = today.slice(0, 7);
   for (const m of [...new Set(files.map(f => f.slice(0, 7)))]) {
@@ -94,7 +96,7 @@ if (require.main === module) (async () => {
   // thin the days older than 90 days (their month's best is already saved above)
   const cut = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString().slice(0, 10);
   for (const f of files) if (f.slice(0, 10) < cut) { const j = read(f); if (thin(j)) { fs.writeFileSync(path.join(DIR, 'days', f), JSON.stringify(j, null, 1)); console.log(f + ': thinned'); } }
-  const days = files.map(f => { const j = read(f); return {day: j.day, btc: j.btc.totals, doge: j.doge.totals, thinned: !!j.thinned}; });
+  const days = files.map(f => { const j = read(f); return {day: j.day, btc: j.btc.totals, thinned: !!j.thinned}; });
   const months = fs.readdirSync(path.join(DIR, 'months')).filter(f => /^\d{4}-\d{2}\.json$/.test(f)).sort().map(f => f.slice(0, 7));
   fs.writeFileSync(path.join(DIR, 'index.json'), JSON.stringify({note: NOTE, file: 'days/<day>.json', monthFile: 'months/<month>.json', days, months}, null, 1));
   console.log(days.length + ' days and ' + months.length + ' months in the catalog');
