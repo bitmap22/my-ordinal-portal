@@ -50,7 +50,8 @@ async function main() {
   const blocksOf = x => (x.blocks || []).slice().sort((a, b) => a.height - b.height);
   const maxBy = (list, f) => list.reduce((a, b) => (f(b) > f(a) ? b : a), list[0]);
   const items = r => (r && r.items && r.items.list) || [];
-  const insOf = it => it && (it.inscriptions && it.inscriptions[0] && (it.inscriptions[0].id || it.inscriptions[0])) || (it && it.txid + 'i0');
+  // (28 Dec 2026: the block reader leaves an ID empty when ordinals.com's list was not had; it is the transaction's own ID, i, and its place in it)
+  const insOf = it => { const x = it && it.inscriptions && it.inscriptions[0]; return typeof x === 'string' ? x : (x && x.id) || (it && it.txid + 'i' + ((x && x.index) || 0)); };
   // a real example from yesterday's blocks: the first item of this kind, looking through the blocks that have it
   async function example(kind, tries) {
     const hs = blocksOf(need(btcDay, 'Daily Data')).filter(b => b.counts && b.counts[kind] > 0).map(b => b.height);
