@@ -268,6 +268,19 @@ for (const [what, bit, type] of [['blank lines (was over 30 seconds before 2.0.0
   const text = bit.repeat(Math.ceil(300000 / bit.length)).slice(0, 300000), t1 = Date.now(); SR.read(type, text, 'x'); const ms = Date.now() - t1;
   ok(ms < 2000, 'reading ' + what + ', 300,000 characters: ' + ms + ' ms');
 }
+// (28 Dec 2026) found by checking every pattern for ways to freeze it: each of these held a reader up for 20 seconds to hours before
+{ const MR = require('../server/media.js'), RM = require('../server/recursion.js'), sp = ' '.repeat(300000), nu = '\0'.repeat(300000), le = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b.toString('latin1'); };
+  const list = 'INFOINAM' + le(nu.length + 2) + nu + 'x\0', wav = 'WAVEfmt ' + le(16) + '\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0LIST' + le(list.length) + list, js = '{"asset":{}}' + nu + 'x', B = t => new Uint8Array(Buffer.from(t, 'latin1'));
+  const jobs = [];
+  for (const [what, t] of [['a made-up private key file', '-----BEGIN\tPRIVATE\tKEY-----' + 'Version\t'.repeat(30000)], ['spaces after @import', '@import' + sp + 'x'], ['spaces after "send"', 'send' + sp + '8'], ['tabs in letter codes', 'import' + '&#9;'.repeat(75000) + 'x'], ['empty tags', 'send' + '<b></b>'.repeat(40000) + '8'], ['"K\'" repeated', "K'".repeat(150000)], ['"data--" repeated', 'data--'.repeat(50000)]])
+    jobs.push([what, () => SR.read('text/html', '<html>' + t, 'x')], [what + ' (Code Read)', () => CR.scan('<html>' + t, 'x')]);
+  jobs.push(['a web address ending in commas', () => RM.scan('https://a' + ','.repeat(300000) + 'b')]);
+  for (const [what, t, ty] of [['an SVG with spaces in its width', '<svg width="1' + sp + 'x"></svg>', 'image/svg+xml'], ['an SVG with spaces in a color', '<svg><rect style="fill:red' + sp + 'x"/></svg>', 'image/svg+xml'], ['a sound with empty bytes in its title', 'RIFF' + le(wav.length) + wav, 'audio/wav'], ['a 3D model with empty bytes', 'glTF' + le(2) + le(20 + js.length) + le(js.length) + 'JSON' + js, 'model/gltf-binary']]) jobs.push([what, () => MR.read(B(t), ty)], ...(/3D/.test(what) ? [[what + ' (Safety Read)', () => SR.readModel(ty, B(t))]] : []));
+  (async () => { for (const [what, f] of jobs) { const t1 = Date.now(); try { await f(); } catch (e) {} const ms = Date.now() - t1; ok(ms < 3000, 'reading ' + what + ': ' + ms + ' ms'); }
+  const K = '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n' + 'MIIEpAIBAAKCAQEA'.repeat(4), G = '\n'.repeat(500), L = SR.read('text/html', '<html>\n' + G + '<script>\nwindow.unisat.signPsbt(x)\n</script>', 'x');
+  ok(SR.read('text/plain', K, 'x').some(f => /private key file/.test(f.what)), 'a real private key file is still told, with its header lines'); ok(L.length && L.every(f => f.line === 503), 'the line is still right after 500 blank lines');
+  end(); })(); }
 { const t1 = Date.now(), r = SR.read('text/html', '\n'.repeat(4e6), 'x'), ms = Date.now() - t1; ok(ms < 9500, 'reading 4 million blank lines: ' + ms + ' ms (a file may take 9 seconds at most, then it is told as cut short)' + (r.cut ? ' (cut)' : '')); }
+function end() {
 console.log(bad ? bad + ' of ' + n + ' Safety Read check(s) failed' : 'All ' + n + ' Safety Read checks passed (Safety Read ' + SR.VERSION + ', Code Read ' + CR.VERSION + ')');
-process.exit(bad ? 1 : 0);
+process.exit(bad ? 1 : 0); }

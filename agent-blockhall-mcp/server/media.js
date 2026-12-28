@@ -19,7 +19,7 @@
   else root.MediaReader = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const MAX_PIXELS = 16000000;   // (colours are counted one pixel at a time: past this, the file is still read, but its colours are not counted)
   const MAX_LIST = 256;          // (at most this many colours or words are listed; the counts are always whole)
 
@@ -123,6 +123,9 @@
   /* ---------- PNG (and moving PNG) ---------- */
   const PNG_MODEL = {0: 'grey', 2: 'full colour (red, green, blue)', 3: 'a set palette', 4: 'grey with see-through levels', 6: 'full colour with see-through levels'};
   const PNG_CH = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4};
+  // the empty bytes (and spaces) at the end of some words, taken off by counting back (28 Dec 2026: a pattern for it could be held up for
+  // minutes by a file made of empty bytes)
+  function endCut(t, spaces) { let n = t.length; while (n && (t[n - 1] === '\0' || spaces && t[n - 1] === ' ')) n--; return t.slice(0, n); }
   async function readPNG(u, out) {
     const P = out.picture = {format: 'PNG'}, words = [];
     let p = 8, idat = [], plte = null, trns = null, frames = 0, plays = null, durationMs = 0, fctlSeen = 0, firstIsFrame = false, sawIDAT = false;
@@ -309,7 +312,7 @@
         const e = ifd + 2 + i * 12, tag = g16(e), type = g16(e + 2), cnt = g32(e + 4);
         if (tag === 0x8825) gps = true;
         if (tag === 0x0112) orientation = g16(e + 8);
-        if (want[tag] && type === 2) { const at = cnt > 4 ? g32(e + 8) : e + 8; got.push({key: want[tag], text: clean(latin1(d.subarray(at, at + cnt)).replace(/\0+$/, ''), 120)}); }
+        if (want[tag] && type === 2) { const at = cnt > 4 ? g32(e + 8) : e + 8; got.push({key: want[tag], text: clean(endCut(latin1(d.subarray(at, at + cnt))), 120)}); }
       }
       return {words: got, gps, orientation};
     } catch (e) { return {words: [], gps: false, orientation: null}; }
@@ -411,7 +414,7 @@
   /* ---------- SVG (a drawing written in words) ---------- */
   const NOT_COLOUR = /^(none|transparent|currentcolor|inherit|initial|unset|context-fill|context-stroke|auto)$/i;
   function colourWord(v) {
-    v = v.trim().replace(/\s*!important$/i, '');
+    v = v.trim(); if (/!important$/i.test(v)) v = v.slice(0, -10).trimEnd();
     if (!v || NOT_COLOUR.test(v) || /^url\(/i.test(v) || /^var\(/i.test(v)) return null;
     const m = /^#([0-9a-f]{3,8})$/i.exec(v);
     if (m) { let h = m[1].toLowerCase(); if (h.length === 3 || h.length === 4) h = [...h].map(c => c + c).join(''); return '#' + h; }
@@ -425,7 +428,7 @@
     const attr = n => { const m = new RegExp('\\s' + n + '\\s*=\\s*("([^"]*)"|\'([^\']*)\')', 'i').exec(at); return m ? (m[2] != null ? m[2] : m[3]) : null; };
     const w = attr('width'), h = attr('height'), vb = attr('viewBox');
     if (w) P.widthAsWritten = w; if (h) P.heightAsWritten = h; if (vb) P.viewBox = vb.trim().replace(/[\s,]+/g, ' ');
-    const num = s => s && /^\s*[\d.]+\s*(px)?\s*$/.test(s) ? +parseFloat(s) : null, vbN = vb ? vb.trim().split(/[\s,]+/).map(Number) : null;
+    const num = s => s && /^\s*[\d.]+\s*(?:px\s*)?$/.test(s) ? +parseFloat(s) : null, vbN = vb ? vb.trim().split(/[\s,]+/).map(Number) : null;
     P.width = num(w) || (vbN && vbN.length === 4 ? vbN[2] : null); P.height = num(h) || (vbN && vbN.length === 4 ? vbN[3] : null);
     const tags = {}; for (const m of txt.matchAll(/<([a-zA-Z][\w:.-]*)/g)) { const t = m[1].toLowerCase(); tags[t] = (tags[t] || 0) + 1; }
     const SHAPES = ['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'image', 'use'];
@@ -531,7 +534,7 @@
       const id = ascii(u, p, 4), n = le32(u, p + 4), d = u.subarray(p + 8, p + 8 + n);
       if (id === 'fmt ') fmt = {tag: le16(d, 0), ch: le16(d, 2), sr: le32(d, 4), byteRate: le32(d, 8), align: le16(d, 12), bits: le16(d, 14), sub: n >= 40 ? le16(d, 24) : null};
       else if (id === 'data') data = Math.min(n, u.length - p - 8);
-      else if (id === 'LIST' && ascii(d, 0, 4) === 'INFO') { let q = 4; const K = {INAM: 'title', IART: 'artist', ICMT: 'comment', ICRD: 'date', IGNR: 'genre', ISFT: 'made with', ICOP: 'copyright', IPRD: 'album'}; while (q + 8 <= d.length) { const k = ascii(d, q, 4), m = le32(d, q + 4); if (K[k]) words.push({key: K[k], text: clean(latin1(d.subarray(q + 8, q + 8 + m)).replace(/\0+$/, ''), 200)}); q += 8 + m + (m & 1); } }
+      else if (id === 'LIST' && ascii(d, 0, 4) === 'INFO') { let q = 4; const K = {INAM: 'title', IART: 'artist', ICMT: 'comment', ICRD: 'date', IGNR: 'genre', ISFT: 'made with', ICOP: 'copyright', IPRD: 'album'}; while (q + 8 <= d.length) { const k = ascii(d, q, 4), m = le32(d, q + 4); if (K[k]) words.push({key: K[k], text: clean(endCut(latin1(d.subarray(q + 8, q + 8 + m))), 200)}); q += 8 + m + (m & 1); } }
       p += 8 + n + (n & 1);
     }
     if (!fmt) throw new Error('its WAV header could not be read');
@@ -638,7 +641,7 @@
       else if (id === 0x5741) words.push({key: 'made with', text: clean(utf8(u.subarray(a, b)), 120)});
       else if (cur && id === 0xd7) cur.num = ebmlUint(u, a, b);
       else if (cur && id === 0x83) cur.type = ebmlUint(u, a, b);
-      else if (cur && id === 0x86) cur.codec = ascii(u, a, b - a).replace(/\0+$/, '');
+      else if (cur && id === 0x86) cur.codec = endCut(ascii(u, a, b - a));
       else if (cur && id === 0xb0) cur.w = ebmlUint(u, a, b);
       else if (cur && id === 0xba) cur.h = ebmlUint(u, a, b);
       else if (cur && id === 0x54b0) cur.dw = ebmlUint(u, a, b);
@@ -693,7 +696,7 @@
     if (ascii(u, 0, 4) === 'glTF') {
       D.glbVersion = le32(u, 4); const total = le32(u, 8);
       D.lengthMatches = total === u.length; if (!D.lengthMatches) (out.notes = out.notes || []).push('its header says ' + total + ' bytes, but the file is ' + u.length);
-      let p = 12; while (p + 8 <= u.length) { const len = le32(u, p + 0), ty = le32(u, p + 4), d = u.subarray(p + 8, p + 8 + len); if (ty === 0x4e4f534a) J = JSON.parse(utf8(d).replace(/[\0 ]+$/, '')); else if (ty === 0x004e4942) bin = d; p += 8 + len; }
+      let p = 12; while (p + 8 <= u.length) { const len = le32(u, p + 0), ty = le32(u, p + 4), d = u.subarray(p + 8, p + 8 + len); if (ty === 0x4e4f534a) J = JSON.parse(endCut(utf8(d), true)); else if (ty === 0x004e4942) bin = d; p += 8 + len; }
     } else J = JSON.parse(utf8(u));
     if (!J || !J.asset) throw new Error('its glTF description could not be read');
     D.gltfVersion = J.asset.version || null;

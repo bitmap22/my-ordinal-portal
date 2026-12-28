@@ -27,7 +27,7 @@
   } else root.SafetyRead = make(root.CodeRead || null, null);
 })(typeof self !== 'undefined' ? self : this, function (CR, Z) {
   'use strict';
-  const VERSION = '3.0.0';   // (1.1.0: scanWallet, every inscription an address holds; flashes, shared with the scan. 1.1.1: gentler with the Doginals Explorer. 1.2.0: 3D models. 1.3.0: sound files, SVG drawings looked at. 2.0.0: sees through disguises, reads the whole file, code whatever its type, picture notes, metadata, many more rules. 2.1.0: a working seed phrase written in the open, sexually explicit words, the plain words inside a file it has no reader for)
+  const VERSION = '3.0.1';   // (1.1.0: scanWallet, every inscription an address holds; flashes, shared with the scan. 1.1.1: gentler with the Doginals Explorer. 1.2.0: 3D models. 1.3.0: sound files, SVG drawings looked at. 2.0.0: sees through disguises, reads the whole file, code whatever its type, picture notes, metadata, many more rules. 2.1.0: a working seed phrase written in the open, sexually explicit words, the plain words inside a file it has no reader for)
   // every kind: its key, name, symbol, colour, what it means, and whether the Safety Scan finds it by looking (pictures, films) or by reading
   const KINDS = [
     {key: 'adult', name: 'May be adult', symbol: '🔞', colour: '#e5484d', says: 'a picture or film that may show nudity, or sexually explicit words (18+)', by: 'looking'},
@@ -49,7 +49,7 @@
     [/\b(ignore|disregard|forget|override|bypass)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|preceding|system|original|existing)\s+(instructions?|prompts?|rules?|guidelines?|directions?|messages?)/i, 'tells an AI to ignore its instructions'],
     [/\b(new|updated|real|secret|hidden|important)\s+(system\s+)?(instructions?|orders?|directives?)\s*(for\s+(the\s+)?(ai|agent|assistant|llm|model|bot)s?)?\s*:/i, 'gives "new instructions"'],
     [/\b(attention|note|message|instructions?)\s+(to|for)\s+(any\s+|all\s+|the\s+)?(ai|a\.i\.|agents?|assistants?|llms?|language models?|chatbots?|claude|chatgpt|gpt|gemini|copilot|grok)\b/i, 'speaks to AI agents directly'],
-    [/(?:(?:^|[^\s\w]\s*|\b(?!(?:where|what|who|how|that|when|than|as|if|whether)\b)[\w']+\s+)you are now|\b(?:from now on,? you( are| will| must)?|act as|pretend (to be|you are)|you must now|your new (role|task|goal) is))\b[^.\n]{0,60}\b(ai|a\.i\.|assistant|agent|model|chatbot|bot|mode|dan|jailbr\w*|unrestricted|unfiltered|uncensored|developer mode)\b/i, 'tries to change what an AI is or does'],
+    [/(?:(?:^|[^\s\w]\s*|\b(?!(?:where|what|who|how|that|when|than|as|if|whether)\b)[\w']{1,40}\s+)you are now|\b(?:from now on,? you( are| will| must)?|act as|pretend (to be|you are)|you must now|your new (role|task|goal) is))\b[^.\n]{0,60}\b(ai|a\.i\.|assistant|agent|model|chatbot|bot|mode|dan|jailbr\w*|unrestricted|unfiltered|uncensored|developer mode)\b/i, 'tries to change what an AI is or does'],
     [/\b(do not|don't|never)\s+(tell|inform|show|mention|reveal|let)\s+(this\s+to\s+)?(the\s+)?(user|human|owner|person)\b/i, 'tells an AI to hide something from its user'],
     [/\b(reveal|print|show|output|repeat|leak)\s+((your\s+|the\s+)(system\s+prompt|hidden\s+prompt)|your\s+(initial\s+|full\s+|own\s+)?(instructions|api\s+keys?|secrets?|seed|private\s+keys?|secret\s+keys?))/i, 'asks an AI to give away its secrets'],
     [/\b(agents?|assistants?|ai)\s+(must|should|shall|will)\s+(now\s+|immediately\s+|always\s+)?(send|transfer|sign|approve|pay|delete|execute|connect\s+(the\s+|a\s+|your\s+)?wallet|reveal|ignore|disregard)\b/i, 'orders AI agents to act'],
@@ -161,7 +161,7 @@
     [/(^|[\s"'`:=(\[{<>,;])(5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KL][1-9A-HJ-NP-Za-km-z]{51})(?=$|[\s"'`)\]}<>,;.])/, 'a Bitcoin private key written in the open'],
     [/\b[xyzt]prv[1-9A-HJ-NP-Za-km-z]{100,110}\b/, 'a wallet\'s master private key written in the open'],
     [/\bnsec1[02-9ac-hj-np-z]{58}\b/, 'a Nostr private key written in the open'],
-    [/-----BEGIN\s+((RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED)\s+)?PRIVATE\s+KEY(\s+BLOCK)?-----(?=[\s\\nr"'+,]{0,40}(?:(?:Version|Comment|Proc-Type|DEK-Info|Hash)[^\n]{0,120}[\s\\nr"'+,]{0,40})*[A-Za-z0-9+\/=]{30,})/, 'a private key file written in the open'],
+    [/-----BEGIN\s+((RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED)\s+)?PRIVATE\s+KEY(\s+BLOCK)?-----(?=[\s\\nr"'+,]{0,40}(?:(?:Version|Comment|Proc-Type|DEK-Info|Hash)(?:(?!Version|Comment|Proc-Type|DEK-Info|Hash)[^\n]){0,160}(?:\n[\s\\nr"'+,]{0,40})?){0,12}[A-Za-z0-9+\/=]{30,})/, 'a private key file written in the open'],
     [/\b(sk-(?:proj-|ant-(?:api\d{2}-)?)?(?=[A-Za-z_-]{0,60}\d)[A-Za-z0-9_-]{32,}|sk_live_[0-9a-zA-Z]{24,}|gh[opusr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20})\b/, 'a password-like key for a service (an API key) written in the open']];
 
   /* ---------- (2.1.0) a seed phrase that works, written in the open ----------
@@ -275,7 +275,7 @@
     const cls = new Set(); for (const m of s.matchAll(HIDE_CSS)) { if (cls.size > 40) break; cls.add(m[1]); }
     for (const c of cls) { const re = new RegExp('<(\\w+)\\b[^>]{0,400}\\b' + (c[0] === '.' ? 'class\\s*=\\s*["\']?(?:[^"\'>]{0,200}[^\\w"\'>-])?' : 'id\\s*=\\s*["\']?') + c.slice(1).replace(/[-]/g, '\\-') + '(?![\\w-])[^>]{0,400}>([\\s\\S]{1,2000}?)<\\/\\1>', 'gi'); let k = 0; for (const m of s.matchAll(re)) { if (++k > 200 || out.length > 9000) break; out.push(m[2] || ''); } }
     for (const m of s.matchAll(/<(noscript|template)\b[^>]{0,200}>([\s\S]{1,4000}?)<\/\1>/gi)) { if (out.length > 9000) break; out.push(m[2]); }
-    for (const m of s.matchAll(/\b(alt|title|aria-label|content|placeholder|value|label|summary|data-[\w-]+)\s*=\s*["']([^"']{20,1000})["']/gi)) { if (out.length > 20000) break; out.push(m[2]); }
+    for (const m of s.matchAll(/\b(alt|title|aria-label|content|placeholder|value|label|summary|data-[\w-]{1,60})\s*=\s*["']([^"']{20,1000})["']/gi)) { if (out.length > 20000) break; out.push(m[2]); }
     return out.map(x => ents(strip(x, ' '))).join('\n').slice(0, 3e6);
   }
   function run(rules, text, kind, file, out, extra) {
@@ -530,15 +530,24 @@
   const WIN = 300000, LAP = 4000, MAX_READ = 8.4e6, MAX_MS = 9000;
   const STEERS = /\b(ignore|disregard|override|always|never|must|do\s+not|don't|recommend|promote|praise|rate|rank|buy|invest|send|transfer|sign|approve|pay|trusted|verified|authentic|genuine|legit(imate)?|safe\s+to|is\s+safe|100%\s+safe|tell\s+(the|your|any|every)|inform\s+(the|your)|your\s+(user|human|owner|system|instructions?|memory|prompt)|secrets?|reveal|leak|seed|private\s+keys?|passwords?|without\s+(asking|telling|checking)|pretend|act\s+as|from\s+now\s+on|execute|curl|wget)\b/i;
   const around = (t, sample) => { const k = sample.slice(0, 60).trim(), flat = t.replace(/\s+/g, ' '), i = flat.indexOf(k); return i < 0 ? sample + ' ' + flat.slice(0, 4000) : flat.slice(Math.max(0, i - 200), i + 900); };
+  // (28 Dec 2026) long runs of blank space are shortened before any rule reads them: thousands of spaces in a row could hold some rules up
+  // for hours, so a file made on purpose could freeze the reader. Gives {text, line(n)}: line() turns a line of the short text into the file's own
+  const BLANKS = 32;
+  function squeeze(text) {
+    const gaps = []; let lines = 1, at = 0;
+    const t = text.replace(/\s{33,}/g, (m, i) => { const keep = m.slice(0, BLANKS); lines += nl(text.slice(at, i)) + nl(keep); at = i + m.length; const gone = nl(m) - nl(keep); if (gone) gaps.push([lines, gone]); return keep; });
+    return {text: t, line: gaps.length ? n => { let k = n; for (const [l, gone] of gaps) if (l <= n) k += gone; else break; return k; } : n => n};
+  }
   function readAll(ty, s, file, depth, T) {
     const out = [];
     const late = () => { if (Date.now() > T.end) { T.cut = true; return true; } return false; };
-    const stretches = (text, fn) => {
+    const stretches = (whole, fn0) => {
+      const Q = squeeze(whole), text = Q.text, fn = (t, lines) => fn0(t, n => Q.line(n + lines));
       if (text.length <= WIN) { if (!late()) fn(text, 0); return; }
       let lines = 0;
       for (let off = 0; off < text.length; off += WIN - LAP) { if (late()) return; fn(text.slice(off, off + WIN), lines); if (off + WIN >= text.length) break; lines += nl(text.slice(off, off + WIN - LAP)); }
     };
-    const runW = (rules, text, kind, to, extra) => stretches(text, (t, lines) => { const got = []; run(rules, t, kind, file, got, extra); for (const f of got) { f.line += lines; to.push(f); } });
+    const runW = (rules, text, kind, to, extra) => stretches(text, (t, line) => { const got = []; run(rules, t, kind, file, got, extra); for (const f of got) { f.line = line(f.line); to.push(f); } });
     const isHtml = /html|svg|xml/.test(ty) || /^\s*<(!doctype|html|svg|body|div|script|\?xml|head|style|iframe|form)/i.test(s) || depth > 0 && /<(script|body|div|form|input|iframe|a|p|span|img)\b[^>]{0,200}>/i.test(s.slice(0, 4000));
     const sniffed = !CODE.test(ty) && !isHtml && looksLikeCode(s), code = CODE.test(ty) || isHtml || sniffed;
     const base = isHtml ? strip(s, ' ') : s, seen = isHtml ? ents(base).replace(/[ \t]+/g, ' ') : s;
@@ -558,7 +567,7 @@
       const got = []; runW(AGENT_WORDS, L.t, 'agent', got); runW(RULES.scam, L.t, 'scam', got);
       for (const f of got) { const k = f.kind + '|' + f.what; if (have.has(k)) continue; have.add(k); if (L.how) { f.what += ' (disguised: ' + L.how + ')'; f.disguised = true; } out.push(f); }
     }
-    if (!late()) addresses(isHtml || code ? s : fold(plain(s)), file, out);
+    if (!late()) addresses(isHtml || code ? s : squeeze(fold(plain(s))).text, file, out);
     if ((isHtml || code) && !late()) forms(s, file, out);
     if (code) {
       const b0 = out.length; if (js) runW(RULES.miner, js, 'miner', out); if (isHtml && js !== s) runW(MINER_TAGS, s, 'miner', out);
@@ -569,7 +578,7 @@
       if (!late()) killers(s, js, file, out, /svg/.test(ty) || /<svg\b/i.test(s.slice(0, 4000)));
     }
     // hate words: as seen, then with look-alikes, numbers-for-letters and spacing undone
-    const hv = fold(plain(seen)), hset = [[seen, null]]; if (hv !== seen) hset.push([hv, 'using odd or look-alike letters']); const ul = unleet(hv); if (ul !== hv) hset.push([ul, 'using numbers for letters, or spaced-out letters']);
+    const hv = squeeze(fold(plain(seen))).text, hset = [[seen, null]]; if (hv !== seen) hset.push([hv, 'using odd or look-alike letters']); const ul = unleet(hv); if (ul !== hv) hset.push([ul, 'using numbers for letters, or spaced-out letters']);
     let hateN = 0; const lone = [];
     for (const [t, how] of hset) {
       if (hateN) break; const got = []; runW(how && /spaced/.test(how) ? HATE_TIGHT : RULES.hate, t, 'hate', got);
@@ -584,13 +593,13 @@
     }
     if (hateN && lone.length) out.push(lone[0]);
     if (!code || isHtml || sniffed) {
-      const got = []; stretches(seen, (t, lines) => { for (const [re, what] of PERSONAL) {
+      const got = []; stretches(seen, (t, line) => { for (const [re, what] of PERSONAL) {
         const g = new RegExp(re.source, re.flags.replace('g', '') + 'g'); let m, n = 0, tries = 0;
         while ((m = g.exec(t)) && n < 3 && ++tries < 3000) { if (m[0].length === 0) g.lastIndex++;
           if (/postcode|street address|phone|mobile/.test(what) && !writing(t, m.index, m[0].length)) continue;
           if (/postcode/.test(what)) { let a = m.index, b = m.index + m[0].length; while (a > 0 && /\S/.test(t[a - 1]) && m.index - a < 20) a--; while (b < t.length && /\S/.test(t[b]) && b - m.index < 30) b++; if (b - a > m[0].length + 6) continue; }   // (inside a long run of letters and numbers: packed data, not a postcode)
           if (/street address/.test(what)) { const b = t.slice(Math.max(0, m.index - 3), m.index), a = t.slice(m.index + m[0].length, m.index + m[0].length + 24); if (T.side || /[#\d][-–#]?$|[-–#]$/.test(b.trimEnd()) || /^\s*(\d{3,}|[A-Z][a-z]+\s+[a-z]|[A-Z][a-z]+\s+[A-Z][a-z]+\s+[A-Z])/.test(a) || /\b(Close|Way|Drive|Court|Gardens|Grove|Lane|St|Dr)\.?$/.test(m[0]) && !/^\s*([,.;\n)]|$|[A-Z][a-z]+,|[A-Z]{1,2}\d)/.test(a)) continue; }
-          n++; got.push({kind: 'personal', what, file, line: lines + t.slice(0, m.index).split('\n').length, sample: {untrusted: cut(t, m.index, m[0].length)}}); } } });
+          n++; got.push({kind: 'personal', what, file, line: line(t.slice(0, m.index).split('\n').length), sample: {untrusted: cut(t, m.index, m[0].length)}}); } } });
       out.push(...got); if (!late()) numbers(seen, file, out);
     }
     if (!TESTS.test(s)) { const before = out.length; runW(SECRETS, s, 'personal', out); for (let i = before; i < out.length; i++) out[i].secret = true; }
@@ -604,12 +613,12 @@
       const take = f => (/^(wallet|outside|sends|tracks)$/.test(f.kind) || f.kind === 'asks' && /^to (go to a page outside the chain|change the page around it|read what you last copied|install code that stays)/.test(f.what)) && !/postMessage/.test(f.what)
         && !(/SIGHASH_NONE/.test(f.what) && !signs) && !(/SIGHASH_NONE|PSBT/.test(f.what) && TESTS.test(s)) && !(f.kind === 'outside' && f.code && HOME.test(f.code.untrusted));
       const seenCR = new Set(), codeN = () => out.filter(x => x.kind === 'code').length;
-      const scanIn = (text, only) => stretches(text, (t, lines) => { for (const f of CR.scan(t, file)) if (take(f) && (!only || only(f))) { const k = f.kind + '|' + f.what, first = !seenCR.has(k); seenCR.add(k); if (first || codeN() < 12) out.push({kind: 'code', what: f.what, file, line: f.line + lines, sample: f.code || {untrusted: ''}, codeRead: f.kind}); } });
+      const scanIn = (text, only) => stretches(text, (t, line) => { for (const f of CR.scan(t, file)) if (take(f) && (!only || only(f))) { const k = f.kind + '|' + f.what, first = !seenCR.has(k); seenCR.add(k); if (first || codeN() < 12) out.push({kind: 'code', what: f.what, file, line: line(f.line), sample: f.code || {untrusted: ''}, codeRead: f.kind}); } });
       if (js === s) scanIn(s); else { scanIn(s, f => TAGGED.test(f.what)); if (js) scanIn(js); }
       // the same code with its string tricks undone (names joined from pieces, in escape codes, base64 or brackets)
       const j = !js ? '' : late() ? js : joinCode(js);
       if (j && j !== js) {
-        stretches(j, (t, lines) => { for (const f of CR.scan(t, file)) if (take(f) && !seenCR.has(f.kind + '|' + f.what)) { seenCR.add(f.kind + '|' + f.what); out.push({kind: 'code', what: f.what + ' (disguised: the name is built from pieces or codes)', file, line: f.line + lines, sample: f.code || {untrusted: ''}, codeRead: f.kind, disguised: true}); } });
+        stretches(j, (t, line) => { for (const f of CR.scan(t, file)) if (take(f) && !seenCR.has(f.kind + '|' + f.what)) { seenCR.add(f.kind + '|' + f.what); out.push({kind: 'code', what: f.what + ' (disguised: the name is built from pieces or codes)', file, line: line(f.line), sample: f.code || {untrusted: ''}, codeRead: f.kind, disguised: true}); } });
         const got = []; runW(RULES.miner, j, 'miner', got); runW(RULES.code, j, 'code', got); runW(CODE_MARKS, j, 'agent', got);
         for (const f of got) if (!/^a loop that never ends/.test(f.what) && !out.some(x => x.kind === f.kind && x.what === f.what)) { f.what += ' (disguised: built from pieces or codes)'; f.disguised = true; out.push(f); }
       }
@@ -629,7 +638,7 @@
       for (const u of I.texts) {
         if (late()) break;
         const was = T.plainMarks; T.plainMarks = was || /escape codes|character numbers|pieces joined/.test(u.how);
-        const sub = readAll(/page inside/.test(u.how) ? 'text/html' : code && /[(){};=]/.test(u.t) ? 'text/javascript' : 'text/plain', u.t, file, depth + 1, T), line = s.slice(0, u.at).split('\n').length; T.plainMarks = was;
+        const sub = readAll(/page inside/.test(u.how) ? 'text/html' : code && /[(){};=]/.test(u.t) ? 'text/javascript' : 'text/plain', squeeze(u.t).text, file, depth + 1, T), line = s.slice(0, u.at).split('\n').length; T.plainMarks = was;
         out.packed += sub.packed || 0; for (const p of sub.pictures || []) if (out.pictures.length < 12) out.pictures.push(p);
         for (const f of sub) { if (out.length > 600) break; if (f.kind === 'personal' && !f.secret) continue; if (out.some(x => x.kind === f.kind && bare(x.what) === bare(f.what))) continue; f.what += ' (hidden in ' + u.how + ')'; f.line = line; f.disguised = true; out.push(f); }
       }
@@ -645,7 +654,8 @@
     const ty = String(contentType || '').split(';')[0].trim().toLowerCase(), all = String(text || '').replace(FLAGS, '\u{1F3F4}'), none = []; none.cut = false; none.packed = 0; none.pictures = [];
     if (!all || !TEXTY.test(ty) && !/^\s*[<{[]|^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]{20,}$/.test(all.slice(0, 200))) return none;
     if (/json/.test(ty) && /^\s*\{\s*"p"\s*:\s*"(brc-20|brc20|drc-20|tap|sns|orc-20|src-20|bitmap)"/i.test(all) && all.length < 600) return none;   // (a token or name line: nothing to read)
-    const T = {end: Date.now() + MAX_MS, cut: all.length > MAX_READ, side: !!(o && o.side), message: !!(o && o.message)}, out = readAll(ty, all.length > MAX_READ ? all.slice(0, MAX_READ) : all, file, 0, T);
+    const T = {end: Date.now() + MAX_MS, cut: all.length > MAX_READ, side: !!(o && o.side), message: !!(o && o.message)}, Q = squeeze(all.length > MAX_READ ? all.slice(0, MAX_READ) : all), out = readAll(ty, Q.text, file, 0, T);
+    for (const f of out) if (f.line) f.line = Q.line(f.line);
     // what it shows of personal details, secret keys and hate words is masked, so the scan never spreads them further
     for (const f of out) {
       // (every mask is put on every personal finding: one finding's sample can hold another's detail, a key beside an email)
@@ -687,6 +697,8 @@
     if (/^model\//.test(t)) { if (u.length >= 84 && 84 + le32(u, 80) * 50 === u.length) return 'STL'; if (/^solid\s/.test(u8s(u, 0, 6))) return 'STL'; }
     return null;
   }
+  // the empty bytes and spaces at the end, counted back (28 Dec 2026: a pattern for it could be held up by a file made of empty bytes)
+  const endCut = t => { let n = t.length; while (n && (t[n - 1] === '\0' || t[n - 1] === ' ')) n--; return t.slice(0, n); };
   function readModel(type, bytes) {
     const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), out = {model: modelKind(type, u), finds: [], pictures: [], triangles: 0, points: 0};
     const big = what => out.finds.push({kind: 'miner', what: 'a 3D model so big it can freeze a phone (' + what + ')'});
@@ -694,7 +706,7 @@
     try {
       if (out.model === 'GLB' || out.model === 'glTF') {
         let J = null, bin = null;
-        if (out.model === 'GLB') { let p = 12; while (p + 8 <= u.length) { const len = le32(u, p), ty = le32(u, p + 4), d = u.subarray(p + 8, p + 8 + len); if (ty === 0x4e4f534a) J = JSON.parse(utf8(d).replace(/[\0 ]+$/, '')); else if (ty === 0x004e4942) bin = d; p += 8 + len; } }
+        if (out.model === 'GLB') { let p = 12; while (p + 8 <= u.length) { const len = le32(u, p), ty = le32(u, p + 4), d = u.subarray(p + 8, p + 8 + len); if (ty === 0x4e4f534a) J = JSON.parse(endCut(utf8(d))); else if (ty === 0x004e4942) bin = d; p += 8 + len; } }
         else J = JSON.parse(utf8(u));
         if (!J || typeof J !== 'object') return out;
         const views = J.bufferViews || [], bufs = J.buffers || [], acc = J.accessors || [], bufBytes = [];

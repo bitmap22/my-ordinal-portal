@@ -71,6 +71,19 @@ Fixed in version 1.15.1:
 - **A file that could freeze the tool:** the check that tells whether a file is an SVG picture got exponentially slower with each `<!-- -->` comment at the start of a file, so an inscription made on purpose could freeze it. Each comment now ends at its own first `-->`, so it stays fast. The same check in Block Paint City was fixed too.
 - **Guessable quiz blocks:** the Truth League picked the block and transaction it quizzes data sites about with `Math.random`, which is not made for this. It now uses proper random numbers (`crypto.getRandomValues`), so no site can guess its next question.
 
+On 28 December 2026 the same scans were run again on version 1.44.1, with two more:
+
+| Scanner | What it checked | Result |
+|---|---|---|
+| [Mozilla HTTP Observatory](https://developer.mozilla.org/en-US/observatory/analyze?host=ordportal.com) | ordportal.com's safety headers | B, 75 out of 100, 11 of 12 tests passed (F, 0, on 16 November 2026). The one not passed: no Content Security Policy header |
+| Cisco AI Defense mcp-scanner 4.8.9 (YARA and schema checks) | All 33 tools | No findings |
+| njsscan 1.0.2's rules, with Semgrep 1.172.0 | The tool's code | 51 warnings: 1 about random numbers (only a fall-back for very old browsers), 50 about text patterns, checked with recheck, below |
+| [recheck](https://github.com/makenowjust-labs/recheck) | Every text pattern in the tool's code (709), for ways to freeze it | Found files that could freeze four of the readers (fixed, below) |
+| npm audit | The outside packages the timed jobs and the hall counter use | None with a known weakness |
+| detect-secrets 1.5.0 | Every text file in this repository | None real |
+
+Fixed in version 1.44.2: a file made on purpose (a made-up private key header, or many thousands of blank spaces, empty bytes or commas in a row) could freeze the Safety Scan's reader, Code Read, the Media Reader or the Recursion Map. It could only waste time: nothing could be run, read or taken. Each of these files is now a lasting test.
+
 Every network request the tool makes goes to its own fixed list of sites. Addresses found inside an inscription are only listed, never fetched.
 
 Not run: Snyk Agent Scan (it needs a Snyk account) and Cisco's behavioural check (it needs a paid AI model key).
