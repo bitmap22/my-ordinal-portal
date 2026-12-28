@@ -103,7 +103,7 @@ const call = async (name, args) => { const t0 = Date.now(); const m = await ask(
       ', sizes ' + k.sizes.matched + '/' + k.sizes.of + ', kinds ' + (k.kinds ? k.kinds.agreed + '/' + k.kinds.of : '-') + ', inscriptions ' + (k.inscriptions ? k.inscriptions.agreed + '/' + k.inscriptions.of : '-') +
       (k.runesEtched ? ', etched ' + k.runesEtched.made + '/' + k.runesEtched.tried : '') + ', differences ' + k.differences.length + ', items ' + c.out.items.kind + ' ' + c.out.items.list.length + '/' + c.out.items.total + ', sources ' + JSON.stringify(c.out.sources);
   });
-  // (24 Nov 2026: Doge Cube's tools are paused: the Dogecoin calls are kept on the doge-paused branch)
+  // (24 Nov 2026: Doge Cube's tools are paused: the Dogecoin calls are kept by bitmap22, off this repository)
   // the Media Reader, through both Provenance Checks: what is in the file
   results.media = calls.filter(c => /^provenanceCheck$/.test(c.name) && c.out && c.out.whatIsInIt).map(c => c.name + ' ' + c.args.id + ': ' + (c.out.whatIsInIt.says || c.out.whatIsInIt.none || c.out.whatIsInIt.error) + ' | read from ' + c.out.whatIsInIt.readFrom);
   results.calls = calls;

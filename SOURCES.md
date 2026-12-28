@@ -47,7 +47,7 @@ Never read (kept an eye on):
 
 Because of this:
 
-- **Doge Cube and the Dogecoin tools are paused.** There is no second Dogecoin source whose terms allow this use. The work is kept on the `doge-paused` branch.
+- **Doge Cube and the Dogecoin tools are paused.** There is no second Dogecoin source whose terms allow this use. The work is kept by bitmap22, off this repository (since 28 Dec 2026).
 - **The rare sats board is removed.** Only sites whose terms don't allow this use list rare sat prices.
 - **The price of bitcoin now comes from 2 sources** (mempool.space and CoinGecko), not 6. A past day's price comes from mempool.space alone, and says so.
 

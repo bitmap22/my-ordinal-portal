@@ -1,6 +1,6 @@
 # Hall Counter
 
-The portal's own counter, on Cloudflare at `ordportal.com/hall-count`. Agent Blockhall and Doge Cube tell it what a visitor
+The portal's own counter, on Cloudflare at `ordportal.com/hall-count`. Agent Blockhall tells it what a visitor
 does (each thing once a visit), and it keeps only anonymous daily totals in a free Cloudflare database (D1, `hall-visits`).
 No IP address, cookie, wallet or id is kept. Against fake counts, one visitor may count at most 40 things a minute; more are
 ignored (Cloudflare's own rate limiter counts by address for that minute only; the counter never keeps it). A block number far
@@ -8,7 +8,7 @@ ahead of where its chain could be is ignored too. A day's totals are kept in Clo
 for a finished day), and the database is asked for a day at most 40 times a minute from one visitor (more get "try again in a
 minute"). If the database doesn't answer, counts are quietly skipped and the halls carry on.
 
-- `GET /hall-count?s=btc|doge&e=walk|stay|hold|look&b=<block or common>&k=<parcel kind>&t=<seconds>&w=p|a` counts one thing.
+- `GET /hall-count?s=btc&e=walk|stay|hold|look&b=<block or common>&k=<parcel kind>&t=<seconds>&w=p|a` counts one thing.
   Anything not on the worker's lists is ignored.
 - `GET /hall-count/day?d=<YYYY-MM-DD>` gives that day's totals as JSON.
 
