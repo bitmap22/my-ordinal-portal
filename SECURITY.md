@@ -84,6 +84,15 @@ On 28 December 2026 the same scans were run again on version 1.44.1, with two mo
 
 Fixed in version 1.44.2: a file made on purpose (a made-up private key header, or many thousands of blank spaces, empty bytes or commas in a row) could freeze the Safety Scan's reader, Code Read, the Media Reader or the Recursion Map. It could only waste time: nothing could be run, read or taken. Each of these files is now a lasting test.
 
+Later the same day, four more free scans over the whole portal, every warning checked by hand:
+
+| Scanner | What it checked | Result |
+|---|---|---|
+| [CodeQL](https://codeql.github.com) 2.27.7 (GitHub's code scanner, its full security rules, run twice: the second time treating what sites, blocks and other players send as hostile) | The code in every page, tool and timed job | 1 real, small (fixed): Claim Race showed the next block's fee as the data site sent it. It is now always a number. The rest were false alarms. A hand check of all 193 places where a page builds its own HTML found no others |
+| [zizmor](https://zizmor.sh) 1.33.1 | The 23 GitHub workflows | Nothing an outsider can use |
+| [Retire.js](https://retirejs.github.io/retire.js/) 6.1.3 and npm audit | The outside code the pages use | None with a known weakness |
+| [SSL Labs](https://www.ssllabs.com/ssltest/) | ordportal.com's secure connection | B: it still accepts the old TLS 1.0 and 1.1 |
+
 Every network request the tool makes goes to its own fixed list of sites. Addresses found inside an inscription are only listed, never fetched.
 
 Not run: Snyk Agent Scan (it needs a Snyk account) and Cisco's behavioural check (it needs a paid AI model key).
