@@ -11,7 +11,7 @@
   else root.BlockManifest = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.6';
+  const VERSION = '1.0.7';
   const U8D = new TextDecoder('utf-8'), L1D = new TextDecoder('latin1'), U8F = new TextDecoder('utf-8', {fatal: true});
 
   /* ---------- SHA-256 (for each transaction's id and the block's hash, worked out from the bytes themselves) ---------- */
@@ -67,7 +67,7 @@
     ['DMT mints', 'tokens', t => sc(t, TF.dmt)], ['NAT', 'tokens', t => t.nat === true], ['CRC-20 · LEAF', 'tokens', t => sc(t, TF.crc20)],
     ['runes', 'tokens', t => sc(t, TF.rune), t => op(t, 'runes')], ['runes etched', 'tokens', t => sc(t, TF.etch)], ['runes minted', 'tokens', t => sc(t, TF.rmint)],
     ['runes moved', 'tokens', t => sc(t, TF.rmove)], ['Alkanes', 'tokens', t => sc(t, TF.alkanes)], ['Atomicals', 'tokens', t => sc(t, TF.atom), t => op(t, 'Atomicals')],
-    ['SRC-20', 'tokens', t => t.src20 === true, t => op(t, 'SRC-20')], ['Stamps', 'tokens', t => sc(t, TF.stamps)], ['Counterparty', 'tokens', t => sc(t, TF.cp)], ['Omni', 'tokens', t => t.omni === true],
+    ['SRC-20', 'tokens', t => t.src20 === true, t => op(t, 'SRC-20')], ['Stamps', 'tokens', t => sc(t, TF.stamps)], ['Counterparty', 'tokens', t => sc(t, TF.cp)], ['Omni', 'tokens', t => t.omni === true], ['Tacit', 'tokens', t => t.tacit === true],
     ['CAT-21', 'tokens', t => t.cat21 === true, t => op(t, 'CAT-21')], ['Labitbu', 'tokens', t => t.labitbu === true, t => op(t, 'Labitbu')],
     ['OpenTimestamps', 'tokens', null, t => op(t, 'OpenTimestamps')],
     ['taproot', 'transactions', t => sc(t, TF.taproot)], ['segwit', 'transactions', t => sc(t, TF.segwit)], ['legacy', 'transactions', t => sc(t, TF.legacy)],
@@ -77,7 +77,7 @@
   // which part of the hall each kind's shelves are in: inscriptions, tokens or transactions
   const KIND_GROUPS = Object.assign(Object.fromEntries(KINDS.map(k => [k[0], k[1]])), {regular: 'transactions'});
   // the kinds that make a transaction more than a regular payment (the hall's "regular" shelf is everything without one)
-  const SPECIAL = new Set(['inscriptions', 'bitmaps', 'BRC-20', 'CBRC-20', 'BRC-420', 'TAP', 'CRC-20 · LEAF', 'SRC-20', 'Stamps', 'Counterparty', 'Omni', 'CAT-21', 'Atomicals', 'Labitbu', 'OpenTimestamps', 'Alkanes', 'runes', 'DMT mints', 'NAT']);
+  const SPECIAL = new Set(['inscriptions', 'bitmaps', 'BRC-20', 'CBRC-20', 'BRC-420', 'TAP', 'CRC-20 · LEAF', 'SRC-20', 'Stamps', 'Counterparty', 'Omni', 'Tacit', 'CAT-21', 'Atomicals', 'Labitbu', 'OpenTimestamps', 'Alkanes', 'runes', 'DMT mints', 'NAT']);
 
   /* ---------- reading the block's bytes (the same reading as Agent Blockhall's halls) ---------- */
   const catB = list => { let n = 0; for (const a of list) n += a.length; const o = new Uint8Array(n); let k = 0; for (const a of list) { o.set(a, k); k += a.length; } return o; };
@@ -191,6 +191,8 @@
   // (27 Dec 2026) and what an Omni message asks for (omni.js): where USDT began. Without that reader a page does not know Omni
   const OMR = () => { try { return typeof module === 'object' && module.exports ? require('./omni.js') : (typeof self !== 'undefined' && self.OmniRead) || null; } catch (e) { return null; } };
   // (28 Dec 2026) and what a CBRC-20 note asks for (cbrc.js): its words are in the inscription's metaprotocol field, not in its file
+  // (28 Dec 2026) and what a Tacit message asks for (tacit.js): it is in the taproot script itself, not in an inscription
+  const TAR = () => { try { return typeof module === 'object' && module.exports ? require('./tacit.js') : (typeof self !== 'undefined' && self.TacitRead) || null; } catch (e) { return null; } };
   const CBR = () => { try { return typeof module === 'object' && module.exports ? require('./cbrc.js') : (typeof self !== 'undefined' && self.CbrcRead) || null; } catch (e) { return null; } };
   const OM_EXO = '946cb2e08075bcbaf157e47bcb67eb2b2339d242'.match(/../g).map(h => parseInt(h, 16));   // (Omni's marker, the Exodus address: any payment to it is looked at)
   const LAB_KEY = '96053db5b18967b5a410326ecca687441579225a6d190f398e2180deec6e429e'.match(/../g).map(h => parseInt(h, 16));
@@ -266,7 +268,7 @@
     if (!(X instanceof Uint8Array) || X.length < 81) throw new Error('not a block');
     let p = 80;
     const vi = () => { const f = X[p++]; if (f < 253) return f; const n = f === 253 ? 2 : f === 254 ? 4 : 8; let v = 0; for (let i = 0; i < n; i++) v += X[p++] * 2 ** (8 * i); return v; };
-    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); const CP = CPR(), OM = OMR(), CB = CBR(); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
+    const blockHash = hashHex(X.subarray(0, 80)), ntx = vi(), out = new Array(ntx); const CP = CPR(), OM = OMR(), CB = CBR(), TA = TAR(); let cb = '', cbOut = 0, labN = 0;   // (cbOut: what the coinbase pays out, in sats, from its own bytes)
     for (let t = 0; t < ntx && p < X.length; t++) {
       const r = {n: t, sc: 0, ins: [], a: p}, set = f => { r.sc |= 1 << f; };
       p += 4; let sw = 0; if (X[p] === 0 && X[p + 1] === 1) { sw = 1; p += 2; }
@@ -353,6 +355,8 @@
             const tag = P[k + 2][1] ? L1D.decode(P[k + 2][1]) : '';
             if (tag !== 'ord') stt = P[k + 2][0] === 0;
             if (tag === 'atom') { set(TF.atom); continue; }
+            if (tag === 'TACIT' && TA && !r.tacit) { const m = TA.read(X.subarray(sa, sb), i);
+              if (m) { r.tacit = true; const L = TA.say(m); r.token = tok('Tacit', {asset: m.tick ? s(m.tick, 40) : m.asset ? TA.KNOWN[m.asset] || null : null, does: s(L[0][1], 300), assetId: m.asset || null, amountHidden: L.some(x => /^hidden/.test(x[1])) || null}, m.bad ? {} : {op: m.type}); } }
             if (tag !== 'ord') continue;
             let j = k + 3, ct = '', cts = false, enc = false, par = false, del = false, dg = null, odd = i > 0 || ei > 0 || stt, encv = null, mp = null, pe = null; const body = [], meta = [], props = [], seen = new Set(); let cmp = null, cmn = 0; const cme = [];   // (cmp, cme: the metaprotocol, the first one, and the metadata, for CBRC-20)
             while (j < P.length && P[j][0] !== 0x68) {
@@ -544,7 +548,7 @@
     const disagree = [], items = new Array(N);
     for (let i = 0; i < N; i++) {
       const r = txs[i], m = sum[i] || null, f = tagMap.get(r.txid);
-      const t = {sc: r.sc, dele: r.dele, nat: r.nat, src20: r.src20, cat21: r.cat21, labitbu: r.labitbu, omni: r.omni, cbrc: r.cbrc, op: null};
+      const t = {sc: r.sc, dele: r.dele, nat: r.nat, src20: r.src20, cat21: r.cat21, labitbu: r.labitbu, omni: r.omni, cbrc: r.cbrc, tacit: r.tacit, op: null};
       if (f != null) try { t.op = BigInt(f); if (o.height < RUNES_START) t.op &= ~(1n << 51n); } catch (e) {}
       if (r.bitmapClaim && o.bitmapFirst && o.bitmapFirst[r.bitmapClaim.number] === r.txid + 'i' + r.bitmapClaim.index) t.sc |= 1 << TF.bitmap;
       if (r.rune && r.rune.etched && made) { r.rune.made = made.has(r.rune.etched.replace(/•/g, '')); if (!r.rune.made) t.sc &= ~(1 << TF.etch); }
@@ -605,6 +609,7 @@
         differences: disagree},
       counterparty: txs.some(r => r.token && r.token.protocol === 'Counterparty') ? 'A token whose protocol is Counterparty says what its message asks for, read from the transaction\'s own bytes. Whether Counterparty counted it is for its ledger, which no single block holds. An amount in "units" is of an asset the message does not say splits or not.' : undefined,
       omni: txs.some(r => r.token && r.token.protocol === 'Omni') ? 'A token whose protocol is Omni says what its message asks for, read from the transaction\'s own bytes. Whether Omni counted it is for its ledger, which no single block holds. Only OMNI, Test OMNI, MaidSafeCoin and USDT are named; any other token is given by its number, its amount in "units".' : undefined,
+      tacit: txs.some(r => r.token && r.token.protocol === 'Tacit') ? 'A token whose protocol is Tacit says what its message asks for, read from the transaction\'s own bytes. Tacit hides how many are sent, so that is never given (amountHidden). Whether Tacit counted it takes every transaction before it, which no single block holds.' : undefined,
       cbrc20: txs.some(r => r.token && r.token.protocol === 'CBRC-20') ? 'A token whose protocol is CBRC-20 says what its note asks for, read from the inscription\'s own metaprotocol field. Whether CBRC-20 counted it is for its ledger, which no single block holds.' : undefined,
       tap: txs.some(r => r.token && /^TAP/.test(r.token.protocol) && r.token.kind) ? 'A TAP token with a "kind" is a payout, a signer or a signed step: "does" says what it asks for, read from its own words. Whether TAP counted it is for its ledger, which no single block holds.' : undefined,
       sources: {bytes: o.rawSite, transactions: o.summarySite, tags: o.tags ? o.tagSite : null, inscriptions: o.ordIds ? o.ordSite : null},

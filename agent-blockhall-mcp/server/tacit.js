@@ -11,7 +11,7 @@
   if (typeof module === 'object' && module.exports) module.exports = make(); else root.TacitRead = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.0', MAGIC = [0x54, 0x41, 0x43, 0x49, 0x54];
+  const VERSION = '1.0.1', MAGIC = [0x54, 0x41, 0x43, 0x49, 0x54];
   // the tokens Tacit's own code names by their ids, all with 8 decimals
   const KNOWN = {f0bbe868af10c6c67652a99709bf32048d1aa7194efe3e9a1ef1bde43f94762b: 'TAC', '3cba71e1114af183cdeacc6b8457a474d17529fd28704480ca799d0d03126f34': 'tETH', '62a20d98fc1cd20289621d1315294cb8772f934d822e404b71e1f471cf0679c8': 'cBTC'};
   const hex = b => { let s = ''; for (const x of b) s += (x < 16 ? '0' : '') + x.toString(16); return s; };
@@ -81,10 +81,10 @@
     try { return Object.assign({code}, f(cur(b), b)); } catch (e) { return {type: 'broken', code, bad: true}; }
   }
   const comma = s => { const [a, b] = String(s).split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b ? '.' + b : ''); };
-  const nameOf = (id, N) => { const n = N || (a => a); return KNOWN[id] ? n(KNOWN[id]) : id ? 'token ' + n(id.slice(0, 8) + '…') : 'a token'; };
+  const nameOf = (id, N) => { const n = N || (a => a); return KNOWN[id] ? n(KNOWN[id]) : id ? n(id.slice(0, 8) + '…') : ''; };
   const shown = (q, d) => { if (!d) return comma(q); const s = String(q).padStart(d + 1, '0'); return comma((s.slice(0, -d) + '.' + s.slice(-d)).replace(/\.?0+$/, '')); };
   // an amount written openly, in whole tokens when its decimals are known, else in the smallest units
-  function amount(q, id, dec, tick, N) { const n = N || (a => a); return dec != null ? shown(q, dec) + ' ' + n(tick || nameOf(id)) : KNOWN[id] ? shown(q, 8) + ' ' + n(KNOWN[id]) : comma(q) + ' units of ' + nameOf(id, n); }
+  function amount(q, id, dec, tick, N) { const n = N || (a => a); return dec != null ? shown(q, dec) + ' ' + n(tick || nameOf(id)) : KNOWN[id] ? shown(q, 8) + ' ' + n(KNOWN[id]) : comma(q) + ' × ' + nameOf(id, n); }
   // [label, words]
   function say(m, keep) {
     if (!m) return []; const N = keep || (a => a), R = [], add = (k, v) => R.push([k, v]), T = i => nameOf(i, N), A = (q, i) => amount(q, i, null, null, N), hid = () => add('how many', 'hidden, on purpose: Tacit never writes it in the open');
@@ -99,9 +99,9 @@
     else if (t === 'burn') one('destroys ' + A(m.q, m.asset));
     else if (t === 'mint') one('mints ' + A(m.q, m.asset));
     else if (t === 'trade') { one('trades ' + T(m.asset) + ' for bitcoin'); hid(); }
-    else if (t === 'bid') { one('sells ' + A(m.q, m.asset) + ' to a buyer who had already signed'); if (m.sats != null) add('for', comma(m.sats) + ' sats'); }
+    else if (t === 'bid') { one('sells ' + A(m.q, m.asset) + ' to a buyer who had already signed'); if (m.sats != null) add('price', comma(m.sats) + ' sats'); }
     else if (t === 'drop') { one('puts aside ' + (m.tick ? amount(m.max, m.asset, m.dec, m.tick, N) : A(m.max, m.asset)) + ' for people to claim'); add('each claim', m.tick ? shown(m.lim, m.dec) : KNOWN[m.asset] ? shown(m.lim, 8) : comma(m.lim) + ' units'); }
-    else if (t === 'drop-back') one('takes back ' + A(m.q, m.asset) + ' nobody claimed'); else if (t === 'claim') one('claims ' + A(m.q, m.asset));
+    else if (t === 'drop-back') one('takes back ' + A(m.q, m.asset) + ' nobody claimed'); else if (t === 'claim') one('claims ' + A(m.q, m.asset) + ' that was put aside');
     else if (t === 'to-eth') { one('sends ' + T(m.asset) + ' over to Ethereum'); hid(); } else if (t === 'from-eth') { one('brings ' + T(m.asset) + ' over from Ethereum'); hid(); }
     else if (t === 'pool-open') one('opens a trading pool with ' + A(m.q, m.asset) + ' and ' + A(m.q2, m.other));
     else if (t === 'pool-add') one('adds ' + A(m.q, m.asset) + ' and ' + A(m.q2, m.other) + ' to a trading pool');
@@ -115,6 +115,8 @@
     else if (t === 'mixer in') one('puts ' + T(m.asset) + ' into Tacit’s old mixer'); else if (t === 'mixer out') one('takes a token out of Tacit’s old mixer');
     else one({'pool-fee': 'collects the fees a trading pool has earned', farm: 'opens a farm that pays people for keeping coins in a trading pool', 'farm-in': 'puts pool shares into a farm', 'farm-out': 'takes pool shares out of a farm', 'farm-take': 'collects what a farm has paid', 'farm-back': 'takes back what a farm did not pay out',
       attest: 'a token’s maker says what backs it', lock: 'locks bitcoin to back cBTC', unlock: 'unlocks the bitcoin behind some cBTC', 'eth-call': 'signs an instruction for Ethereum', 'eth-said': 'carries a message from Ethereum', proof: 'carries the proof for other shielded moves', 'old-lock': 'an old way of locking bitcoin, no longer used for new ones', 'old-bridge': 'an old way over to Ethereum, no longer used for new ones'}[t]);
+    // (a token its message does not name: its id, so it can be looked up; and an amount of one is in its smallest units)
+    if (!m.bad) { const U = [m.asset, m.other].filter(i => i && !KNOWN[i]); if (!m.tick || t === 'drop') for (const i of U) add('token id', N(i)); if ((U.length && m.q != null) || t === 'swap') add('counted in', 'the token’s smallest units'); }
     return R;
   }
   const SHORT = {make: 'new token', open: 'new token', send: 'sent', 'send-bound': 'sent', more: 'more made', trade: 'traded', 'to-eth': 'to Ethereum', 'from-eth': 'from Ethereum', 'pool-open': 'new pool', 'pool-add': 'pool', 'pool-out': 'pool', swaps: 'swapped', swap: 'swap', route: 'swapped', shield: 'shielded', shielded: 'shielded', unshield: 'unshielded', 'mixer in': 'mixer', 'mixer out': 'mixer',
