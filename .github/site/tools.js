@@ -58,6 +58,8 @@ const POOL_COLOURS = ['orange', 'cyan', 'green', 'violet', 'pink', 'amber', 'tea
 function dailyData(src) {
   const dir = path.join(src, 'daily-data', 'days'), days = listDays(dir);
   const cache = {}; const get = d => cache[d] || (cache[d] = readJson(path.join(dir, d + '.json')));
+  // (28 Dec 2026) the last 31 days are kept in full; of the days before them, only the totals (index.json's earlier), for the charts of every day so far
+  const ix = readJson(path.join(src, 'daily-data', 'index.json')) || {}, earlier = (ix.earlier || []).filter(e => !days.includes(e.day));
   const perHour = (x, key) => { const h = Array(24).fill(0); for (const b of x.blocks) h[hourOf(b.time)] += key(b); return h; };
   const ins = b => (b.counts && b.counts.inscriptions) || 0;
   function pools(x) {
@@ -108,18 +110,19 @@ function dailyData(src) {
     const o = day(last); if (!o) return null;
     const recent = days.slice(-14);
     const rows = recent.map(d => ({name: dShort(d), values: perHour(get(d), ins)}));
-    const all = days.map(d => get(d)), tot = all.map(x => x.totals);
+    const ever = earlier.map(e => ({d: e.day, blocks: e.blocks, transactions: e.transactions, fees: e.totalFees, inscriptions: e.inscriptions || 0, runes: e.runes || 0}))
+      .concat(days.map(d => { const t = get(d).totals; return {d, blocks: t.blocks, transactions: t.transactions, fees: t.totalFees, inscriptions: t.counts.inscriptions || 0, runes: t.counts.runes || 0, page: `reports/daily-data/${d}.html`}; }));
     o.figs.push(fig({title: `Inscriptions each hour, last ${recent.length} days`, sub: 'One ridge a day, newest in front; one scale for every ridge.', wide: true,
       svg: K.ridges({rows, cols: HOURS, label: `Inscriptions each hour over the last ${recent.length} days`, unit: ' inscriptions', tip: j => `${dLong(recent[j])}: ${n0(get(recent[j]).totals.counts.inscriptions || 0)} inscriptions`}),
       table: table(['Day', ...HOURS.filter((_, i) => i % 3 === 0).map(h => h.slice(0, 2) + '–' + String(+h.slice(0, 2) + 2).padStart(2, '0')), 'Total'], recent.map((d, j) => [dShort(d), ...[0, 3, 6, 9, 12, 15, 18, 21].map(h => n0(rows[j].values.slice(h, h + 3).reduce((s, v) => s + v, 0))), n0(get(d).totals.counts.inscriptions || 0)]))}));
-    o.figs.push(fig({title: 'Inscriptions each day', sub: 'Every day kept. Tap a day for its report. Dashed: the average.',
-      svg: K.columns({labels: days.map(dShort), values: tot.map(t => t.counts.inscriptions || 0), label: 'Inscriptions each day', tip: i => `${dLong(days[i])}: ${n0(tot[i].counts.inscriptions || 0)} inscriptions`, colour: 'violet', links: days.map(d => `reports/daily-data/${d}.html`)}),
-      table: table(['Day', 'Blocks', 'Transactions', 'Inscriptions', 'Runes', 'Fees'], days.map((d, i) => [dShort(d), tot[i].blocks, n0(tot[i].transactions), n0(tot[i].counts.inscriptions || 0), n0(tot[i].counts.runes || 0), btc(tot[i].totalFees)]).reverse())}));
+    o.figs.push(fig({title: 'Inscriptions each day', sub: earlier.length ? 'Every day so far. The last 31 have a report: tap one. Dashed: the average.' : 'Every day kept. Tap a day for its report. Dashed: the average.',
+      svg: K.columns({labels: ever.map(x => dShort(x.d)), values: ever.map(x => x.inscriptions), label: 'Inscriptions each day', tip: i => `${dLong(ever[i].d)}: ${n0(ever[i].inscriptions)} inscriptions`, colour: 'violet', links: ever.map(x => x.page)}),
+      table: table(['Day', 'Blocks', 'Transactions', 'Inscriptions', 'Runes', 'Fees'], ever.map(x => [dShort(x.d), x.blocks, n0(x.transactions), n0(x.inscriptions), n0(x.runes), btc(x.fees)]).reverse())}));
     o.figs.push(fig({title: 'Fees each day', sub: 'What the day\'s blocks paid their miners in fees, in BTC.',
-      svg: K.columns({labels: days.map(dShort), values: tot.map(t => t.totalFees / 1e8), label: 'Fees paid each day, in BTC', tip: i => `${dLong(days[i])}: ${btc(tot[i].totalFees)}`, colour: 'green', fmt: v => v.toFixed(v < 1 ? 2 : 1), links: days.map(d => `reports/daily-data/${d}.html`)})}));
+      svg: K.columns({labels: ever.map(x => dShort(x.d)), values: ever.map(x => x.fees / 1e8), label: 'Fees paid each day, in BTC', tip: i => `${dLong(ever[i].d)}: ${btc(ever[i].fees)}`, colour: 'green', fmt: v => v.toFixed(v < 1 ? 2 : 1), links: ever.map(x => x.page)})}));
     return o;
   }
-  return {slug: 'daily-data', late: 30, name: 'Daily Data', page: 'daily.html', days, day, overview,
+  return {slug: 'daily-data', late: 30, name: 'Daily Data', page: 'daily.html', days, day, overview, keeps: earlier.length ? ix.keeps || 31 : null,   // (keeps: its reports are not kept for good, but this many days)
     value: d => { const x = get(d); return x ? x.totals.counts.inscriptions || 0 : 0; }, valueName: 'inscriptions',
     when: d => { const x = get(d); return x && x.made ? x.made : d + 'T23:59:59Z'; }, whenWords: 'Saved by GitHub at',
     raw: 'https://github.com/bitmap22/my-ordinal-portal/tree/daily-data', index: 'https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/index.json'};
@@ -189,7 +192,7 @@ function safetyScan(src) {
   const cache = {}; const get = d => cache[d] || (cache[d] = readJson(path.join(dir, d + '.json')));
   const now = readJson(path.join(src, 'safety-scan', 'btc', 'index.json'));
   const dd = readJson(path.join(src, 'daily-data', 'index.json'));
-  const expected = d => { const r = dd && (dd.days || []).find(x => x.day === d); return r ? r.blocks : null; };
+  const expected = d => { const r = dd && (dd.days || []).concat(dd.earlier || []).find(x => x.day === d); return r ? r.blocks : null; };
   const kindsOf = x => (x && x.kinds) || (now && now.kinds) || [];
   const kName = (ks, k) => { const f = ks.find(x => x.key === k); return f ? f.name : k; };
   const kCol = (ks, k) => { const f = ks.find(x => x.key === k); return f ? f.colour : C.red; };

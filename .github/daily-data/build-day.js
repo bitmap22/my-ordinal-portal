@@ -122,6 +122,27 @@ async function blocksOfDay(t0, t1) {
   return [...out.values()].sort((a, b) => a.height - b.height);
 }
 
+/* ---------- only the last 31 days are kept (28 Dec 2026) ----------
+   An older day's JSON and CSV are deleted, and only its totals stay, in the index's `earlier` list: the charts of every day so far
+   are drawn from it. The 31 days are counted back from the newest day saved, so if this job stops for a while nothing goes until a
+   new day is in. A file is deleted only once its day's totals are in `earlier`. */
+const KEEP_DAYS = 31;
+function keepNewest(out, index) {
+  const newest = index.days[index.days.length - 1].day, cut = new Date(Date.parse(newest + 'T00:00:00Z') - (KEEP_DAYS - 1) * 864e5).toISOString().slice(0, 10);
+  const E = new Map((index.earlier || []).map(d => [d.day, d])), dir = path.join(out, 'days');
+  for (const {day, blocks, firstBlock, lastBlock, transactions, totalFees, inscriptions, runes, 'BRC-20': brc20, made} of index.days) {
+    if (day < cut) E.set(day, {day, blocks, firstBlock, lastBlock, transactions, totalFees, inscriptions, runes, 'BRC-20': brc20, made}); else E.delete(day);
+  }
+  index.keeps = KEEP_DAYS;
+  index.days = index.days.filter(d => d.day >= cut);
+  index.earlier = [...E.values()].sort((a, b) => a.day < b.day ? -1 : 1);
+  const gone = fs.readdirSync(dir).filter(f => { const m = /^(\d{4}-\d{2}-\d{2})\.(json|csv)$/.exec(f); return m && m[1] < cut && E.has(m[1]); });
+  for (const f of gone) fs.unlinkSync(path.join(dir, f));
+  // every day in the list has its files: if one is missing, the last save did not come whole, and this one must not take its place
+  for (const d of index.days) for (const x of ['json', 'csv']) if (!fs.existsSync(path.join(dir, d.day + '.' + x))) throw new Error('days/' + d.day + '.' + x + ' is missing: nothing is saved');
+  return [...new Set(gone.map(f => f.slice(0, 10)))];
+}
+
 /* ---------- the day ---------- */
 const sumInto = (T, o) => { for (const [k, v] of Object.entries(o || {})) T[k] = (T[k] || 0) + v; };
 async function main() {
@@ -198,13 +219,15 @@ async function main() {
     .concat(kinds.map(k => q(b.counts ? b.counts[k] || 0 : '')))
     .concat(b.checked ? [b.checked.ids[0], b.checked.ids[1], b.checked.kinds && b.checked.kinds[0], b.checked.kinds && b.checked.kinds[1], b.checked.inscriptions && b.checked.inscriptions[0], b.checked.inscriptions && b.checked.inscriptions[1], b.checked.secondSite && b.checked.secondSite.agrees, b.checked.differences, ''].map(q) : ['', '', '', '', '', '', '', '', q(b.notRead).replace(/,/g, ';')]).join(','));
   fs.writeFileSync(path.join(out, 'days', day + '.csv'), rows.join('\n') + '\n');
-  // the index of every day
+  // the index: the days kept, and the totals of every day before them
   const ip = path.join(out, 'index.json');
-  let index = {data: 'Agent Blockhall Daily Data', licence: LICENCE, days: []}; try { index = JSON.parse(fs.readFileSync(ip, 'utf8')); } catch (e) {}
+  let index = {data: 'Agent Blockhall Daily Data', licence: LICENCE, days: []};
+  try { index = JSON.parse(fs.readFileSync(ip, 'utf8')); } catch (e) { if (fs.readdirSync(path.join(out, 'days')).some(f => !f.startsWith(day))) throw new Error('the list of days could not be read (' + e.message + '), and there are days saved: nothing is saved'); }
   index.days = (index.days || []).filter(d => d.day !== day);
   index.days.push({day, blocks: blocks.length, firstBlock: file.totals.firstBlock, lastBlock: file.totals.lastBlock, transactions: T.transactions, totalFees: T.totalFees,
-    inscriptions: T.counts.inscriptions || 0, runes: T.counts.runes || 0, 'BRC-20': T.counts['BRC-20'] || 0, notRead: T.checked.notRead, notes, json: RAW + 'days/' + day + '.json', csv: RAW + 'days/' + day + '.csv'});
+    inscriptions: T.counts.inscriptions || 0, runes: T.counts.runes || 0, 'BRC-20': T.counts['BRC-20'] || 0, notRead: T.checked.notRead, made: file.made, notes, json: RAW + 'days/' + day + '.json', csv: RAW + 'days/' + day + '.csv'});
   index.days.sort((a, b) => a.day < b.day ? -1 : 1);
+  const gone = keepNewest(out, index);
   index.updated = file.made; index.licence = LICENCE;
   index.links = {page: PORTAL + 'daily.html', mcpTool: 'io.github.bitmap22/agent-blockhall (dailyData)', agentBlockhall: PORTAL + 'block-cube.html'};
   fs.writeFileSync(ip, JSON.stringify(index, null, 1));
@@ -213,6 +236,7 @@ async function main() {
   console.log('Blockspace Share: ' + sp.read + ' of ' + sp.blocks + ' blocks counted, ' + sp.size + ' bytes; fees of ' + sp.feesRead + ' blocks, ' + sp.fees + ' sats');
   console.log('Wrote ' + day + ': ' + blocks.length + ' blocks, ' + T.transactions + ' transactions, ids ' + T.checked.ids.join('/') + ', kinds ' + (T.checked.kinds || ['not checked']).join('/') + ', inscriptions ' + (T.checked.inscriptions || ['not checked']).join('/') + ', not read ' + T.checked.notRead);
   console.log('Notes: ' + notes.join(' | '));
+  console.log('Kept in full: ' + index.days.length + ' days, ' + index.days[0].day + ' to ' + index.days[index.days.length - 1].day + (gone.length ? '. Deleted (only their totals stay): ' + gone.join(', ') : '. No day was old enough to go.'));
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });
-module.exports = {readBlock, mpJson, sleep, BM, SP, blocksOfDay, rawBlockOf, spaceOfBlock, summaryOf};   // (the corridor's shelves read their blocks the same way: .github/shelves/build-shelves.js)
+module.exports = {readBlock, mpJson, sleep, BM, SP, blocksOfDay, rawBlockOf, spaceOfBlock, summaryOf, keepNewest, KEEP_DAYS};   // (the corridor's shelves read their blocks the same way: .github/shelves/build-shelves.js)
