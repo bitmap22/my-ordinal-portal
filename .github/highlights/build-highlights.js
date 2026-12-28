@@ -1,10 +1,9 @@
 /* Highlights, by bitmap22. Always free.
-   One real fact for each tool on the Ord Portal's front page, made each day by GitHub. Every fact comes from the tool's own
-   code (the free Agent Blockhall MCP tool's, the same readers the pages use), run on yesterday's real blocks or on a real
-   example from them, or read from the tool's own saved data. Each fact says when it was found and links to the tool, so
+   One real fact for each tool on the Ord Portal's front page that has news of its own, made each day by GitHub. Every fact
+   comes from the tool's own code (the free Agent Blockhall MCP tool's, the same readers the pages use), run on yesterday's
+   real blocks, or read from the tool's own saved data. Each fact says when it was found and links to the tool, so
    anyone can check it there. A fact that can't be found today keeps its last one, with that one's own date: nothing is
-   ever made up. Two tools (the Ordinal View Tester and the Sentinel ID Viewer) only check files you give them, so their
-   line says what they check instead.
+   ever made up. The tools that check something you give them have no fact (28 Dec 2026).
    Usage: node build-highlights.js <folder with the last highlights.json, written back there>
    © 2026 bitmap22. All rights reserved. */
 'use strict';
@@ -13,7 +12,6 @@ const ROOT = path.join(__dirname, '..', '..');
 const M = require(path.join(ROOT, 'agent-blockhall-mcp', 'server', 'index.js'));
 const BD = require(path.join(ROOT, '.github', 'daily-data', 'build-day.js'));
 const PK = require('./pick.js');
-const TC = require(path.join(ROOT, 'agent-blockhall-mcp', 'server', 'trade.js'));   // (the Authenticity Check's own judge)
 const T = Object.fromEntries(M.TOOLS.map(t => [t.name, t.run]));
 const VERSION = '1.0.0', PORTAL = 'https://ordportal.com/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE). Bitcoin\'s data is public and is not part of it.';
@@ -49,15 +47,6 @@ async function main() {
   const need = (x, what) => { if (!x) throw new Error(what + ' for ' + D + ' is not saved yet'); return x; };
   const blocksOf = x => (x.blocks || []).slice().sort((a, b) => a.height - b.height);
   const maxBy = (list, f) => list.reduce((a, b) => (f(b) > f(a) ? b : a), list[0]);
-  const items = r => (r && r.items && r.items.list) || [];
-  // (28 Dec 2026: the block reader leaves an ID empty when ordinals.com's list was not had; it is the transaction's own ID, i, and its place in it)
-  const insOf = it => { const x = it && it.inscriptions && it.inscriptions[0]; return typeof x === 'string' ? x : (x && x.id) || (it && it.txid + 'i' + ((x && x.index) || 0)); };
-  // a real example from yesterday's blocks: the first item of this kind, looking through the blocks that have it
-  async function example(kind, tries) {
-    const hs = blocksOf(need(btcDay, 'Daily Data')).filter(b => b.counts && b.counts[kind] > 0).map(b => b.height);
-    for (const h of hs.slice(0, tries || 3)) { const r = await T.blockManifest({height: h, kind, limit: 5}); const l = items(r); if (l.length) return {height: h, list: l}; }
-    throw new Error('no ' + kind + ' in yesterday\'s blocks');
-  }
 
   /* ---------- the halls ---------- */
   await fact('block-cube.html', 'Agent Blockhall', async () => {
@@ -111,87 +100,9 @@ async function main() {
       link: PORTAL + 'inscription-cost-calculator.html', linkText: 'Work out your own file', period: now.toISOString().replace(/\.\d{3}/, '')};
   });
 
-  /* ---------- checking an inscription (each on a real example from yesterday's blocks) ---------- */
-  let html = null;
-  await fact('provenance-check.html', 'Provenance Check', async () => {
-    html = html || await example('HTML');
-    const id = insOf(html.list[0]), r = await T.provenanceCheck({id}), i = r.inscription || {};
-    return {text: 'Inscription #' + n0(i.number) + ' (' + i.contentType + ', made in block ' + n0(i.block) + ' on ' + dayWords(String(i.time).slice(0, 10)) + '): ' + r.verdict + ', from the chain\'s own bytes.',
-      link: PORTAL + 'provenance-check.html?id=' + id, linkText: 'See every check', period: D};
-  });
-  await fact('code-read.html', 'Code Read', async () => {
-    html = html || await example('HTML');
-    const id = insOf(html.list[0]), r = await T.codeRead({id}), found = (r.kinds || []).filter(k => k.found).map(k => k.name.toLowerCase());
-    return {text: 'Inscription #' + n0(r.number) + ', a web page made yesterday, read without running it: ' + (found.length ? 'it ' + found.join(', ') + '.' : r.complete === false ? 'in the part of its code that could be read, it asks no wallet for anything, loads nothing from outside the chain and sends nothing out (not all of it could be read).' : 'it asks no wallet for anything, loads nothing from outside the chain and sends nothing out.'),   // (28 Nov 2026: "nothing found" only covers what was read)
-      link: PORTAL + 'code-read.html?id=' + id, linkText: 'See what it asks for', period: D};
-  });
-  await fact('recursion-map.html', 'Recursion Map', async () => {
-    // yesterday's web pages, from up to 6 blocks: the first that loads other inscriptions (else the last one read, as it is)
-    const hs = blocksOf(need(btcDay, 'Daily Data')).filter(b => b.counts && b.counts.HTML > 0).map(b => b.height).slice(0, 6);
-    let best = null, tried = 0;
-    for (const h of hs) {
-      for (const it of items(await T.blockManifest({height: h, kind: 'HTML', limit: 3}))) {
-        const id = insOf(it), r = await T.recursionMap({id}); tried++;
-        if (!best || ((r.counts || {}).inscriptions || 0) > ((best.r.counts || {}).inscriptions || 0)) best = {id, r};
-        if (((best.r.counts || {}).inscriptions || 0) > 0 || tried >= 10) break;
-      }
-      if (best && (((best.r.counts || {}).inscriptions || 0) > 0 || tried >= 10)) break;
-    }
-    if (!best) throw new Error('no web page inscription yesterday');
-    const r = best.r, c = r.counts || {};
-    return {text: 'Inscription #' + n0((r.root || {}).number) + ', made yesterday: ' + (c.inscriptions ? 'it loads ' + n0(c.inscriptions) + ' other inscription' + (c.inscriptions === 1 ? '' : 's') + (r.allOnChain ? ', all found on the chain' : '') + '.' : r.verdict + '.'),
-      link: PORTAL + 'recursion-map.html?id=' + best.id, linkText: 'See the map', period: D};
-  });
-  let kid = null;
-  async function child() {
-    if (kid) return kid;
-    const ex = await example('children', 4);
-    for (const it of ex.list) { const id = insOf(it), ci = await T.inscription({id}), p = ci && ci.parents && ci.parents[0]; if (p) return (kid = {id, number: ci.number, parent: p.id || p}); }
-    throw new Error('no child with a parent found');
-  }
-  await fact('trade-check.html', 'Authenticity Check', async () => {
-    const c = await child(), r = await T.authenticityCheck({id: c.id, collection: c.parent});
-    // (13 Dec 2026) the fact gives the answer its own link shows. The link carries the collection, and the page never takes a
-    // collection that came with a link as proof (anyone can make a parent and send a link to check against it), so its answer
-    // there is NOT SURE at best. The fact used to give the answer for a collection a person typed (GO): the front page said GO,
-    // and the page it sent you to said NOT SURE. The link's answer is worked out by the check's own judge, from the same reasons
-    // plus that one.
-    const J = TC.judge((r.reasons || []).concat([{about: 'its collection', mark: 'care', says: 'The collection to check it against came with the link, not from you.'}]));
-    const said = String(J.words || J.verdict).split(' (checked:')[0].replace(/\s+$/, '');   // (its first plain sentence; every reason is on the page)
-    const kid = (r.reasons || []).some(x => x.about === 'its collection' && x.mark === 'ok');
-    return {text: 'Authenticity Check on inscription #' + n0(c.number) + ', made yesterday, checked from a link against the parent it names: ' + said + (/[.!?]$/.test(said) ? '' : '.')
-        + (J.verdict === 'NOT SURE' && kid ? ' It is proven a real child of that parent, but a link can\u2019t say which collection a piece should be in: anyone can make a parent.' : ''),
-      link: PORTAL + 'trade-check.html?id=' + c.id + '&collection=' + c.parent, linkText: 'See every reason', period: D};
-  });
-  await fact('collection-check.html', 'Collection Check', async () => {
-    const c = await child(), r = await T.collectionCheck({parent: c.parent, limit: 5}), p = r.parent || {};
-    return {text: 'The collection under inscription #' + n0(p.number) + ' (it grew yesterday): ' + r.verdict + ', each one proven from the chain.',
-      link: PORTAL + 'collection-check.html?parent=' + c.parent, linkText: 'See the proof', period: D};
-  });
-  await fact('rune-proof.html', 'Rune Proof', async () => {
-    const ex = await example('runes etched', 6);
-    for (const it of ex.list) {
-      const r = await T.runeProof({rune: it.txid}), rn = r.rune || {};
-      if (!rn.name) continue;
-      return {text: 'The rune ' + rn.name + (r.etching && r.etching.symbol ? ' ' + r.etching.symbol : '') + ' was etched in block ' + n0(rn.block) + ' on ' + dayWords(String(rn.time).slice(0, 10)) + ': ' + (r.answer === 'proven' ? 'proven from its own bytes, with ord\'s own rules.' : String(r.verdict || r.answer) + '.'),
-        link: PORTAL + 'rune-proof.html?rune=' + q(rn.id || it.txid), linkText: 'See the proof', period: D};
-    }
-    throw new Error('no rune made yesterday could be proven');
-  });
-  await fact('second-opinion.html', 'Second Opinion', async () => {
-    const b = maxBy(blocksOf(need(btcDay, 'Daily Data')).filter(x => x.minedBy), x => x.transactions);
-    const claim = 'block ' + b.height + ' was mined by ' + b.minedBy, r = await T.secondOpinion({claim});
-    return {text: '"Block ' + n0(b.height) + ' was mined by ' + b.minedBy + '": ' + r.verdict + '.', link: PORTAL + 'second-opinion.html?claim=' + q(claim), linkText: 'Check a claim of your own', period: D};
-  });
-  await fact('earned-traits.html', 'Earned Traits', async () => {
-    const bs = blocksOf(need(btcDay, 'Daily Data')).filter(x => x.counts && x.counts.bitmaps > 0);
-    for (const b of bs.slice(0, 6)) {
-      let r; try { r = await T.earnedTraits({bitmap: String(b.height)}); } catch (e) { continue; }
-      const t = (r.traits || [])[0]; if (!t) continue;
-      return {text: r.bitmap + ' (a block from ' + Dw + ') has earned "' + t.trait + '": ' + t.why + '.', link: PORTAL + 'earned-traits.html?bitmap=' + b.height, linkText: 'See its proof', period: D};
-    }
-    throw new Error('no bitmap of yesterday has a trait yet');
-  });
+  // (28 Dec 2026, bitmap22: "some might not need a daily thing") The tools that check something you give them have no fact of the day:
+  // Provenance Check, Code Read, Recursion Map, Authenticity Check, Collection Check, Rune Proof, Second Opinion, Earned Traits,
+  // the Ordinal View Tester and the Sentinel ID Viewer. A piece picked at random for them said nothing worth reading.
 
   /* ---------- the data sites ---------- */
   await fact('truth-league.html', 'Truth League', async () => {
@@ -228,15 +139,8 @@ async function main() {
       link: PORTAL + 'hall-visits.html', linkText: 'See what they looked at', period: D};
   });
 
-  /* ---------- the two tools that check your own files: what they check (not data) ---------- */
-  // (13 Dec 2026: Claim Race, live only, and Reports, which keeps the other tools' reports, have their line written on the card itself: index.html and .github/site/build.js)
-  facts['ordinal-view-tester.html'] = {tool: 'Ordinal View Tester', page: PORTAL + 'ordinal-view-tester.html', about: true,
-    text: 'No fact of the day for this one: it tests your own HTML file before you inscribe it, not the chain.', link: PORTAL + 'ordinal-view-tester.html', linkText: 'Test a file'};
-  facts['sentinel-id-viewer.html'] = {tool: 'Sentinel ID Viewer', page: PORTAL + 'sentinel-id-viewer.html', about: true,
-    text: 'No fact of the day for this one: it checks a list of inscriptions you give it, not the chain.', link: PORTAL + 'sentinel-id-viewer.html', linkText: 'Go through a list'};
-
   const out = {data: 'Ord Portal Highlights ' + VERSION, licence: LICENCE, made: now.toISOString().replace(/\.\d{3}/, ''), day: D,
-    what: 'One real fact for each tool on the Ord Portal\'s front page, made each day by GitHub with the tool\'s own code (the Agent Blockhall MCP tool), on yesterday\'s (UTC) blocks or a real example from them, or from the tool\'s own saved data. period: the day or time the fact is about. kept: true when today\'s could not be found, so the last one is kept, with its own date. about: true for the two tools that check your own files: their line says what they check (not data).',
+    what: 'One real fact for each tool on the Ord Portal\'s front page that has news of its own (the tools that check something you give them have none), made each day by GitHub with the tool\'s own code (the Agent Blockhall MCP tool), on yesterday\'s (UTC) blocks or from the tool\'s own saved data. period: the day or time the fact is about. kept: true when today\'s could not be found, so the last one is kept, with its own date.',
     facts};
   fs.writeFileSync(file, JSON.stringify(out, null, 1));
   console.log(log.join('\n'));
