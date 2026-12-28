@@ -22,7 +22,14 @@
   else root.SecondOpinion = make(root.ProvenanceCheck, root.BlockManifest, root.CollectionCheck, root.RuneProof);
 })(typeof self !== 'undefined' ? self : this, function (PV, BM, CC, RP) {
   'use strict';
-  const VERSION = RP ? '1.2.0' : '1.0.0';   // (1.1.0: rune claims, when Rune Proof's reader is loaded too; 1.2.0: GitHub's Daily Data for a block's claims)
+  const VERSION = RP ? '1.2.1' : '1.0.0';   // (1.1.0: rune claims, when Rune Proof's reader is loaded too; 1.2.0: GitHub's Daily Data for a block's claims; 1.2.1: Slush Pool and Braiins Pool are one pool)
+  // (28 Dec 2026) a miner's name. Slush Pool was renamed Braiins Pool in 2022, so "SlushPool" was wrongly False for its own blocks
+  // (which say /slush/). And a pool may sign without the word Pool: "BTCC Pool" writes /BTCC/. Does a's text hold the name b?
+  const SLUSH = 'Slush Pool is the old name of Braiins Pool: they are the same pool';
+  // (without the word Pool, only a whole word counts: BTCC is not BTC.com)
+  const poolName = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/slush(pool)?|braiinspool/g, 'braiins');
+  const samePool = (a, b) => { const n = poolName(b), w = String(b || '').toLowerCase().replace(/\s+pool\s*$/, '').trim();
+    return !!n && (poolName(a).includes(n) || (w.length > 2 && String(a || '').toLowerCase().split(/[^a-z0-9]+/).includes(w))); };
   if (!PV || !BM || !CC) throw new Error('the Second Opinion needs provenance.js, manifest.js and collection.js loaded first');
   // (29 Nov 2026) an inscription's file type is written by whoever inscribed it, and can carry words meant for an AI agent: one that
   // doesn't look like a file type is told as "not a standard type", and its words go only under untrusted
@@ -170,9 +177,9 @@
         note.push('fees are not written in a block: each site adds up its transactions\' fees');
       }
       if (k === 'block.miner') {
-        const like = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(String(b || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
-        if (H) await tryIt(async () => { const x = await io.mpJson('/api/v1/block/' + H.hash); const v = x.j.extras && x.j.extras.pool && x.j.extras.pool.name; out.push(S(x.site, v || 'unknown', v ? like(v, c.value) || like(c.value, v) : null, 'the pool this mempool site names (from its own list of pools\' tags and addresses)', 'mempool')); }, 'mempool.space');
-        if (X) { const w = BM.scanBlock(X, h).coinbase.words || ''; out.push(S('the chain (its coinbase, from ' + X.site.replace(/^https:\/\//, '') + ')', w.slice(0, 80) || '(no words)', w ? like(w, c.value) : null, 'the words the miner wrote in the block\'s first transaction', 'chain')); }
+        if (H) await tryIt(async () => { const x = await io.mpJson('/api/v1/block/' + H.hash); const v = x.j.extras && x.j.extras.pool && x.j.extras.pool.name; out.push(S(x.site, v || 'unknown', v ? samePool(v, c.value) || samePool(c.value, v) : null, 'the pool this mempool site names (from its own list of pools\' tags and addresses)', 'mempool')); }, 'mempool.space');
+        if (X) { const w = BM.scanBlock(X, h).coinbase.words || ''; out.push(S('the chain (its coinbase, from ' + X.site.replace(/^https:\/\//, '') + ')', w.slice(0, 80) || '(no words)', w ? samePool(w, c.value) : null, 'the words the miner wrote in the block\'s first transaction', 'chain')); }
+        if (/slush|braiins/i.test(c.value)) note.push(SLUSH);
         note.push('the coinbase\'s words are the miner\'s own; a pool name from a site is its reading of them (and of the payout address)');
       }
       // (29 Nov 2026) GitHub's Daily Data: a saved copy of a block from a saved day, read from its own bytes and checked against a
@@ -182,8 +189,7 @@
         const s = await io.daily(h); if (!s || !s.block) return;
         const b = s.block, v = {'block.hash': b.hash, 'block.transactions': b.transactions, 'block.inscriptions': b.counts ? b.counts.inscriptions : null, 'block.fees': b.totalFees, 'block.miner': b.minedBy}[k];
         if (v == null) return;
-        const near = (a, z) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(String(z || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
-        const agrees = k === 'block.miner' ? near(v, c.value) || near(c.value, v) : k === 'block.hash' ? v === c.value : same(v, c.value);
+        const agrees = k === 'block.miner' ? samePool(v, c.value) || samePool(c.value, v) : k === 'block.hash' ? v === c.value : same(v, c.value);
         out.push(S('GitHub\'s Daily Data (saved ' + (s.made ? s.made.slice(0, 16).replace('T', ' ') + ' UTC' : 'with ' + s.day) + ')', v, agrees, 'its saved copy of block ' + fmt(h) + ', read from the block\'s own bytes and checked against a second site when it was saved: not a live reading', 'saved'));
       }, 'GitHub\'s Daily Data');
     }
@@ -344,5 +350,5 @@
     return r;
   }
 
-  return {VERSION, KINDS, ONE_SOURCE, parse, check};
+  return {VERSION, KINDS, ONE_SOURCE, parse, check, samePool};
 });
