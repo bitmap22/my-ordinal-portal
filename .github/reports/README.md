@@ -1,6 +1,6 @@
 # Ord Portal Reports: every dated report, kept for good
 
-The Ord Portal's GitHub jobs check Bitcoin and the free data sites all day. Some of them keep only their newest copy (Source Health keeps a week, the Truth League 30 days, the Safety Scan the last 144 blocks, Highlights only today's). Before anything rolls off, it is copied here, one file a UTC day, and kept for good. Nothing is deleted or made up: a day's file only grows, and this branch's history keeps every version.
+The Ord Portal's GitHub jobs check Bitcoin and the free data sites all day. Some of them keep only their newest copy (Source Health keeps a week, the Truth League 30 days, the Safety Scan the last 144 blocks, Highlights only today's). Before anything rolls off, it is copied here, one file a UTC day, and kept for good. Nothing is deleted or made up: a day's file only grows. The branch itself keeps one save, the newest, with every report in it.
 
 - `index.json`: every day kept, for each report, with where its file is.
 - `source-health/<day>.json`: every Source Health check of that day: each site's state, how long it took and how many blocks behind it was.
