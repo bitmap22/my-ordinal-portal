@@ -38,10 +38,7 @@ async function fetchT(url, ms) {
     b.no = (b.no || 0) + 1; if (r.headers.get('cf-mitigated') === 'challenge') b.robot = (b.robot || 0) + 1; if (b.no >= 40 && !b.yes) b.restUntil = Date.now() + 36e5;
     throw new Error('http 403 from ' + host); }
   if (!r.ok) throw new Error('http ' + r.status + ' from ' + host);
-  // (28 Dec 2026: the whole answer is read here, with a time limit of its own: a site that began to answer and then stopped held a job up for half an hour)
-  let body; const slow = setTimeout(() => ctl.abort(), Math.max(ms || 0, 120000));
-  try { body = await r.arrayBuffer(); } catch (e) { b.restUntil = Date.now() + PACE.rest * 1000; throw new Error('the answer from ' + host + ' stopped part way'); } finally { clearTimeout(slow); }
-  b.no = 0; b.yes = (b.yes || 0) + 1; return new Response(r.status === 204 ? null : body, {status: r.status, headers: r.headers});
+  b.no = 0; b.yes = (b.yes || 0) + 1; return r;
 }
 let mpAt = 0;
 async function mpFetch(p, ms) {
