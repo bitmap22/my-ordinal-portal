@@ -16,7 +16,7 @@ const VERSION = '1.0.0', KEEP = 144, MAX_READ = 150, TIME_BOX = 14 * 60 * 1000; 
 const PORTAL = 'https://ordportal.com/';
 const LICENCE = '© 2026 bitmap22. All rights reserved. Free to download and use, for people and AI agents; not to be republished or sold without permission (https://github.com/bitmap22/my-ordinal-portal/blob/main/LICENCE).';
 // the halls' shelf kinds, in the halls' own order and colours (block-cube.html, KINDS); the Block Manifest's names where they differ
-const SHELVES = [['BRC-20', '#4aa8ff'], ['TAP', '#36f1ff'], ['CRC-20 · LEAF', '#7cff6b'], ['BRC-420', '#ff4ff0'], ['SRC-20', '#2fe0c0'], ['Stamps', '#d9d9d9'],
+const SHELVES = [['BRC-20', '#4aa8ff'], ['CBRC-20', '#ffb15c'], ['TAP', '#36f1ff'], ['CRC-20 · LEAF', '#7cff6b'], ['BRC-420', '#ff4ff0'], ['SRC-20', '#2fe0c0'], ['Stamps', '#d9d9d9'],
   ['Counterparty', '#b08cff'], ['Omni', '#6c8cff'], ['CAT-21', '#ff6fb1'], ['Atomicals', '#9be15d'], ['Labitbu', '#ffe066'], ['OpenTimestamps', '#e8c9a0'], ['Alkanes', '#ff7a45'],
   ['bitmaps', '#ff3b5c'], ['runes', '#c86bff'], ['inscriptions', '#ffa53a'], ['regular', '#7d8cab']];
 const shelfOf = kinds => { for (const [k] of SHELVES) if (k !== 'regular' && kinds.includes(k)) return k; return 'regular'; };
