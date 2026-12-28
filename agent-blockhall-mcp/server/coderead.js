@@ -16,7 +16,7 @@
   else root.CodeRead = make(root.RecursionMap);
 })(typeof self !== 'undefined' ? self : this, function (RM) {
   'use strict';
-  const VERSION = '1.4.0';   // (1.1.0: follows what it loads the Recursion Map's way: paths, IDs in the code, children, delegates)
+  const VERSION = '1.4.1';   // (1.1.0: follows what it loads the Recursion Map's way: paths, IDs in the code, children, delegates)
   // (1.3.0, 5 Dec 2026: more wallets, a ready-made transaction (PSBT) kept in the code, the signature type that lets someone else choose
   // where the coins go, addresses set by code, messages to the page around it, picture requests that carry data, reading what you copied)
   // (1.2.0, 21 Nov 2026: an inscription with no file of its own shows its delegate's, so the delegate's code is the one read; a type with
@@ -99,7 +99,11 @@
   // (1.3.0: each rule is run once over the whole text and the line worked out from where it matched, instead of once on every line:
   // a file of 300,000 short lines took seconds the old way, and a tag or call written across two lines is now found)
   function scan(text, file) {
-    const s = String(text).slice(0, 600000), out = [];   // (the first 600,000 characters of a file are read)
+    // (the first 600,000 characters of a file are read. 28 Dec 2026: long runs of blank space are shortened first, keeping count of the lines:
+    // thousands of spaces in a row could hold some rules up for hours, so a file made on purpose could freeze the reader)
+    const gaps = []; let had = 0;
+    const s = String(text).slice(0, 600000).replace(/\s{33,}/g, (m, i) => { const at = i - had; had += m.length - 32; let gone = 0; for (let k = 32; k < m.length; k++) if (m[k] === '\n') gone++; if (gone) gaps.push([at + 32, gone]); return m.slice(0, 32); }), out = [];
+    const skipped = p => { let k = 0; for (const [at, gone] of gaps) if (at <= p) k += gone; else break; return k; };
     const starts = [0]; for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', i + 1)) starts.push(i + 1);
     const lineOf = p => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= p) lo = mid; else hi = mid - 1; } return lo; };
     for (const K of KINDS) {
@@ -111,7 +115,7 @@
           const li = lineOf(m.index), a = starts[li], long = (li + 1 < starts.length ? starts[li + 1] : s.length) - a > 20000;
           // one finding of each kind a line; a very long line (minified code is often one line) gives up to 5, each with where in the line it is
           const n = perLine.get(li) || 0; if (n >= (long ? 5 : 1)) continue; perLine.set(li, n + 1); seen.add(what + '@' + li + '#' + n);
-          const f = {kind: K.key, what, file, line: li + 1, code: {untrusted: s.slice(Math.max(a, m.index - 30), m.index + Math.min(m[0].length, 90) + 20).replace(/\s+/g, ' ').trim()}};
+          const f = {kind: K.key, what, file, line: li + 1 + skipped(m.index), code: {untrusted: s.slice(Math.max(a, m.index - 30), m.index + Math.min(m[0].length, 90) + 20).replace(/\s+/g, ' ').trim()}};
           if (long) f.at = m.index - a;
           out.push(f);
         }

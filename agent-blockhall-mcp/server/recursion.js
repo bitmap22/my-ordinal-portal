@@ -16,7 +16,7 @@
   else root.RecursionMap = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const isInsId = t => /^[0-9a-f]{64}i\d+$/.test(t);
   const fmt = n => Number(n).toLocaleString('en-GB');
   const iso = s => s ? new Date(s * 1000).toISOString().replace('.000', '') : null;
@@ -37,7 +37,8 @@
       if (id && /^(inscription|undelegated-content|children|parents|metadata)$/.test(ep)) named.add(id);
     }
     for (const m of text.matchAll(/https?:\/\/[^\s'"`)<>\\]+/g)) {
-      const u = m[0].replace(/[.,;:]+$/, '');
+      let end = m[0].length; while (end && '.,;:'.includes(m[0][end - 1])) end--;   // (counted back: a pattern for it could be held up by a file made of commas)
+      const u = m[0].slice(0, end);
       if (/^https?:\/\/(www\.)?w3\.org\//.test(u)) continue;   // (XML and SVG name their kinds with w3.org addresses: nothing is loaded from them)
       outside.add(u.slice(0, 300));
     }
