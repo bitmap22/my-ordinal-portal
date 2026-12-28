@@ -161,7 +161,7 @@ function frontPage(site, hl) {
   // the Reports card, with the other data tools
   const anchor = s.match(/<div class="card" data-category="tools" data-title="Hall Visits"[^\n]*<\/div>\n/);
   if (anchor && !s.includes('data-url="reports/"')) {
-    s = s.replace(anchor[0], anchor[0] + anchor[0].match(/^\s*/)[0] + `<div class="card" data-category="tools" data-title="Reports" data-url="reports/" data-aliases="reports, history, every day, data, archive, JSON, charts"><div class="card-top"><span class="card-number">#066</span><span class="card-tag">Tool</span></div><h3>Reports</h3><div class="button-row"><a href="reports/">Open</a><button type="button" class="open-in-portal">Open in portal</button></div><p class="card-note">The dated reports the portal's GitHub jobs make: each day's data, charts and numbers, for people and AI agents.</p><p class="card-fact about">No fact of the day for this one: it keeps the dated reports the other tools make. <a href="reports/">See the reports →</a></p></div>\n`);   // (13 Dec 2026: its line, so the card is not left bare)
+    s = s.replace(anchor[0], anchor[0] + anchor[0].match(/^\s*/)[0] + `<div class="card" data-category="tools" data-title="Reports" data-url="reports/" data-aliases="reports, history, every day, data, archive, JSON, charts"><div class="card-top"><span class="card-number">#066</span><span class="card-tag">Tool</span></div><h3>Reports</h3><div class="button-row"><a href="reports/">Open</a><button type="button" class="open-in-portal">Open in portal</button></div><p class="card-note">The dated reports the portal's GitHub jobs make: each day's data, charts and numbers, for people and AI agents.</p></div>\n`);
     n++;
   }
   fs.writeFileSync(f, s);
