@@ -22,6 +22,12 @@ on:
         description: 'The folder to save into (space). A full recount is saved into another folder first (space2), then swapped in.'
         required: false
         default: 'space'
+      then_from:
+        description: 'After that, by itself: the first day of a second stretch to read again. Leave empty for none.'
+        required: false
+      then_to:
+        description: 'And its last day.'
+        required: false
 
 permissions:
   contents: write
@@ -51,6 +57,8 @@ jobs:
           TO: ${{ github.event.inputs.to }}
           REDO: ${{ github.event.inputs.redo }}
           SPACE_DIR: ${{ github.event.inputs.folder || 'space' }}
+          THEN_FROM: ${{ github.event.inputs.then_from }}
+          THEN_TO: ${{ github.event.inputs.then_to }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [ -n "$TO" ] || TO="$(date -u -d '2 days ago' +%F)"
@@ -68,10 +76,15 @@ jobs:
           done
           if [ -n "$LEFT" ]; then
             echo "Time is short: starting again from $LEFT to $TO."
-            gh workflow run blockspace-fill.yml --ref "${GITHUB_REF_NAME}" -f from="$LEFT" -f to="$TO" -f redo="$REDO" -f folder="$SPACE_DIR"
+            gh workflow run blockspace-fill.yml --ref "${GITHUB_REF_NAME}" -f from="$LEFT" -f to="$TO" -f redo="$REDO" -f folder="$SPACE_DIR" -f then_from="$THEN_FROM" -f then_to="$THEN_TO"
           fi
           # (a recount into another folder, all done: swap it into space, so the links never change)
           if [ -z "$LEFT" ] && [ "$SPACE_DIR" != "space" ]; then
             node .github/daily-data/space-swap.js data "$SPACE_DIR"
             (cd data && git add -A && { git commit -qm "Blockspace Share: the recount swapped in" || true; } && git push -q origin daily-data)
+          fi
+          # (28 Dec 2026) the second stretch, if one was asked for
+          if [ -z "$LEFT" ] && [ -n "$THEN_FROM" ] && [ -n "$THEN_TO" ]; then
+            echo "Now $THEN_FROM to $THEN_TO."
+            gh workflow run blockspace-fill.yml --ref "${GITHUB_REF_NAME}" -f from="$THEN_FROM" -f to="$THEN_TO" -f redo=yes -f folder=space2
           fi

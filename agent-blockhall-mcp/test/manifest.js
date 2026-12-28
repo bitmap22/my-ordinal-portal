@@ -84,6 +84,11 @@ ok('a file that is BRC-20 too keeps that as its token', cb[1].cbrc === true && c
 ok('a new CBRC-20 token, with its limits', cb[2].token.op === 'deploy' && cb[2].token.untrusted.asset === 'SWAP' && cb[2].token.untrusted.max === '13337000' && cb[2].token.untrusted.limit === '1000', cb[2].token);
 const CBB = M.scanBlock(new Uint8Array(blockOf(CBT)), 834000), CBM = M.buildManifest({height: 834000, scan: CBB, hash: CBB.hash, summary: [], tags: null, ordIds: null});
 ok('the finished manifest lists all three, and Blockspace Share counts them', CBM.counts['CBRC-20'] === 3 && !!CBM.cbrc20 && CBM.items.slice(1).map(x => BS.kindOf(x.kinds)).join() === 'CBRC-20,BRC-20,CBRC-20', CBM.counts);
+// ---- Tacit: its message is in the taproot script a transaction opens (two real ones, blocks 976,996 and 978,796)
+const TAT = require('./tacit-fixtures.json').map(([, , h]) => { const sc = Buffer.from(h, 'hex'); return Buffer.concat([Buffer.from('02000000000101' + '11'.repeat(32) + '0000000000fdffffff012202000000000000225120' + '22'.repeat(32) + '0340' + '33'.repeat(64), 'hex'), Buffer.from([sc.length]), sc, Buffer.from('21c0' + '44'.repeat(32) + '00000000', 'hex')]); });
+const TAB = M.scanBlock(new Uint8Array(blockOf(TAT)), 978796), TAM = M.buildManifest({height: 978796, scan: TAB, hash: TAB.hash, summary: [], tags: null, ordIds: null}), ta = TAM.items.slice(1).map(x => x.token);
+ok('Tacit in the finished manifest, and in Blockspace Share', TAM.counts.Tacit === 2 && !!TAM.tacit && TAM.items.slice(1).every(x => BS.kindOf(x.kinds) === 'Tacit'), TAM.counts);
+ok('what each Tacit message asks for, its hidden amount said to be hidden', ta[0].op === 'to-eth' && ta[0].untrusted.asset === 'TAC' && ta[0].untrusted.amountHidden === true && ta[1].op === 'from-eth' && ta[1].untrusted.asset === 'cBTC', ta);
 const D = (day, b) => ({day, blocks: 1, read: 1, notRead: [], size: 100, bytes: b, txs: {}, feesRead: 1, fees: 10, sats: {}}), all = Object.fromEntries(BS.NAMES.map(k => [k, 0])), old = Object.assign({}, all); delete old.Omni;
 ok('a day saved before Omni was counted says so, never none', BS.periods([D('2026-12-20', old)], 'day')[0].share.Omni === null && BS.periods([D('2026-12-29', all)], 'day')[0].share.Omni === 0 && BS.periods([D('2026-12-20', old), D('2026-12-29', all)], 'month')[0].share.Omni === null);
 
