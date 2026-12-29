@@ -2,6 +2,9 @@
 # saved as one JSON and one CSV file on the daily-data branch, with an index of the days. Free: GitHub runs it.
 # (28 Dec 2026) The last 31 days are kept: each night the oldest day's files are deleted, and only its totals stay, in the index.
 # It keeps one save: each new one takes the place of the last, so a deleted day leaves no old copy behind.
+# (29 Dec 2026) Each block's inscriptions are checked a second time with ord, the free program (CC0) that ordinals.com runs on:
+# its makers' own release is fetched, checked against the fingerprint below, used and thrown away (.github/daily-data/ord.js). A
+# saved block with no such check yet is given it after the day is read (.github/daily-data/ord-fill.js).
 # It only writes to the daily-data branch. To make a day by hand: Actions > Daily Data > Run workflow (give the day).
 name: Daily Data
 
@@ -19,6 +22,9 @@ on:
         required: false
       onlyIfMissing:
         description: 'yes: only make the day before if it is not saved yet (the keeper uses this). Leave empty to always make it.'
+        required: false
+      fillOnly:
+        description: 'yes: read no new day, only check with ord the saved blocks whose inscriptions had no second check. Leave empty for a day.'
         required: false
 
 permissions:
@@ -47,6 +53,8 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.due.outputs.go == 'true'
+        with:
+          persist-credentials: false   # (the key to this repository is given to the save step only)
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.due.outputs.go == 'true'
         with:
@@ -62,8 +70,19 @@ jobs:
             echo "WAS=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
           else h=$(git ls-remote --heads origin daily-data) || { echo "Couldn't read the last save, so nothing is saved this time. The keeper tries again."; exit 1; }
             [ -z "$h" ] || { echo "Couldn't read the last save, so nothing is saved this time. The keeper tries again."; exit 1; }; fi
-      - name: Read the day
+      - name: Get ord (its makers' own release, taken only if it is exactly this file)
         if: steps.due.outputs.go == 'true'
+        env:
+          VER: 0.29.2
+          SHA256: 7ca7439add8a521688258b189c5f1ecd0fe32bb83e3eb5557beb81270a21f1ec
+        run: |
+          # if it can't be had, or is another file, the day is made without it: ordinals.com is asked for its lists, as before 29 Dec 2026
+          cd "$RUNNER_TEMP"; F="ord-$VER-x86_64-unknown-linux-gnu.tar.gz"; mkdir -p ordx
+          if curl -fsSL --retry 3 -o "$F" "https://github.com/ordinals/ord/releases/download/$VER/$F" && echo "$SHA256  $F" | sha256sum -c - && tar -xzf "$F" -C ordx; then
+            echo "ORD=$(find "$RUNNER_TEMP/ordx" -type f -name ord | head -1)" >> "$GITHUB_ENV"
+          else echo "::warning::ord could not be fetched, or is not the file expected: ordinals.com is asked instead."; fi
+      - name: Read the day
+        if: steps.due.outputs.go == 'true' && github.event.inputs.fillOnly != 'yes'
         env:
           ASKED_DAY: ${{ github.event.inputs.day }}
         run: |
@@ -71,6 +90,14 @@ jobs:
           if ! [[ "$DAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then echo "::error::day must be like 2026-11-28"; exit 1; fi
           echo "DAY=$DAY" >> "$GITHUB_ENV"
           node .github/daily-data/build-day.js "$DAY" data
+      - name: Check with ord the saved blocks that had no second check
+        if: steps.due.outputs.go == 'true'
+        env:
+          FILL_ONLY: ${{ github.event.inputs.fillOnly }}
+        run: |
+          [ -n "${DAY:-}" ] || echo "DAY=blocks checked with ord" >> "$GITHUB_ENV"
+          MIN=20; [ "$FILL_ONLY" = "yes" ] && MIN=125
+          node .github/daily-data/ord-fill.js data "$MIN" || echo "::warning::The saved blocks could not be checked with ord this time: each day is as it was."
       - name: Save it in place of the last save
         if: steps.due.outputs.go == 'true'
         env:

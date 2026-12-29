@@ -8,6 +8,7 @@
 const fs = require('fs'), path = require('path');
 const BM = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'manifest.js'));
 const SP = require(path.join(__dirname, '..', '..', 'agent-blockhall-mcp', 'server', 'space.js'));   // (Blockspace Share: each block's bytes by kind)
+const ORD = require(path.join(__dirname, 'ord.js'));   // (29 Dec 2026: ord itself, the second check of each block's inscriptions; ordinals.com's list is only asked when ord is not there)
 const FEES = require(path.join(__dirname, '..', 'shelves', 'fees.js'));   // (a block's fee rates to the decimal)
 const VERSION = '1.1.0', UA = 'agent-blockhall-mcp/daily-' + VERSION + ' (+https://ordportal.com/daily.html)';
 const PORTAL = 'https://ordportal.com/', RAW = 'https://raw.githubusercontent.com/bitmap22/my-ordinal-portal/daily-data/';
@@ -90,10 +91,13 @@ async function readBlock(h, hash) {
     mpFetch('/api/v1/block/' + hash + '/summary', 120000).then(async x => ({list: BM.readSummary(await x.r.text()), site: x.site})),
     fetchT('https://ordpool.space/api/v1/block/' + hash + '/summary', 120000).then(async r => BM.readSummary(await r.text())),
     ordFetch('/r/blockhash/' + h, 20000).then(async x => ({hash: (await x.r.text()).trim().replace(/^"|"$/g, ''), site: x.site}))
-      .catch(() => fetchT(HASH_TOO + '/api/block-height/' + h, 20000).then(async r => ({hash: (await r.text()).trim(), site: HASH_TOO}))), blockIds(h)]);   // (24 Dec 2026: blockstream.info runs its own software and node, so it is a second word on the hash when ordinals.com gives none)
+      .catch(() => fetchT(HASH_TOO + '/api/block-height/' + h, 20000).then(async r => ({hash: (await r.text()).trim(), site: HASH_TOO}))), ORD.ready ? null : blockIds(h)]);   // (24 Dec 2026: blockstream.info runs its own software and node, so it is a second word on the hash when ordinals.com gives none)
   if (raw.status !== 'fulfilled') throw new Error('its bytes could not be had: ' + (raw.reason && raw.reason.message));
   if (sum.status !== 'fulfilled') throw new Error('its transaction list could not be had: ' + (sum.reason && sum.reason.message));
   const scan = BM.scanBlock(raw.value.bytes, h);
+  let ids = list.status === 'fulfilled' ? list.value : null, idsBy = ORD_LIST;
+  if (ORD.ready) try { ids = ORD.idsOf(raw.value.bytes, scan); idsBy = ORD.name; }
+    catch (e) { console.log('  ' + h + ': ord could not read it (' + String(e.message).slice(0, 160) + '), so ordinals.com is asked'); ids = await blockIds(h).catch(() => null); }
   // bitmaps count only when checked as the first claim of their block (bop's index below 942,000; the Bitmap Record from 942,000)
   let bitmapFirst = null; if (scan.txs.some(t => t.bitmapClaim)) try { const rec = await bitmapRecord(); bitmapFirst = await BM.checkBitmaps(scan, h, async p => (await ordFetch(p, 30000, [ORD_LIST])).r.text(), async (n, hh) => rec && rec.upTo >= hh - 1 ? (rec.claims[n] || []).some(c => c.block < hh) : undefined); } catch (e) {}
   let runesHtml = null; if (scan.txs.some(t => t.rune && t.rune.etched)) try { runesHtml = await (await ordFetch('/block/' + h, 45000, [ORD_LIST])).r.text(); } catch (e) {}
@@ -101,7 +105,7 @@ async function readBlock(h, hash) {
   const M = BM.buildManifest({height: h, time: null, scan, rawSite: raw.value.site, hash, hashSite: 'https://mempool.space',
     secondHash: second.status === 'fulfilled' ? second.value.hash : null, secondSite: second.status === 'fulfilled' ? second.value.site : null,
     summary: sum.value.list, summarySite: sum.value.site, tags: tags.status === 'fulfilled' ? tags.value : null, tagSite: 'https://ordpool.space',
-    ordIds: list.status === 'fulfilled' ? list.value : null, ordSite: ORD_LIST, runesHtml, bitmapFirst});
+    ordIds: ids, ordSite: idsBy, runesHtml, bitmapFirst});
   Object.defineProperty(M, 'space', {value: space, enumerable: false});   // (kept out of the Block Manifest's own output)
   let fees = null; if (scan.hash === hash) try { fees = FEES.feesOf(raw.value.bytes, scan.txs, sum.value.list); } catch (e) { console.log('  ' + h + ': fees to the decimal not worked out (' + e.message + ')'); }
   Object.defineProperty(M, 'fees', {value: fees, enumerable: false});   // (23 Dec 2026: its fee rates to the decimal, for the corridor shelves job)
@@ -143,6 +147,51 @@ function keepNewest(out, index) {
   return [...new Set(gone.map(f => f.slice(0, 10)))];
 }
 
+/* ---------- shared with ord-fill.js (29 Dec 2026) ---------- */
+// the day's inscription check, added up from its blocks: how many agreed, how many were not checked, and by whom (blocks each)
+function inscriptionChecks(K, blocks) {
+  K.inscriptions = [0, 0]; K.inscriptionsListed = 0; K.inscriptionsNotChecked = 0; delete K.inscriptionsCheckedByOrdpoolOnly; const by = {};
+  for (const b of blocks) {
+    const c = b.checked; if (!c) continue;
+    if (c.inscriptions) { K.inscriptions[0] += c.inscriptions[0]; K.inscriptions[1] += c.inscriptions[1]; K.inscriptionsListed += c.inscriptions[2]; if (c.inscriptions[1]) { const w = /^ord /.test((b.sources || {}).inscriptions || '') ? 'ord' : 'ordinals.com'; by[w] = (by[w] || 0) + 1; } }
+    else if ((b.counts || {}).inscriptions > 0) { K.inscriptionsNotChecked++; if (c.kinds) K.inscriptionsCheckedByOrdpoolOnly = (K.inscriptionsCheckedByOrdpoolOnly || 0) + 1; }
+  }
+  K.inscriptionsBy = by;
+}
+// plain words for every check that could not be made, and pairs that were never filled set to null
+function notesOf(K, robot) {
+  const notes = [];
+  if (K.notRead) notes.push(K.notRead + ' block' + (K.notRead === 1 ? ' was' : 's were') + ' not read at all (no site gave its bytes or transaction list): see notRead on each.');
+  if (K.secondSiteNotAsked) notes.push('For ' + K.secondSiteNotAsked + ' block' + (K.secondSiteNotAsked === 1 ? '' : 's') + ', no second site answered, so the hash was only checked against its own bytes.');
+  if (K.kindsNotChecked) notes.push('For ' + K.kindsNotChecked + ' block' + (K.kindsNotChecked === 1 ? '' : 's') + ', ordpool.space did not answer, so their kinds were read once and not checked (null on those blocks).');
+  const poolOnly = K.inscriptionsCheckedByOrdpoolOnly || 0, by0 = K.inscriptionsNotChecked - poolOnly;   // (24 Dec 2026: said as it is: ordpool.space's tags say which transactions hold an inscription, so these were checked, by one site and not two)
+  if (poolOnly) notes.push('For ' + poolOnly + ' block' + (poolOnly === 1 ? '' : 's') + ' with inscriptions, ordinals.com gave no list, so their inscriptions were checked against ordpool.space only (null on those blocks).');
+  if (by0) notes.push('For ' + by0 + ' block' + (by0 === 1 ? '' : 's') + ' with inscriptions, ordinals.com did not answer, so their inscriptions were not checked (null on those blocks). It was not a disagreement.');
+  if ((poolOnly || by0 || K.runesEtchedNotChecked) && robot) notes.push('ordinals.com asked GitHub\'s computer to show it is a person, which this job does not try to do.');
+  if (K.runesEtchedNotChecked) notes.push('For ' + K.runesEtchedNotChecked + ' block' + (K.runesEtchedNotChecked === 1 ? '' : 's') + ', ordinals.com did not say which runes were made, so etchings were not checked.');
+  if (K.feesMissing) notes.push('Fees: ' + K.feesMissing + ' block' + (K.feesMissing === 1 ? ' has' : 's have') + ' no fee figure (see feesNote on each), so the day\'s fee total leaves ' + (K.feesMissing === 1 ? 'it' : 'them') + ' out and is lower than the real total.');
+  if (K.feesNotProven) notes.push('Fees: for ' + K.feesNotProven + ' block' + (K.feesNotProven === 1 ? '' : 's') + ', the fee total could not be proven against what the coinbase pays out (a miner may take less than it could): those totals are mempool.space\'s.');
+  if (K.differences) notes.push(K.differences + ' difference' + (K.differences === 1 ? '' : 's') + ' between this reader and the second sites across the day: open a block in the Block Manifest to see each one.');
+  for (const k of ['kinds', 'inscriptions', 'runesEtched']) if (K[k] && K[k][1] === 0) K[k] = null;   // (nothing was checked: null, not [0, 0])
+  if (!notes.length) notes.push('Every block was read and every check was made.');
+  return notes;
+}
+const WHAT = 'Every Bitcoin block whose time falls in this UTC day, read the Block Manifest way: each block’s transactions sorted into Agent Blockhall’s hall kinds (counts), its fees and who mined it, and its checks: its hash worked out from its own bytes and asked of a second site, each transaction’s id and size worked out from the bytes against mempool.space’s list, its kinds against ordpool.space’s tags, its inscriptions against what ord reads in the same bytes (ord is the free program ordinals.com runs on: GitHub runs it here; a block whose sources.inscriptions is ordinals.com was checked against that site’s list instead; totals.checked.inscriptionsBy counts the blocks of each), and rune etchings against the runes ordinals.com says the block made. [matched, of] pairs. null means that check could not be made because a site did not answer: it is not a disagreement. totals.notes says in plain words which checks could not be made.';
+// the day as a spreadsheet: one row per block (text written by miners stays out of it)
+// (was: the day's spreadsheet as it is saved, when it is written again: it keeps its own columns, so a kind that was not counted
+// when the day was made never turns up as 0)
+function csvOf(day, blocks, was) {
+  const col = k => 'kind_' + k.replace(/[^a-z0-9]+/gi, '_').toLowerCase(), had = was ? new Set(was.split('\n')[0].split(',')) : null;
+  const kinds = BM.KIND_NAMES.filter(k => !had || had.has(col(k))), q = v => v == null ? '' : String(v);
+  const head = ['day', 'height', 'hash', 'time_utc', 'mined_by', 'transactions', 'fees_sats'].concat(kinds.map(col))
+    .concat(['ids_matched', 'ids_of', 'kinds_agreed', 'kinds_of', 'inscriptions_agreed', 'inscriptions_of', 'hash_second_site_agrees', 'differences', 'not_read']);
+  const rows = [head.join(',')];
+  for (const b of blocks) rows.push([day, b.height, b.hash, b.time, b.minedBy ? '"' + b.minedBy.replace(/"/g, '""').replace(/^[=+\-@]/, "'$&") + '"' : '', b.transactions, b.totalFees].map(q)
+    .concat(kinds.map(k => q(b.counts ? b.counts[k] || 0 : '')))
+    .concat(b.checked ? [b.checked.ids[0], b.checked.ids[1], b.checked.kinds && b.checked.kinds[0], b.checked.kinds && b.checked.kinds[1], b.checked.inscriptions && b.checked.inscriptions[0], b.checked.inscriptions && b.checked.inscriptions[1], b.checked.secondSite && b.checked.secondSite.agrees, b.checked.differences, ''].map(q) : ['', '', '', '', '', '', '', '', q(b.notRead).replace(/,/g, ';')]).join(','));
+  return rows.join('\n') + '\n';
+}
+
 /* ---------- the day ---------- */
 const sumInto = (T, o) => { for (const [k, v] of Object.entries(o || {})) T[k] = (T[k] || 0) + v; };
 async function main() {
@@ -174,51 +223,28 @@ async function main() {
     T.transactions += rec.transactions; if (rec.totalFees != null) T.totalFees += rec.totalFees; else T.checked.feesMissing = (T.checked.feesMissing || 0) + 1;
     if (rec.checked.feesAgainstCoinbase === true) T.checked.feesCheckedByCoinbase = (T.checked.feesCheckedByCoinbase || 0) + 1; else if (rec.totalFees != null) T.checked.feesNotProven = (T.checked.feesNotProven || 0) + 1; sumInto(T.counts, rec.counts); if (rec.minedBy) T.pools[rec.minedBy] = (T.pools[rec.minedBy] || 0) + 1;
     const K = T.checked; if (rec.checked.hashFromItsBytes) K.hashFromItsBytes++; if (rec.checked.secondSite) { K.secondSiteAsked++; if (rec.checked.secondSite.agrees) K.secondSiteAgrees++; }
-    for (const k of ['ids', 'sizes', 'kinds', 'inscriptions', 'runesEtched']) if (rec.checked[k] && rec.checked[k][0] != null) { K[k][0] += rec.checked[k][0]; K[k][1] += rec.checked[k][1]; }
-    if (rec.checked.inscriptions) K.inscriptionsListed += rec.checked.inscriptions[2];
+    for (const k of ['ids', 'sizes', 'kinds', 'runesEtched']) if (rec.checked[k] && rec.checked[k][0] != null) { K[k][0] += rec.checked[k][0]; K[k][1] += rec.checked[k][1]; }
     K.differences += rec.checked.differences;
     // (where a site did not answer, that check was not made: counted, so a reader never takes it for "0 of 0")
     if (!rec.checked.secondSite) K.secondSiteNotAsked++;
     if (!rec.checked.kinds) K.kindsNotChecked++;
-    if (!rec.checked.inscriptions && (rec.counts.inscriptions || 0) > 0) { K.inscriptionsNotChecked++; if (rec.checked.kinds) K.inscriptionsCheckedByOrdpoolOnly = (K.inscriptionsCheckedByOrdpoolOnly || 0) + 1; }
     if (rec.checked.runesEtched && rec.checked.runesEtched[0] == null) K.runesEtchedNotChecked++;
     console.log('  ' + b.height + ': ' + rec.transactions + ' txs, ids ' + rec.checked.ids.join('/') + ', kinds ' + (rec.checked.kinds || ['-']).join('/') + ', inscriptions ' + (rec.checked.inscriptions || ['-']).slice(0, 2).join('/') + ', differences ' + rec.checked.differences);
   }
-  // plain words for every check that could not be made, and pairs that were never filled set to null
-  const K = T.checked, notes = [];
-  if (K.notRead) notes.push(K.notRead + ' block' + (K.notRead === 1 ? ' was' : 's were') + ' not read at all (no site gave its bytes or transaction list): see notRead on each.');
-  if (K.secondSiteNotAsked) notes.push('For ' + K.secondSiteNotAsked + ' block' + (K.secondSiteNotAsked === 1 ? '' : 's') + ', no second site answered, so the hash was only checked against its own bytes.');
-  if (K.kindsNotChecked) notes.push('For ' + K.kindsNotChecked + ' block' + (K.kindsNotChecked === 1 ? '' : 's') + ', ordpool.space did not answer, so their kinds were read once and not checked (null on those blocks).');
-  const poolOnly = K.inscriptionsCheckedByOrdpoolOnly || 0, by0 = K.inscriptionsNotChecked - poolOnly;   // (24 Dec 2026: said as it is: ordpool.space's tags say which transactions hold an inscription, so these were checked, by one site and not two)
-  if (poolOnly) notes.push('For ' + poolOnly + ' block' + (poolOnly === 1 ? '' : 's') + ' with inscriptions, ordinals.com gave no list, so their inscriptions were checked against ordpool.space only (null on those blocks).');
-  if (by0) notes.push('For ' + by0 + ' block' + (by0 === 1 ? '' : 's') + ' with inscriptions, ordinals.com did not answer, so their inscriptions were not checked (null on those blocks). It was not a disagreement.');
-  if ((poolOnly || by0 || K.runesEtchedNotChecked) && site(new URL(ORD_LIST).host).robot) notes.push('ordinals.com asked GitHub\'s computer to show it is a person, which this job does not try to do.');
-  if (K.runesEtchedNotChecked) notes.push('For ' + K.runesEtchedNotChecked + ' block' + (K.runesEtchedNotChecked === 1 ? '' : 's') + ', ordinals.com did not say which runes were made, so etchings were not checked.');
-  if (K.feesMissing) notes.push('Fees: ' + K.feesMissing + ' block' + (K.feesMissing === 1 ? ' has' : 's have') + ' no fee figure (see feesNote on each), so the day\'s fee total leaves ' + (K.feesMissing === 1 ? 'it' : 'them') + ' out and is lower than the real total.');
-  if (K.feesNotProven) notes.push('Fees: for ' + K.feesNotProven + ' block' + (K.feesNotProven === 1 ? '' : 's') + ', the fee total could not be proven against what the coinbase pays out (a miner may take less than it could): those totals are mempool.space\'s.');
-  if (K.differences) notes.push(K.differences + ' difference' + (K.differences === 1 ? '' : 's') + ' between this reader and the second sites across the day: open a block in the Block Manifest to see each one.');
-  for (const k of ['kinds', 'inscriptions', 'runesEtched']) if (K[k] && K[k][1] === 0) K[k] = null;   // (nothing was checked: null, not [0, 0])
-  if (!notes.length) notes.push('Every block was read and every check was made.');
+  const K = T.checked; inscriptionChecks(K, blocks);
+  const notes = notesOf(K, !!site(new URL(ORD_LIST).host).robot);
   T.notes = notes;
   const file = {
     data: 'Agent Blockhall Daily Data ' + VERSION, day, utc: {from: new Date(t0 * 1000).toISOString().replace('.000', ''), to: new Date(t1 * 1000).toISOString().replace('.000', '')},
     made: new Date().toISOString().replace(/\.\d{3}/, ''), licence: LICENCE,
-    what: 'Every Bitcoin block whose time falls in this UTC day, read the Block Manifest way: each block’s transactions sorted into Agent Blockhall’s hall kinds (counts), its fees and who mined it, and its checks: its hash worked out from its own bytes and asked of a second site, each transaction’s id and size worked out from the bytes against mempool.space’s list, its kinds against ordpool.space’s tags, its inscriptions against ordinals.com’s list, and rune etchings against the runes ordinals.com says the block made. [matched, of] pairs. null means that check could not be made because a site did not answer: it is not a disagreement. totals.notes says in plain words which checks could not be made.',
+    what: WHAT,
     totals: Object.assign({blocks: blocks.length, firstBlock: blocks.length ? blocks[0].height : null, lastBlock: blocks.length ? blocks[blocks.length - 1].height : null}, T),
     blocks,
     links: {page: PORTAL + 'daily.html?day=' + day, blockManifest: PORTAL + 'block-manifest.html?block=<height>', track: PORTAL + 'track.html?track=block', agentBlockhall: PORTAL + 'block-cube.html', mcpTool: 'io.github.bitmap22/agent-blockhall (dailyData)', csv: RAW + 'days/' + day + '.csv'}
   };
   fs.mkdirSync(path.join(out, 'days'), {recursive: true});
   fs.writeFileSync(path.join(out, 'days', day + '.json'), JSON.stringify(file));
-  // the same day as a spreadsheet: one row per block (text written by miners stays out of it)
-  const kinds = BM.KIND_NAMES, q = v => v == null ? '' : String(v);
-  const head = ['day', 'height', 'hash', 'time_utc', 'mined_by', 'transactions', 'fees_sats'].concat(kinds.map(k => 'kind_' + k.replace(/[^a-z0-9]+/gi, '_').toLowerCase()))
-    .concat(['ids_matched', 'ids_of', 'kinds_agreed', 'kinds_of', 'inscriptions_agreed', 'inscriptions_of', 'hash_second_site_agrees', 'differences', 'not_read']);
-  const rows = [head.join(',')];
-  for (const b of blocks) rows.push([day, b.height, b.hash, b.time, b.minedBy ? '"' + b.minedBy.replace(/"/g, '""').replace(/^[=+\-@]/, "'$&") + '"' : '', b.transactions, b.totalFees].map(q)
-    .concat(kinds.map(k => q(b.counts ? b.counts[k] || 0 : '')))
-    .concat(b.checked ? [b.checked.ids[0], b.checked.ids[1], b.checked.kinds && b.checked.kinds[0], b.checked.kinds && b.checked.kinds[1], b.checked.inscriptions && b.checked.inscriptions[0], b.checked.inscriptions && b.checked.inscriptions[1], b.checked.secondSite && b.checked.secondSite.agrees, b.checked.differences, ''].map(q) : ['', '', '', '', '', '', '', '', q(b.notRead).replace(/,/g, ';')]).join(','));
-  fs.writeFileSync(path.join(out, 'days', day + '.csv'), rows.join('\n') + '\n');
+  fs.writeFileSync(path.join(out, 'days', day + '.csv'), csvOf(day, blocks));
   // the index: the days kept, and the totals of every day before them
   const ip = path.join(out, 'index.json');
   let index = {data: 'Agent Blockhall Daily Data', licence: LICENCE, days: []};
@@ -239,4 +265,4 @@ async function main() {
   console.log('Kept in full: ' + index.days.length + ' days, ' + index.days[0].day + ' to ' + index.days[index.days.length - 1].day + (gone.length ? '. Deleted (only their totals stay): ' + gone.join(', ') : '. No day was old enough to go.'));
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });
-module.exports = {readBlock, mpJson, sleep, BM, SP, blocksOfDay, rawBlockOf, spaceOfBlock, summaryOf, keepNewest, KEEP_DAYS};   // (the corridor's shelves read their blocks the same way: .github/shelves/build-shelves.js)
+module.exports = {readBlock, mpJson, sleep, BM, SP, blocksOfDay, rawBlockOf, spaceOfBlock, summaryOf, keepNewest, KEEP_DAYS, ORD, inscriptionChecks, notesOf, csvOf, WHAT};   // (the corridor's shelves read their blocks the same way: .github/shelves/build-shelves.js)
