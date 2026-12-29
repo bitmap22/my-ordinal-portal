@@ -1,0 +1,35 @@
+name: Temporary Daily Data rehearsal
+on:
+  push:
+    branches: [fix-list-29-dec]
+    paths: ['.github/tmp/**', '.github/workflows/tmp-rehearse.yml']
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {what: [day, fill, noord]}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: 24}
+      - run: mkdir -p data was && git fetch -q --depth 1 origin daily-data && git archive FETCH_HEAD | tar -x -C data && cp -r data/. was/
+      - name: Get ord (its makers' own release, taken only if it is exactly this file)
+        env:
+          VER: 0.29.2
+          SHA256: 7ca7439add8a521688258b189c5f1ecd0fe32bb83e3eb5557beb81270a21f1ec
+        run: |
+          # if it can't be had, or is another file, the day is made without it: ordinals.com is asked for its lists, as before 29 Dec 2026
+          cd "$RUNNER_TEMP"; F="ord-$VER-x86_64-unknown-linux-gnu.tar.gz"; mkdir -p ordx
+          if curl -fsSL --retry 3 -o "$F" "https://github.com/ordinals/ord/releases/download/$VER/$F" && echo "$SHA256  $F" | sha256sum -c - && tar -xzf "$F" -C ordx; then
+            echo "ORD=$(find "$RUNNER_TEMP/ordx" -type f -name ord | head -1)" >> "$GITHUB_ENV"
+          else echo "::warning::ord could not be fetched, or is not the file expected: ordinals.com is asked instead."; fi
+      - if: matrix.what == 'day'
+        run: node .github/daily-data/build-day.js 2026-12-28 data | tail -5 | sed 's/^/RESULT /'; node .github/tmp/compare.js was data 2026-12-28
+      - if: matrix.what == 'fill'
+        run: node .github/daily-data/ord-fill.js data 14 | sed 's/^/RESULT /'; node .github/tmp/compare.js was data
+      - if: matrix.what == 'noord'
+        run: |
+          echo "ORD=" >> "$GITHUB_ENV"; ORD= node .github/daily-data/ord-fill.js data 1 | sed 's/^/RESULT /'; diff -rq was data && echo "RESULT without ord nothing is touched"
