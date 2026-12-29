@@ -1,6 +1,7 @@
 /* Daily Data's catch-up with ord, by bitmap22 (29 Dec 2026): the saved blocks whose inscriptions had no second check (ordinals.com
    gave GitHub's computers no list) are read again from their own bytes and checked with ord (ord.js). Only that check is filled in:
    nothing else saved about a block is touched, and a block that has the check is left alone. Most nights there is nothing to do.
+   A block where the portal's reader saw no inscription is checked too: when ord sees none either, its pair is 0 of 0.
    Usage: node ord-fill.js <data folder> [minutes]   (it stops starting new blocks after that long, and goes on the next night)
    © 2026 bitmap22. All rights reserved. */
 'use strict';
@@ -18,7 +19,7 @@ async function fill(out, minutes, bytesOf) {
   const ip = path.join(out, 'index.json'), index = JSON.parse(fs.readFileSync(ip, 'utf8')), end = Date.now() + minutes * 60000; let done = 0, left = 0, failed = 0, differ = 0;
   for (const D of index.days.slice().sort((a, b) => a.day < b.day ? -1 : 1)) {   // (the oldest first: it is the next to go)
     const f = path.join(out, 'days', D.day + '.json'), d = JSON.parse(fs.readFileSync(f, 'utf8'));
-    const todo = d.blocks.filter(b => b.checked && !b.checked.inscriptions && (b.counts || {}).inscriptions > 0); let n = 0;
+    const todo = d.blocks.filter(b => b.checked && !b.checked.inscriptions); let n = 0;   // (also a block where the portal's reader saw no inscription: ord is the one to say whether it missed any)
     for (const b of todo) {
       if (Date.now() > end) { left++; continue; }
       try { const c = await check(b, bytesOf); b.checked.inscriptions = c; b.sources = Object.assign({}, b.sources, {inscriptions: ORD.name}); const x = c[1] - c[0]; if (x) { b.checked.differences += x; d.totals.checked.differences += x; differ += x; console.log('  ' + b.height + ': ' + x + ' transactions differ from ord'); } n++; }
